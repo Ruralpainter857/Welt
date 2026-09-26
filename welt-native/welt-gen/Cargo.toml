@@ -1,6 +1,9 @@
 ﻿[package]
 name = "welt-gen"
-description = "Welt partie génération (wp-gen) - squelette "
+description = "Welt partie generation (wp-gen) - squelette "
 license = "GPL-3.0"
 version.workspace = true
 edition.workspace = true
+
+[dependencies]
+welt-core = { path = "../welt-core" }
