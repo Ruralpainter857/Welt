@@ -1,0 +1,6 @@
+﻿[package]
+name = "welt-gen"
+description = "Welt partie génération (wp-gen) - squelette "
+license = "GPL-3.0"
+version.workspace = true
+edition.workspace = true
