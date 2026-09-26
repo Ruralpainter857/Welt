@@ -1,2 +1,1 @@
-﻿//! Welt — partie rendu/peinture (wp-render) — squelette .
-
+//! Welt — partie rendu/peinture (wp-render) — squelette .

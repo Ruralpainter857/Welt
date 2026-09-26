@@ -1,4 +1,3 @@
-﻿//! Welt - partie export Minecraft (wp-export) - squelette .
+//! Welt - partie export Minecraft (wp-export) - squelette .
 
 pub mod frost;
-
