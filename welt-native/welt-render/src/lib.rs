@@ -1,1 +1,3 @@
-//! Welt — partie rendu/peinture (wp-render) — squelette .
+//! Kernels du partie rendu/peinture Welt.
+
+pub mod shade;
