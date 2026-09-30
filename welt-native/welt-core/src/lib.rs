@@ -3,6 +3,7 @@
 //! Voir et .
 
 pub mod abi;
+pub mod auto_biome;
 pub mod erosion;
 pub mod error;
 pub mod flood_fill;
