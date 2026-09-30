@@ -3,6 +3,7 @@
 //! Voir et .
 
 pub mod abi;
+pub mod erosion;
 pub mod error;
 pub mod jni;
 pub mod jni_export;
