@@ -1,5 +1,6 @@
 //! Welt - partie generation (wp-gen) - squelette .
 
+mod fancy_generation;
 pub mod fancy_theme;
 pub mod height_map_tree;
 pub mod height_map_program;
