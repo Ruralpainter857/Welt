@@ -13,6 +13,7 @@ import static org.pepsoft.worldpainter.panels.EditorFilterPlan.*;
 import static org.pepsoft.worldpainter.biomeschemes.Minecraft1_21Biomes.*;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.themes.SimpleTheme;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 /** One transaction covers the whole brush footprint, retaining global X/Y random order. */
 final class ThemedHeightBrushAccess {
@@ -56,7 +57,7 @@ final class ThemedHeightBrushAccess {
     private static boolean apply(Dimension dimension,int ox,int oy,int width,int height,float[] forces,int mode,float value,
                                  float low,float high,EditorFilterPlan filter,float dynamic,float mountainFactor) {
         final boolean large = width > 256 || height > 256 || mode == 5 && (width > 246 || height > 246);
-        if (large && (!Boolean.getBoolean("welt.native.largeHeightBrush") || filter != null || mode > 7)) return false;
+        if (large && (!NativeFeatures.isEnabled(NativeFeatures.LARGE_HEIGHT_BRUSH) || filter != null || mode > 7)) return false;
         final int maximumSide = large ? (mode == 5 ? 1014 : 1024) : 256;
         if(width<=0||height<=0||width>maximumSide||height>maximumSide||forces==null||(long)width*height!=forces.length||mode<0||mode>7
                 ||(long)ox+width-1>Integer.MAX_VALUE||(long)oy+height-1>Integer.MAX_VALUE

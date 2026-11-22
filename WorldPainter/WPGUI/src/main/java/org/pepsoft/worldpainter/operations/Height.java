@@ -17,6 +17,7 @@ import org.pepsoft.worldpainter.panels.DefaultFilter;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import javax.swing.*;
 
@@ -81,7 +82,7 @@ public class Height extends AbstractBrushOperation {
         }
         long diameterLong = 2L * radius + 1L;
         final boolean large = diameterLong > 256L;
-        if (radius < 0 || diameterLong > (getFilter() == null && Boolean.getBoolean("welt.native.largeHeightBrush") ? 1024L : 256L)) {
+        if (radius < 0 || diameterLong > (getFilter() == null && NativeFeatures.isEnabled(NativeFeatures.LARGE_HEIGHT_BRUSH) ? 1024L : 256L)) {
             return false;
         }
         // These shapes read cached strengths. Custom callbacks must keep Java's evolving-cell traversal.

@@ -3,6 +3,7 @@ package org.pepsoft.worldpainter;
 import java.nio.*;
 import org.pepsoft.util.PerlinNoise;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 import static org.pepsoft.worldpainter.Constants.*;
 
 /** Compact mountain edits, optionally sharing one ordered height and theme transaction. */
@@ -14,7 +15,7 @@ public final class MountainAccess {
 
     public static boolean tryApply(Dimension dimension, int ox, int oy, int side, float[] forces,
                                    float peak, float factor, boolean inverse) {
-        if (side < 1 || side > (Boolean.getBoolean("welt.native.largeHeightBrush") ? 1024 : 511)
+        if (side < 1 || side > (NativeFeatures.isEnabled(NativeFeatures.LARGE_HEIGHT_BRUSH) ? 1024 : 511)
                 || (long) side * side != forces.length
                 || (long) ox + side - 1 > Integer.MAX_VALUE || (long) oy + side - 1 > Integer.MAX_VALUE
                 || !TileRegionAccess.canBatch(dimension, ox, oy, side, side)) return false;

@@ -18,6 +18,7 @@ import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 import org.pepsoft.worldpainter.ramps.ColourRamp;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -237,8 +238,7 @@ public final class TileRenderer {
      * {@code wp.native.render} is explicitly set to {@code false}.
      */
     static boolean isNativeViewportEnabled() {
-        return (! "false".equalsIgnoreCase(System.getProperty("welt.native.viewport")))
-                && (! "false".equalsIgnoreCase(System.getProperty(Native.RENDER_KEY)));
+        return NativeFeatures.isEnabled(NativeFeatures.VIEWPORT) && NativeFeatures.isEnabled(Native.RENDER_KEY);
     }
 
     public void renderTile(Tile tile, Image image, int dx, int dy) {

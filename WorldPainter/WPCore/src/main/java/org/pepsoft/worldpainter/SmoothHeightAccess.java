@@ -2,6 +2,7 @@ package org.pepsoft.worldpainter;
 
 import java.nio.*;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 import static org.pepsoft.worldpainter.Constants.*;
 
 /**
@@ -19,7 +20,7 @@ public final class SmoothHeightAccess {
 
     public static boolean tryApply(Dimension dimension, int ox, int oy, int width, int height, float[] strengths) {
         final boolean large = width > 246 || height > 246;
-        final int maximumSide = large && Boolean.getBoolean("welt.native.largeHeightBrush") ? 1014 : 246;
+        final int maximumSide = large && NativeFeatures.isEnabled(NativeFeatures.LARGE_HEIGHT_BRUSH) ? 1014 : 246;
         if (width <= 0 || height <= 0 || width > maximumSide || height > maximumSide || strengths.length != width * height
                 || (long) ox - 5 < Integer.MIN_VALUE || (long) oy - 5 < Integer.MIN_VALUE
                 || (long) ox + width + 4 > Integer.MAX_VALUE || (long) oy + height + 4 > Integer.MAX_VALUE

@@ -18,6 +18,7 @@ import org.pepsoft.worldpainter.WorldPainter;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import javax.swing.*;
 import java.awt.*;
@@ -126,7 +127,7 @@ public class Flatten extends AbstractBrushOperation {
         long diameterLong = 2L * radius + 1L;
         long areaLong = diameterLong * diameterLong;
         final boolean large = diameterLong > 256L;
-        final int maximumSide = getFilter() == null && Boolean.getBoolean("welt.native.largeHeightBrush") ? 1024 : 256;
+        final int maximumSide = getFilter() == null && NativeFeatures.isEnabled(NativeFeatures.LARGE_HEIGHT_BRUSH) ? 1024 : 256;
         if (radius < 0 || diameterLong > maximumSide || areaLong > (large ? 1024 * 1024 : MAX_NATIVE_CELLS)) {
             return false;
         }

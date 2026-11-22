@@ -16,6 +16,7 @@ import org.pepsoft.worldpainter.brushes.SymmetricBrush;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import javax.swing.*;
 
@@ -82,7 +83,7 @@ public class RaiseMountain extends AbstractBrushOperation {
     private boolean applyNativeMountain(Dimension dimension, int centreX, int centreY,
                                         int radius, boolean inverse, int minZ, int maxRange,
                                         float peakHeight, boolean applyTheme) {
-        if (radius > 127 && Boolean.getBoolean("welt.native.largeHeightBrush")
+        if (radius > 127 && NativeFeatures.isEnabled(NativeFeatures.LARGE_HEIGHT_BRUSH)
                 && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
             long sideLong = 2L * radius + 1L;
             Brush brush = getBrush();

@@ -16,6 +16,7 @@ import org.pepsoft.worldpainter.brushes.BitmapBrush;
 import org.pepsoft.worldpainter.brushes.Brush;
 import org.pepsoft.worldpainter.brushes.RotatedBrush;
 import org.pepsoft.worldpainter.brushes.SymmetricBrush;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import javax.swing.*;
 
@@ -78,7 +79,7 @@ public class Sponge extends AbstractBrushOperation {
                                       int radius, boolean inverse, int waterHeight) {
         final long diameterLong = 2L * radius + 1L;
         if (diameterLong > 255 && diameterLong <= 1024 && radius >= 0
-                && getClass() == Sponge.class && Boolean.getBoolean("welt.native.largeFluidBrush") && getFilter() == null) {
+                && getClass() == Sponge.class && NativeFeatures.isEnabled(NativeFeatures.LARGE_FLUID_BRUSH) && getFilter() == null) {
             Brush brush = getBrush();
             if (!(brush instanceof SymmetricBrush || brush instanceof RotatedBrush || brush.getClass() == BitmapBrush.class)
                     || (long) centreX - radius < Integer.MIN_VALUE || (long) centreY - radius < Integer.MIN_VALUE) return false;

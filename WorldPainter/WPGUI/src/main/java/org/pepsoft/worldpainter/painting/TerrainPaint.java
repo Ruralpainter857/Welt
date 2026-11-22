@@ -30,6 +30,7 @@ import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.brushes.SymmetricBrush;
 import org.pepsoft.worldpainter.brushes.BitmapBrush;
 import org.pepsoft.worldpainter.brushes.RotatedBrush;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import java.awt.*;
 import java.util.function.DoubleSupplier;
@@ -230,7 +231,7 @@ public final class TerrainPaint extends AbstractPaint {
         final long width = (long) x2 - x1 + 1L;
         final long height = (long) y2 - y1 + 1L;
         if (width * height > 65_536L && width > 0 && height > 0 && width <= 1024 && height <= 1024
-                && Boolean.getBoolean("welt.native.largeTerrainBrush") && !remove && !dither && !filterEnabled
+                && NativeFeatures.isEnabled(NativeFeatures.LARGE_TERRAIN_BRUSH) && !remove && !dither && !filterEnabled
                 && (brush instanceof SymmetricBrush || brush.getClass() == BitmapBrush.class
                     || brush.getClass() == RotatedBrush.class)
                 && (long) x1 + x2 == 2L * centreX && (long) y1 + y2 == 2L * centreY) {

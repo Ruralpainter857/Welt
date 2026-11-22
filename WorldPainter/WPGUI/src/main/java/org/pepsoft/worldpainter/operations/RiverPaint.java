@@ -12,6 +12,7 @@ import org.pepsoft.worldpainter.layers.FloodWithLava;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 /**
  * A tool for creating rivers. It floods an area defined by where the brush
@@ -113,7 +114,7 @@ public class RiverPaint extends AbstractBrushOperation {
     }
 
     private boolean applyNativeRiverPaint(Dimension dimension, int centreX, int centreY, int radius) {
-        if (radius > 255 && Boolean.getBoolean("welt.native.largeRiver") && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
+        if (radius > 255 && NativeFeatures.isEnabled(NativeFeatures.LARGE_RIVER) && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
             return applyLargeNativeRiverPaint(dimension, centreX, centreY, radius);
         }
         if (radius >= 0 && radius <= 255 && getFilter() == null && dimension.getClass() == Dimension.class

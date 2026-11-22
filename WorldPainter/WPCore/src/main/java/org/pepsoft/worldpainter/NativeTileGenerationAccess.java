@@ -6,6 +6,7 @@ import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.themes.SimpleTheme;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 /** Factory sampling, height quantisation and theme share the existing WHIM transaction. */
 final class NativeTileGenerationAccess {
@@ -26,8 +27,7 @@ final class NativeTileGenerationAccess {
         long started = profiling ? System.nanoTime() : 0;
         long x = (long) tx * 128, y = (long) ty * 128;
         if (x < Integer.MIN_VALUE || y < Integer.MIN_VALUE || x + 127 > Integer.MAX_VALUE || y + 127 > Integer.MAX_VALUE) return false;
-        // Bitmap-based generation matches Java exactly and is used unless explicitly disabled
-        BitmapImportSource source = ! "false".equalsIgnoreCase(System.getProperty("welt.native.bitmapGeneration"))
+        BitmapImportSource source = NativeFeatures.isEnabled(NativeFeatures.BITMAP_GENERATION)
                 ? BitmapImportSource.prepare(factory.getHeightMap()) : null;
         BitmapImportSource.Window window = source == null ? null : source.window((int) x, (int) y);
         ProceduralTileSource program = window == null && Boolean.getBoolean("welt.native.proceduralGeneration")

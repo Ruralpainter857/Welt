@@ -5,6 +5,7 @@ import java.nio.ByteOrder;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 import org.pepsoft.worldpainter.themes.impl.fancy.FancyTheme;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 /** WHIM v5: source neighborhood, climate and packed final tile share one JNI transaction. */
 final class NativeFancyGenerationAccess {
@@ -13,8 +14,7 @@ final class NativeFancyGenerationAccess {
     static long completed() { return WORKERS.get().calls; }
     static long[] profile() { Worker w=WORKERS.get(); return new long[]{w.calls,w.preparation,w.nativeTime,w.application}; }
     static boolean fill(HeightMapTileFactory factory, Tile tile, int tx, int ty) {
-        // Matches Java exactly, including the theme's random stream; used unless explicitly disabled
-        if ("false".equalsIgnoreCase(System.getProperty("welt.native.fancyGeneration"))) return false;
+        if (!NativeFeatures.isEnabled(NativeFeatures.FANCY_GENERATION)) return false;
         boolean profiling=Boolean.getBoolean("welt.native.generationProfile");
         long started=profiling?System.nanoTime():0;
         FancyTheme theme=(FancyTheme)factory.getTheme();

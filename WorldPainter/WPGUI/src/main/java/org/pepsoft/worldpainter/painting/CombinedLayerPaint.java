@@ -12,6 +12,7 @@ import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 import org.pepsoft.worldpainter.brushes.BitmapBrush;
 import org.pepsoft.worldpainter.brushes.RotatedBrush;
 import org.pepsoft.worldpainter.brushes.SymmetricBrush;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import java.awt.*;
 
@@ -330,7 +331,7 @@ public final class CombinedLayerPaint extends NibbleLayerPaint {
 
     private boolean applyNativeCombinedBrush(Dimension dimension, int centreX, int centreY, float dynamicLevel, boolean remove) {
         CombinedLayer combined = (CombinedLayer) layer;
-        if (Boolean.getBoolean("welt.native.largeLayerBrush") && brush.getRadius() != 0 && !dither && filter == null
+        if (NativeFeatures.isEnabled(NativeFeatures.LARGE_LAYER_BRUSH) && brush.getRadius() != 0 && !dither && filter == null
                 && (brush instanceof SymmetricBrush || brush instanceof RotatedBrush || brush.getClass() == BitmapBrush.class)) {
             Rectangle bounds = brush.getBoundingBox();
             long width = bounds.width, height = bounds.height;

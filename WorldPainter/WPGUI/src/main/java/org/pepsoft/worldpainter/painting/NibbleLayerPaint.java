@@ -29,6 +29,7 @@ import org.pepsoft.worldpainter.Tile;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import java.awt.*;
 
@@ -162,7 +163,7 @@ public class NibbleLayerPaint extends LayerPaint {
         final long widthLong = (long) x2 - x1 + 1L;
         final long heightLong = (long) y2 - y1 + 1L;
         if (widthLong * heightLong > 65536 && getClass() == NibbleLayerPaint.class && !filterEnabled
-                && Boolean.getBoolean("welt.native.largeLayerBrush")
+                && NativeFeatures.isEnabled(NativeFeatures.LARGE_LAYER_BRUSH)
                 && (brush instanceof SymmetricBrush || brush instanceof RotatedBrush || brush.getClass() == BitmapBrush.class)) {
             if (widthLong > 1024 || heightLong > 1024 || widthLong < 1 || heightLong < 1) return false;
             return NibbleBrushAccess.tryApplySampled(dimension, layer, null, -1, x1, y1, (int) widthLong, (int) heightLong,

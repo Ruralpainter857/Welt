@@ -16,6 +16,7 @@ import org.pepsoft.worldpainter.panels.EditorFilterPlan;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import javax.swing.*;
 import java.util.Arrays;
@@ -64,7 +65,7 @@ public class Smooth extends AbstractBrushOperation {
         long inputAreaLong = inputSideLong * inputSideLong;
         long outputAreaLong = diameterLong * diameterLong;
         final boolean large = inputSideLong > 256L;
-        final int maximumSide = getFilter() == null && Boolean.getBoolean("welt.native.largeHeightBrush") ? 1024 : 256;
+        final int maximumSide = getFilter() == null && NativeFeatures.isEnabled(NativeFeatures.LARGE_HEIGHT_BRUSH) ? 1024 : 256;
         if (radius < 0 || inputSideLong > maximumSide
                 || inputAreaLong > (large ? 1024 * 1024 : MAX_NATIVE_CELLS)
                 || outputAreaLong > (large ? 1024 * 1024 : MAX_NATIVE_CELLS)) {

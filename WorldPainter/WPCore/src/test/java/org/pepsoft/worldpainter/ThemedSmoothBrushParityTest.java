@@ -64,13 +64,16 @@ public class ThemedSmoothBrushParityTest {
         }finally{restore(old);}
     }
     @Test public void unsupportedHaloAndDimensionsRejectWithoutRandomOrTileChanges() throws Exception {
-        String old=System.getProperty(Native.GEN_KEY);
+        String old=System.getProperty(Native.GEN_KEY),large=System.getProperty("welt.native.largeHeightBrush");
         try{System.setProperty(Native.GEN_KEY,"true");Dimension a=ThemedHeightBrushBenchmark.fixture(),b=ThemedHeightBrushBenchmark.fixture();
             b.setEventsInhibited(true);ThemeResetParityTest.random().setSeed(161);long unchanged=ThemeResetParityTest.random().nextLong();ThemeResetParityTest.random().setSeed(161);
+            // Beyond the large frame limit, and beyond the legacy limit when the large path is switched off
+            assertFalse(ThemedHeightBrushAccess.apply(b,0,0,1100,1,new float[1100],5,0,-64,319));
+            System.setProperty("welt.native.largeHeightBrush","false");
             assertFalse(ThemedHeightBrushAccess.apply(b,0,0,247,1,new float[247],5,0,-64,319));
             assertFalse(ThemedHeightBrushAccess.apply(b,Integer.MIN_VALUE,0,1,1,new float[]{1},5,0,-64,319));
             assertFalse(ThemedHeightBrushAccess.apply(b,Integer.MAX_VALUE-4,0,1,1,new float[]{1},5,0,-64,319));
             assertEquals(unchanged,ThemeResetParityTest.random().nextLong());b.setEventsInhibited(false);ThemedFlattenBrushBenchmark.same(a,b);
-        }finally{restore(old);}
+        }finally{restore(old);if(large==null)System.clearProperty("welt.native.largeHeightBrush");else System.setProperty("welt.native.largeHeightBrush",large);}
     }
 }

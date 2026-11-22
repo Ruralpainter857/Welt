@@ -38,6 +38,18 @@ public class NativeViewportSwitchTest {
         assertTrue(TileRenderer.isNativeViewportEnabled());
     }
 
+    @Test
+    public void featuresAreOnUnlessSetToFalse() {
+        final String property = "welt.test.nativeFeature";
+        assertTrue(org.pepsoft.worldpainter.nativeapi.NativeFeatures.isEnabled(property));
+        System.setProperty(property, "FALSE");
+        try {
+            assertFalse(org.pepsoft.worldpainter.nativeapi.NativeFeatures.isEnabled(property));
+        } finally {
+            System.clearProperty(property);
+        }
+    }
+
     private static void restore(String key, String value) {
         if (value == null) {
             System.clearProperty(key);
