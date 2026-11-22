@@ -231,13 +231,23 @@ public final class TileRenderer {
      * @param dx The horizontal offset at which to render the tile.
      * @param dy The vertical offset at which to render the tile.
      */
+    /**
+     * Whether complete tiles may be rendered by the native viewport renderer, which falls back to Java for anything it
+     * does not support. It is used unless {@code welt.native.viewport} or the general native rendering switch
+     * {@code wp.native.render} is explicitly set to {@code false}.
+     */
+    static boolean isNativeViewportEnabled() {
+        return (! "false".equalsIgnoreCase(System.getProperty("welt.native.viewport")))
+                && (! "false".equalsIgnoreCase(System.getProperty(Native.RENDER_KEY)));
+    }
+
     public void renderTile(Tile tile, Image image, int dx, int dy) {
         // TODO this deadlocks background painting. Find out why:
 //        synchronized (tile) {
 
         final int tileX = tile.getX(), tileY = tile.getY();
         final boolean viewportCandidate = colourScheme == ColourScheme.DEFAULT && !hiddenLayers.contains(TERRAIN_AS_LAYER)
-                && Native.isRenderEnabled() && Boolean.getBoolean("welt.native.viewport") && NativeLoader.areSlicesAvailable();
+                && isNativeViewportEnabled() && NativeLoader.areSlicesAvailable();
         // An intersection is rendered natively when it can be described to the WVR frame; otherwise Java renders it
         ViewportRenderAccess.Intersection intersection = null;
         boolean nativeIntersection = !renderCeilingIntersection && !renderTunnelRoofIntersection;
