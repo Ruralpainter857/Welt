@@ -26,7 +26,8 @@ final class NativeTileGenerationAccess {
         long started = profiling ? System.nanoTime() : 0;
         long x = (long) tx * 128, y = (long) ty * 128;
         if (x < Integer.MIN_VALUE || y < Integer.MIN_VALUE || x + 127 > Integer.MAX_VALUE || y + 127 > Integer.MAX_VALUE) return false;
-        BitmapImportSource source = Boolean.getBoolean("welt.native.bitmapGeneration")
+        // Bitmap-based generation matches Java exactly and is used unless explicitly disabled
+        BitmapImportSource source = ! "false".equalsIgnoreCase(System.getProperty("welt.native.bitmapGeneration"))
                 ? BitmapImportSource.prepare(factory.getHeightMap()) : null;
         BitmapImportSource.Window window = source == null ? null : source.window((int) x, (int) y);
         ProceduralTileSource program = window == null && Boolean.getBoolean("welt.native.proceduralGeneration")

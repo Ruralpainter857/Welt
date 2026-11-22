@@ -13,7 +13,8 @@ final class NativeFancyGenerationAccess {
     static long completed() { return WORKERS.get().calls; }
     static long[] profile() { Worker w=WORKERS.get(); return new long[]{w.calls,w.preparation,w.nativeTime,w.application}; }
     static boolean fill(HeightMapTileFactory factory, Tile tile, int tx, int ty) {
-        if (!Boolean.getBoolean("welt.native.fancyGeneration")) return false;
+        // Matches Java exactly, including the theme's random stream; used unless explicitly disabled
+        if ("false".equalsIgnoreCase(System.getProperty("welt.native.fancyGeneration"))) return false;
         boolean profiling=Boolean.getBoolean("welt.native.generationProfile");
         long started=profiling?System.nanoTime():0;
         FancyTheme theme=(FancyTheme)factory.getTheme();
