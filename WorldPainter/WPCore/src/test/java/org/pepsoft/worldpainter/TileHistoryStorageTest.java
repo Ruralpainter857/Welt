@@ -77,15 +77,27 @@ public class TileHistoryStorageTest {
             undoManager.armSavePoint();
             tile.setHeight(20 + edit, 20, 100.25f + edit); // Page (1, 1) only
         }
-        // versions.get(1) was cooled after versions.get(0): all pages but (1, 1) are the same objects
-        final Object[] older = pages(versions.get(0)), newer = pages(versions.get(1));
-        for (int page = 0; page < 64; page++) {
-            if (page == 9) {
-                assertNotSame(older[page], newer[page]);
-            } else {
-                assertSame("page " + page, older[page], newer[page]);
+        final Object olderBase = field(versions.get(0), "base");
+        if (olderBase != null) {
+            // The first version became a native base plane; the next one shares it and stores only page (1, 1)
+            assertSame(olderBase, field(versions.get(1), "base"));
+            final Object[] newer = pages(versions.get(1));
+            for (int page = 0; page < 64; page++) {
+                assertEquals("page " + page, page == 9, newer[page] != null);
+            }
+        } else {
+            // versions.get(1) was cooled after versions.get(0): all pages but (1, 1) are the same objects
+            final Object[] older = pages(versions.get(0)), newer = pages(versions.get(1));
+            for (int page = 0; page < 64; page++) {
+                if (page == 9) {
+                    assertNotSame(older[page], newer[page]);
+                } else {
+                    assertSame("page " + page, older[page], newer[page]);
+                }
             }
         }
+        assertEquals(100.25f, readHeight(versions.get(1), 20, 20), 0f);
+        assertEquals(101.25f, tile.getHeight(21, 20), 0f);
         tile.unregister();
     }
 
@@ -189,6 +201,21 @@ public class TileHistoryStorageTest {
             Thread.sleep(25);
         }
         fail(message + ": history versions still reachable");
+    }
+
+    private static Object field(TileHistoryStorage.GridVersion version, String name) {
+        try {
+            final java.lang.reflect.Field field = TileHistoryStorage.GridVersion.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(version);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** A height as stored in a tall height map history version. */
+    private static float readHeight(TileHistoryStorage.GridVersion version, int x, int y) {
+        return ((int[]) version.read())[x | (y << 7)] / 256f - 64;
     }
 
     private static Object[] pages(TileHistoryStorage.GridVersion version) {

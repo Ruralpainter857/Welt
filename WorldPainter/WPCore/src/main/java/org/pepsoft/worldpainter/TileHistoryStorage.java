@@ -16,8 +16,11 @@ import java.util.*;
  * <ul>
  *     <li>{@link GridVersion}: while editable it holds the tile's array. When it becomes history (the next version is
  *     copied from it) it is converted to 64 immutable 16x16 pages, and pages equal to those of the previous history
- *     version of the same buffer are shared rather than stored again. Each version decodes on its own; there is no
- *     diff chain. Reading a history version (undo, redo, snapshots) assembles the array once and caches it weakly.
+ *     version of the same buffer are shared rather than stored again. Where the native plane store is available, a
+ *     version without a predecessor, or one in which much of the grid changed (as after an operation on the whole
+ *     world), is instead kept as a compact native base plane, and the versions following it store only the pages
+ *     that differ from that base. A base is shared by reference, so each version still decodes on its own. Reading
+ *     a history version (undo, redo, snapshots) assembles the array once and caches it weakly.
  *     <li>{@link LayerDataVersion}: copying it copies the map only; the layer arrays are shared with the previous
  *     version until the tile writes one of them, at which point only that layer is copied (see
  *     {@link #detachLayer(Object, Layer, byte[], boolean)}). History versions that no longer share an array with the
@@ -157,6 +160,9 @@ final class TileHistoryStorage {
 
     static final boolean ENABLED = ! "false".equalsIgnoreCase(System.getProperty("welt.tileHistory.compact"));
 
+    /** Below this many bytes of new pages a history version is never stored as a new base plane. */
+    private static final int MIN_COMPACT_HISTORY_BYTES = 8 * 1024;
+
     static final class GridVersion implements org.pepsoft.util.undo.Cloneable<GridVersion> {
         GridVersion(Object array, boolean owned, GridVersion parent) {
             this.array = array;
@@ -173,7 +179,7 @@ final class TileHistoryStorage {
             }
             Object result = (inflated != null) ? inflated.get() : null;
             if (result == null) {
-                result = Pages.assemble(pages, length);
+                result = assembleHistory();
                 inflated = new WeakReference<>(result);
             }
             return result;
@@ -188,6 +194,8 @@ final class TileHistoryStorage {
                 owned = true;
                 pages = null;
                 inflated = null;
+                // The base may be shared with other versions; it is released once none of them refers to it
+                base = null;
             } else if (! owned) {
                 array = Pages.copy(array);
                 owned = true;
@@ -200,12 +208,10 @@ final class TileHistoryStorage {
             discardParked();
             final Object source = (array != null) ? array : ((inflated != null) ? inflated.get() : null);
             // A history version nobody is reading is assembled straight into the copy
-            final GridVersion copy = new GridVersion((source != null) ? Pages.copy(source) : Pages.assemble(pages, length), true, this);
+            final GridVersion copy = new GridVersion((source != null) ? Pages.copy(source) : assembleHistory(), true, this);
             if ((array != null) && Pages.pageable(array)) {
                 // This version becomes history
-                final GridVersion previous = (parent != null) ? parent.get() : null;
-                length = Pages.length(array);
-                pages = Pages.paginate(array, (previous != null) ? previous.pages() : null);
+                makeHistory((parent != null) ? parent.get() : null);
                 inflated = new WeakReference<>(array);
                 array = null;
                 owned = false;
@@ -213,8 +219,57 @@ final class TileHistoryStorage {
             return copy;
         }
 
-        private synchronized Object[] pages() {
-            return pages;
+        /**
+         * Store the array as history: pages shared with the previous version where possible, on top of the previous
+         * version's base plane if it has one, or as a new base plane when that is smaller than the pages it would add.
+         */
+        private void makeHistory(GridVersion previous) {
+            Object[] previousPages = null;
+            ParkedPlane previousBase = null;
+            Object previousContent = null;
+            if (previous != null) {
+                synchronized (previous) {
+                    previousPages = previous.pages;
+                    previousBase = previous.base;
+                    if (previousBase != null) {
+                        // Usually still cached, since it was the editable array until the previous save point
+                        previousContent = (previous.inflated != null) ? previous.inflated.get() : null;
+                        if (previousContent == null) {
+                            previousContent = previous.assembleHistory();
+                        }
+                    }
+                }
+            }
+            length = Pages.length(array);
+            final Object[] candidate = (previousBase != null)
+                    ? Pages.paginateOverPrevious(array, previousPages, previousContent)
+                    : Pages.paginate(array, previousPages);
+            final int addedBytes = Pages.addedBytes(candidate, previousPages, array);
+            final int limit = Math.max(MIN_COMPACT_HISTORY_BYTES, (previousBase != null) ? previousBase.encodedSize() : 0);
+            if (addedBytes > limit) {
+                final ParkedPlane plane = ParkedPlane.park(array);
+                if ((plane != null) && (plane.encodedSize() < addedBytes)) {
+                    base = plane;
+                    pages = null;
+                    return;
+                } else if (plane != null) {
+                    plane.release();
+                }
+            }
+            base = previousBase;
+            pages = candidate;
+        }
+
+        /** The content of this history version: its base plane (if any) with its own pages on top. */
+        private Object assembleHistory() {
+            if (base == null) {
+                return Pages.assemble(pages, length);
+            }
+            final Object content = base.copy();
+            if (pages != null) {
+                Pages.overlay(content, pages);
+            }
+            return content;
         }
 
         /**
@@ -257,6 +312,11 @@ final class TileHistoryStorage {
 
         private Object array;
         private ParkedPlane parked;
+        /**
+         * A compact native plane under the pages of this history version; {@code null} pages then stand for the
+         * corresponding part of the base. Shared with the versions that follow it, so it is never released directly.
+         */
+        private ParkedPlane base;
         private boolean owned;
         private Object[] pages;
         private int length;
@@ -538,6 +598,68 @@ final class TileHistoryStorage {
             }
         }
 
+        /**
+         * The size in bytes of the distinct pages in {@code pages} that are not taken from {@code previous}, i.e. what
+         * the pages of a new history version add to the history.
+         */
+        static int addedBytes(Object[] pages, Object[] previous, Object array) {
+            final Set<Object> known = Collections.newSetFromMap(new IdentityHashMap<>());
+            if (previous != null) {
+                known.addAll(Arrays.asList(previous));
+            }
+            final Set<Object> added = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Object page: pages) {
+                if ((page != null) && (! known.contains(page))) {
+                    added.add(page);
+                }
+            }
+            return added.size() * (byteSize(array) / pages.length);
+        }
+
+        /**
+         * Pages of {@code array} on top of the base of the previous version: where a page is unchanged from the
+         * previous version ({@code previousContent}) its page of that version is taken over, which is {@code null}
+         * where that version uses the base; changed pages are new.
+         */
+        static Object[] paginateOverPrevious(Object array, Object[] previousPages, Object previousContent) {
+            final int length = length(array);
+            final int rowLength = length / ROWS, pageRowLength = rowLength / PAGES_PER_ROW, pageLength = pageRowLength * PAGE_ROWS;
+            final Object[] pages = new Object[PAGES_PER_ROW * PAGES_PER_ROW];
+            for (int page = 0; page < pages.length; page++) {
+                final int start = (page / PAGES_PER_ROW) * PAGE_ROWS * rowLength + (page % PAGES_PER_ROW) * pageRowLength;
+                if (equalRegions(array, previousContent, start, rowLength, pageRowLength)) {
+                    pages[page] = (previousPages != null) ? previousPages[page] : null;
+                } else {
+                    pages[page] = extract(array, start, rowLength, pageRowLength, pageLength);
+                }
+            }
+            return pages;
+        }
+
+        /** Copy the non-null pages over the corresponding parts of {@code array}. */
+        static void overlay(Object array, Object[] pages) {
+            final int rowLength = length(array) / ROWS, pageRowLength = rowLength / PAGES_PER_ROW;
+            for (int page = 0; page < pages.length; page++) {
+                if (pages[page] == null) {
+                    continue;
+                }
+                final int start = (page / PAGES_PER_ROW) * PAGE_ROWS * rowLength + (page % PAGES_PER_ROW) * pageRowLength;
+                for (int row = 0; row < PAGE_ROWS; row++) {
+                    System.arraycopy(pages[page], row * pageRowLength, array, start + row * rowLength, pageRowLength);
+                }
+            }
+        }
+
+        static int byteSize(Object array) {
+            if (array instanceof short[] values) {
+                return values.length * 2;
+            } else if (array instanceof int[] values) {
+                return values.length * 4;
+            } else {
+                return length(array);
+            }
+        }
+
         static int length(Object array) {
             if (array instanceof short[] values) {
                 return values.length;
@@ -566,6 +688,39 @@ final class TileHistoryStorage {
                 System.arraycopy(array, start + row * rowLength, page, row * pageRowLength, pageRowLength);
             }
             return page;
+        }
+
+        /** Whether the page starting at {@code start} is the same in two grids of the same type and size. */
+        private static boolean equalRegions(Object array, Object other, int start, int rowLength, int pageRowLength) {
+            if (array instanceof short[] values) {
+                final short[] otherValues = (short[]) other;
+                for (int row = 0; row < PAGE_ROWS; row++) {
+                    for (int index = start + row * rowLength, end = index + pageRowLength; index < end; index++) {
+                        if (values[index] != otherValues[index]) {
+                            return false;
+                        }
+                    }
+                }
+            } else if (array instanceof byte[] values) {
+                final byte[] otherValues = (byte[]) other;
+                for (int row = 0; row < PAGE_ROWS; row++) {
+                    for (int index = start + row * rowLength, end = index + pageRowLength; index < end; index++) {
+                        if (values[index] != otherValues[index]) {
+                            return false;
+                        }
+                    }
+                }
+            } else {
+                final int[] values = (int[]) array, otherValues = (int[]) other;
+                for (int row = 0; row < PAGE_ROWS; row++) {
+                    for (int index = start + row * rowLength, end = index + pageRowLength; index < end; index++) {
+                        if (values[index] != otherValues[index]) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
         }
 
         // Plain loops: page rows are only 8 to 16 elements long, too short for Arrays.equals() to pay off
