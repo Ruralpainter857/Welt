@@ -69,12 +69,20 @@ public final class TileStorageBenchmark {
         final double restoreMs = (System.nanoTime() - start) / 1e6;
         final long restoredHeap = retainedHeap() - empty;
 
+        // Read-only access (as when a zoomed out view renders every tile): the background pass parks the tiles again
+        // after a couple of seconds without encoding anything
+        final long encodedBefore = ParkedPlane.encodedCount();
+        Thread.sleep(4000);
+        final long reparkedHeap = retainedHeap() - empty;
+        final long reencoded = ParkedPlane.encodedCount() - encodedBefore;
+
         System.out.printf(Locale.ROOT, "tiles=%d height=%d..%d planes_parked=%d%n", tiles, minHeight, maxHeight, planes);
         System.out.printf(Locale.ROOT, "heap_loaded_bytes=%d heap_parked_bytes=%d native_bytes=%d heap_restored_bytes=%d%n",
                 loaded, parkedHeap, nativeBytes, restoredHeap);
         System.out.printf(Locale.ROOT, "per_tile_loaded=%d per_tile_parked=%d (heap %d + native %d)%n",
                 loaded / tiles, (parkedHeap + nativeBytes) / tiles, parkedHeap / tiles, nativeBytes / tiles);
         System.out.printf(Locale.ROOT, "park_ms=%.1f restore_all_ms=%.1f checksum=%.1f%n", parkMs, restoreMs, checksum);
+        System.out.printf(Locale.ROOT, "heap_after_background_repark_bytes=%d planes_reencoded=%d%n", reparkedHeap, reencoded);
         // Keep the world reachable until every measurement has been taken
         Reference.reachabilityFence(dimension);
     }

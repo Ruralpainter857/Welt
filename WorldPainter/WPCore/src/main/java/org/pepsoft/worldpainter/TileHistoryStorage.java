@@ -39,23 +39,34 @@ final class TileHistoryStorage {
     }
 
     /**
-     * Wrap a parked grid plane for the undo manager without restoring it. Only for use while compact history is
-     * {@link #ENABLED enabled}.
+     * Wrap a parked grid plane, or an unmodified copy of it ({@code copy}, which may be {@code null}), for the undo
+     * manager without restoring it. Only for use while compact history is {@link #ENABLED enabled}.
      */
-    static Object wrapParkedGrid(ParkedPlane plane) {
-        final GridVersion version = new GridVersion(null, true, null);
+    static Object wrapParkedGrid(ParkedPlane plane, Object copy) {
+        final GridVersion version = new GridVersion(copy, true, null);
         version.parked = plane;
         return version;
     }
 
     /**
-     * Wrap a parked byte layer map for the undo manager without restoring it. Only for use while compact history is
-     * {@link #ENABLED enabled}.
+     * Wrap a parked byte layer map, or the unmodified copy of it ({@code copy}, which may be {@code null}), for the
+     * undo manager without restoring it. Only for use while compact history is {@link #ENABLED enabled}.
      */
-    static Object wrapParkedLayers(ParkedLayerMap layers) {
-        final LayerDataVersion version = new LayerDataVersion(null, null);
+    static Object wrapParkedLayers(ParkedLayerMap layers, Map<Layer, byte[]> copy) {
+        final LayerDataVersion version = new LayerDataVersion(copy, null);
         version.parkedLayers = layers;
         return version;
+    }
+
+    /** Whether the readable data of an undo buffer is an unmodified copy of a parked plane or layer map. */
+    static boolean hasParkedCopy(Object buffer) {
+        if (buffer instanceof GridVersion version) {
+            return version.hasParkedCopy();
+        } else if (buffer instanceof LayerDataVersion version) {
+            return version.hasParkedCopy();
+        } else {
+            return false;
+        }
     }
 
     /** Wrap the byte layer map of a tile for the undo manager. The map remains the tile's live map. */
@@ -154,7 +165,9 @@ final class TileHistoryStorage {
         }
 
         synchronized Object read() {
-            unpark();
+            if ((parked != null) && (array == null)) {
+                array = parked.copy();
+            }
             if (array != null) {
                 return array;
             }
@@ -167,7 +180,7 @@ final class TileHistoryStorage {
         }
 
         synchronized Object edit() {
-            unpark();
+            discardParked();
             if (array == null) {
                 // A history version made editable again (an edit after an undo without a new save point). The undo
                 // manager hands out the same object in that case, and readers of this frame see the edits, as before
@@ -184,7 +197,7 @@ final class TileHistoryStorage {
 
         @Override
         public synchronized GridVersion clone() {
-            unpark();
+            discardParked();
             final Object source = (array != null) ? array : ((inflated != null) ? inflated.get() : null);
             // A history version nobody is reading is assembled straight into the copy
             final GridVersion copy = new GridVersion((source != null) ? Pages.copy(source) : Pages.assemble(pages, length), true, this);
@@ -215,18 +228,29 @@ final class TileHistoryStorage {
                 return true;
             } else if (! owned) {
                 return false;
+            } else if (parked == null) {
+                parked = ParkedPlane.park(array);
+                if (parked == null) {
+                    return false;
+                }
             }
-            parked = ParkedPlane.park(array);
-            if (parked == null) {
-                return false;
-            }
+            // Either just parked, or an unmodified copy of the parked plane
             array = null;
             return true;
         }
 
-        private void unpark() {
+        synchronized boolean hasParkedCopy() {
+            return parked != null;
+        }
+
+        /** The array is about to be modified (or to become history), so the parked copy is stale from now on. */
+        private void discardParked() {
             if (parked != null) {
-                array = parked.restore();
+                if (array == null) {
+                    array = parked.restore();
+                } else {
+                    parked.release();
+                }
                 parked = null;
             }
         }
@@ -247,7 +271,9 @@ final class TileHistoryStorage {
         }
 
         synchronized Map<Layer, byte[]> read() {
-            unpark();
+            if ((parkedLayers != null) && (map == null)) {
+                map = parkedLayers.restoreCopy();
+            }
             if (map != null) {
                 return map;
             }
@@ -267,7 +293,7 @@ final class TileHistoryStorage {
             final Map<Layer, byte[]> result;
             final List<Map.Entry<Layer, byte[]>> released = new ArrayList<>();
             synchronized (this) {
-                unpark();
+                discardParked();
                 if (map == null) {
                     // A history version made editable again; arrays it still has directly may be shared with older
                     // versions, so treat them as borrowed
@@ -301,7 +327,7 @@ final class TileHistoryStorage {
             final boolean wasBorrowed;
             final byte[] copy;
             synchronized (this) {
-                unpark();
+                discardParked();
                 wasBorrowed = (borrowed != null) && (borrowed.get(layer) == values);
                 if (! (wasBorrowed || globallyShared)) {
                     return values;
@@ -319,7 +345,7 @@ final class TileHistoryStorage {
         }
 
         synchronized void layersRemoved(Collection<Layer> layers) {
-            unpark();
+            discardParked();
             if (map != null) {
                 map.keySet().removeAll(layers);
             } else {
@@ -333,7 +359,7 @@ final class TileHistoryStorage {
 
         @Override
         public synchronized LayerDataVersion clone() {
-            unpark();
+            discardParked();
             final Map<Layer, byte[]> source = read();
             final LayerDataVersion copy = new LayerDataVersion(new HashMap<>(source), this);
             copy.borrowed = new HashMap<>(source);
@@ -393,6 +419,11 @@ final class TileHistoryStorage {
         synchronized boolean park() {
             if (map == null) {
                 return true;
+            } else if (parkedLayers != null) {
+                // An unmodified copy of the parked layers
+                parkedLayers.repark();
+                map = null;
+                return true;
             }
             final Map<Layer, byte[]> shared = borrowed;
             final ParkedLayerMap parked = ParkedLayerMap.park(map, values -> Tile.isSharedLayerDataBuffer(values)
@@ -405,10 +436,21 @@ final class TileHistoryStorage {
             return true;
         }
 
-        /** Put the parked arrays back into the editable map. Borrowed and shared arrays keep their identity. */
-        private void unpark() {
+        synchronized boolean hasParkedCopy() {
+            return parkedLayers != null;
+        }
+
+        /**
+         * The map is about to be modified (or to become history), so the parked copies are stale from now on. Borrowed
+         * and shared arrays keep their identity.
+         */
+        private void discardParked() {
             if (parkedLayers != null) {
-                map = parkedLayers.restore();
+                if (map == null) {
+                    map = parkedLayers.restore();
+                } else {
+                    parkedLayers.release();
+                }
                 parkedLayers = null;
             }
         }

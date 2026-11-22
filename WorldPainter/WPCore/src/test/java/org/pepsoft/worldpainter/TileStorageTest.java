@@ -214,6 +214,59 @@ public class TileStorageTest {
     }
 
     @Test
+    public void readingARestoredTileKeepsItsParkedCopy() {
+        final Tile tile = paintedTile(7, 320), reference = paintedTile(7, 320);
+        tile.parkPlanes(0);
+        assertEquals(reference.getHeight(9, 9), tile.getHeight(9, 9), 0f);
+        assertEquals(reference.getLayerValue(Biome.INSTANCE, 9, 9), tile.getLayerValue(Biome.INSTANCE, 9, 9));
+        final long encoded = ParkedPlane.encodedCount();
+        assertEquals(4, tile.parkPlanes(0));
+        assertEquals("parking an unmodified tile again encodes nothing", encoded, ParkedPlane.encodedCount());
+        assertSameContent(reference, tile);
+    }
+
+    @Test
+    public void writesAfterARestoreAreParkedAgain() {
+        for (boolean undoable: new boolean[] {false, true}) {
+            final Tile tile = paintedTile(8, 320), reference = paintedTile(8, 320);
+            if (undoable) {
+                final UndoManager undo = new UndoManager(8);
+                tile.register(undo);
+                undo.armSavePoint();
+            }
+            tile.parkPlanes(0);
+            tile.getHeight(0, 0);
+            tile.parkPlanes(0);
+            tile.getTerrain(0, 0);
+            for (Tile each: new Tile[] {tile, reference}) {
+                each.setHeight(20, 30, 111.25f);
+                each.setWaterLevel(21, 30, 80);
+                each.setTerrain(22, 30, Terrain.STONE);
+                each.setLayerValue(Biome.INSTANCE, 23, 30, 42);
+            }
+            final long encoded = ParkedPlane.encodedCount();
+            assertEquals(4, tile.parkPlanes(0));
+            assertTrue("modified planes are encoded again", ParkedPlane.encodedCount() > encoded);
+            assertSameContent(reference, tile);
+        }
+    }
+
+    @Test
+    public void registeringAnUndoManagerOnARestoredTileKeepsWrites() throws Exception {
+        final Tile tile = paintedTile(9, 320), reference = paintedTile(9, 320);
+        tile.parkPlanes(0);
+        tile.getHeight(0, 0);
+        final UndoManager undo = new UndoManager(8);
+        tile.register(undo);
+        for (Tile each: new Tile[] {tile, reference}) {
+            each.setHeight(40, 41, 12.5f);
+            each.setLayerValue(Biome.INSTANCE, 40, 41, 17);
+        }
+        tile.parkPlanes(0);
+        assertSameContent(reference, tile);
+    }
+
+    @Test
     public void savingWritesTheSameBytesAndKeepsTheTileParked() throws Exception {
         final Tile tile = paintedTile(3, 320);
         final byte[] expected = serialize(paintedTile(3, 320));

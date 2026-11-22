@@ -3,6 +3,7 @@ package org.pepsoft.worldpainter;
 import org.pepsoft.worldpainter.layers.Layer;
 
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.function.Predicate;
 
@@ -13,6 +14,9 @@ import java.util.function.Predicate;
  * back into the same instance on restore. That keeps its iteration order (which determines the order in which layers
  * are reported and processed) and its serialized form exactly as they were. Nobody may read the map while it is
  * parked.
+ *
+ * <p>As long as the restored arrays are only read, the parked copies can be kept (see {@link #restoreCopy()}) and the
+ * map parked again for free with {@link #repark()}.
  *
  * <p>Instances are not thread safe; their owners guard them with their own lock.
  */
@@ -52,12 +56,43 @@ final class ParkedLayerMap {
         return new ParkedLayerMap(map, planes);
     }
 
-    /** Put the parked arrays back and return the original map instance. May only be called once. */
+    /** Put the parked arrays back, release the native storage and return the original map instance. */
     Map<Layer, byte[]> restore() {
+        restoreCopy();
+        release();
+        return map;
+    }
+
+    /** Put copies of the parked arrays back and return the original map instance, keeping the native storage. */
+    Map<Layer, byte[]> restoreCopy() {
         for (Map.Entry<Layer, ParkedPlane> entry: planes.entrySet()) {
-            map.put(entry.getKey(), (byte[]) entry.getValue().restore());
+            map.put(entry.getKey(), (byte[]) entry.getValue().copy());
         }
         return map;
+    }
+
+    /**
+     * Drop the restored arrays again; only allowed while they have not been modified since {@link #restoreCopy()}.
+     * Layers removed from the map in the meantime (as {@link Tile#prepareForSaving()} does with layers holding only
+     * default values) stay removed.
+     */
+    void repark() {
+        for (Iterator<Map.Entry<Layer, ParkedPlane>> i = planes.entrySet().iterator(); i.hasNext(); ) {
+            final Map.Entry<Layer, ParkedPlane> entry = i.next();
+            if (map.containsKey(entry.getKey())) {
+                map.put(entry.getKey(), PLACEHOLDER);
+            } else {
+                entry.getValue().release();
+                i.remove();
+            }
+        }
+    }
+
+    /** Free the native storage. */
+    void release() {
+        for (ParkedPlane plane: planes.values()) {
+            plane.release();
+        }
     }
 
     private final Map<Layer, byte[]> map;

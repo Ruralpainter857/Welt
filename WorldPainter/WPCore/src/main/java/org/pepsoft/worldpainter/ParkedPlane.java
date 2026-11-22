@@ -3,11 +3,16 @@ package org.pepsoft.worldpainter;
 import org.pepsoft.worldpainter.nativeapi.NativeTileStore;
 
 import java.lang.ref.Cleaner;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * One tile plane ({@code byte[]}, {@code short[]} or {@code int[]} of one value per cell, or a {@code byte[]} of two
- * nibbles per byte) held in compact native storage while its tile is idle. The native memory is released when the plane
- * is restored or, should its owner be discarded while still parked, when this object becomes unreachable.
+ * nibbles per byte) held in compact native storage while its tile is idle.
+ *
+ * <p>An owner that only reads a restored plane can keep the parked copy (see {@link #copy()}) and park the plane again
+ * for free as long as it has not been modified. The native memory is released by {@link #release()} or
+ * {@link #restore()}, or, should the owner be discarded while still holding the plane, when this object becomes
+ * unreachable.
  *
  * <p>Instances are not thread safe; their owners guard them with their own lock.
  */
@@ -42,18 +47,33 @@ final class ParkedPlane {
         } else {
             return null;
         }
-        return (handle != 0) ? new ParkedPlane(kind, handle) : null;
+        if (handle == 0) {
+            return null;
+        }
+        ENCODED.increment();
+        return new ParkedPlane(kind, handle);
     }
 
     /**
-     * Decode the plane into a new array and release the native storage. May only be called once.
+     * Decode the plane into a new array and release the native storage.
      *
-     * @throws IllegalStateException If the plane was already restored or could not be decoded.
+     * @throws IllegalStateException If the plane was already released or could not be decoded.
      */
     Object restore() {
+        final Object array = copy();
+        release();
+        return array;
+    }
+
+    /**
+     * Decode the plane into a new array, keeping the native storage.
+     *
+     * @throws IllegalStateException If the plane was already released or could not be decoded.
+     */
+    Object copy() {
         final long address = handle.address;
         if (address == 0) {
-            throw new IllegalStateException("Plane already restored");
+            throw new IllegalStateException("Plane already released");
         }
         final Object array;
         final boolean loaded;
@@ -75,11 +95,19 @@ final class ParkedPlane {
             }
         }
         if (! loaded) {
-            // The native storage is kept, so that the data is not lost along with the error
             throw new IllegalStateException("Parked tile plane could not be decoded");
         }
-        cleanable.clean();
         return array;
+    }
+
+    /** Free the native storage. Further calls have no effect. */
+    void release() {
+        cleanable.clean();
+    }
+
+    /** The number of planes encoded so far, for diagnostics. */
+    static long encodedCount() {
+        return ENCODED.sum();
     }
 
     /** The size of the native storage in bytes. */
@@ -110,6 +138,7 @@ final class ParkedPlane {
     private final Cleaner.Cleanable cleanable;
 
     private static final Cleaner CLEANER = Cleaner.create();
+    private static final LongAdder ENCODED = new LongAdder();
 
     private enum Kind { BYTES, NIBBLES, SHORTS, INTS }
 

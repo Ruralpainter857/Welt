@@ -2716,7 +2716,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     synchronized void convertBiomeData() {
-        ensureReadable(LAYER_DATA);
+        ensureWriteable(LAYER_DATA);
         byte[] biomeData = layerData.get(Biome.INSTANCE);
         if (biomeData != null) {
             layerData.remove(Biome.INSTANCE);
@@ -2792,6 +2792,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (((parkedPlanes != null) || (parkedLayerData != null)) && (! TileHistoryStorage.ENABLED)) {
             // Plain history buffers are the tile's own arrays
             unparkPlanes();
+            for (TileBuffer buffer: TileBuffer.values()) {
+                if (isParkable(buffer)) {
+                    discardParkedCopy(buffer);
+                }
+            }
         }
         if (tall) {
             readableBuffers = EnumSet.of(TALL_HEIGHTMAP, TALL_WATERLEVEL, TERRAIN, LAYER_DATA, BIT_LAYER_DATA);
@@ -2806,14 +2811,17 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         addUndoGridBuffer(TERRAIN_BUFFER_KEY, TERRAIN);
         parkedPlanes = null;
+        planesParked = false;
         if (parkedLayerData != null) {
-            // Hand the parked layers to the history as they are; the first read restores them there
-            final Object buffer = TileHistoryStorage.wrapParkedLayers(parkedLayerData);
+            // Hand the parked layers (or the unmodified copy of them) to the history as they are
+            final Object buffer = TileHistoryStorage.wrapParkedLayers(parkedLayerData, layerData);
             parkedLayerData = null;
             layerDataVersion = buffer;
             undoManager.addBuffer(LAYER_DATA_BUFFER_KEY, buffer, this);
-            readableBuffers.remove(LAYER_DATA);
             writeableBuffers.remove(LAYER_DATA);
+            if (layerData == null) {
+                readableBuffers.remove(LAYER_DATA);
+            }
         } else {
             addUndoLayerData(layerData);
         }
@@ -2829,9 +2837,13 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private void addUndoGridBuffer(BufferKey<Object> key, TileBuffer buffer) {
         final ParkedPlane plane = (parkedPlanes != null) ? parkedPlanes[buffer.ordinal()] : null;
         if (plane != null) {
-            undoManager.addBuffer(key, TileHistoryStorage.wrapParkedGrid(plane), this);
-            readableBuffers.remove(buffer);
+            final Object array = gridArray(buffer);
+            undoManager.addBuffer(key, TileHistoryStorage.wrapParkedGrid(plane, array), this);
+            // The first write must go through the history version, so that it knows its parked copy is stale
             writeableBuffers.remove(buffer);
+            if (array == null) {
+                readableBuffers.remove(buffer);
+            }
         } else {
             addUndoGrid(key, gridArray(buffer), isSharedBuffer(buffer));
         }
@@ -2893,11 +2905,17 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
      * restores them, so readers observe no difference. Shared uniform planes, custom tile types and tiles in the middle
      * of an edit are left alone.
      *
+     * <p>A restored plane keeps its parked copy until it is written to, so a tile that was only read since it was
+     * restored is parked again for free, and already after {@link #CLEAN_IDLE_TICKS} ticks.
+     *
      * @return The number of planes parked.
      */
     synchronized int parkPlanes(int idleTicks) {
-        if ((getClass() != Tile.class) || (eventInhibitionCounter != 0) || ((TileStorage.now() - lastAccess) < idleTicks)
-                || (! NativeTileStore.isAvailable())) {
+        if ((getClass() != Tile.class) || (eventInhibitionCounter != 0) || (! NativeTileStore.isAvailable())) {
+            return 0;
+        }
+        final int idle = TileStorage.now() - lastAccess;
+        if ((idle < idleTicks) && ((idle < CLEAN_IDLE_TICKS) || (! hasOnlyCleanPlanes()))) {
             return 0;
         }
         int parked = parkPlane(TERRAIN) + parkLayerData();
@@ -2906,6 +2924,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         } else {
             parked += parkPlane(HEIGHTMAP) + parkPlane(WATERLEVEL);
         }
+        planesParked |= (parked > 0) && (undoManager == null);
         return parked;
     }
 
@@ -2928,7 +2947,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
             readableBuffers.remove(buffer);
             writeableBuffers.remove(buffer);
-        } else {
+        } else if ((parkedPlanes == null) || (parkedPlanes[buffer.ordinal()] == null)) {
             final ParkedPlane plane = ParkedPlane.park(array);
             if (plane == null) {
                 return 0;
@@ -2938,6 +2957,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
             parkedPlanes[buffer.ordinal()] = plane;
         }
+        // Otherwise the array is an unmodified copy of the parked plane, which can simply be dropped
         setGridArray(buffer, null);
         return 1;
     }
@@ -2954,6 +2974,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
             readableBuffers.remove(LAYER_DATA);
             writeableBuffers.remove(LAYER_DATA);
+        } else if (parkedLayerData != null) {
+            parkedLayerData.repark();
         } else {
             final ParkedLayerMap parked = ParkedLayerMap.park(layerData, Tile::isSharedLayerDataBuffer);
             if (parked == null) {
@@ -2965,21 +2987,56 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         return 1;
     }
 
+    /** Restore all parked planes of a tile without an undo manager, keeping the parked copies for now. */
     private void unparkPlanes() {
         final ParkedPlane[] planes = parkedPlanes;
         if (planes != null) {
             for (TileBuffer buffer: TileBuffer.values()) {
                 final ParkedPlane plane = planes[buffer.ordinal()];
-                if (plane != null) {
-                    setGridArray(buffer, plane.restore());
-                    planes[buffer.ordinal()] = null;
+                if ((plane != null) && (gridArray(buffer) == null)) {
+                    setGridArray(buffer, plane.copy());
                 }
             }
-            parkedPlanes = null;
         }
-        if (parkedLayerData != null) {
-            layerData = parkedLayerData.restore();
-            parkedLayerData = null;
+        if ((parkedLayerData != null) && (layerData == null)) {
+            layerData = parkedLayerData.restoreCopy();
+        }
+        planesParked = false;
+    }
+
+    /** The plane is about to be modified, so its parked copy (if any) is stale from now on. */
+    private void discardParkedCopy(TileBuffer buffer) {
+        if (buffer == LAYER_DATA) {
+            if (parkedLayerData != null) {
+                parkedLayerData.release();
+                parkedLayerData = null;
+            }
+        } else if ((parkedPlanes != null) && (parkedPlanes[buffer.ordinal()] != null)) {
+            parkedPlanes[buffer.ordinal()].release();
+            parkedPlanes[buffer.ordinal()] = null;
+        }
+    }
+
+    /** Whether every plane this tile holds in Java is an unmodified copy of a parked plane. */
+    private boolean hasOnlyCleanPlanes() {
+        final TileBuffer[] buffers = tall ? new TileBuffer[] {TALL_HEIGHTMAP, TALL_WATERLEVEL, TERRAIN}
+                : new TileBuffer[] {HEIGHTMAP, WATERLEVEL, TERRAIN};
+        for (TileBuffer buffer: buffers) {
+            if ((gridArray(buffer) != null) && (! isSharedBuffer(buffer)) && (! isCleanCopy(buffer))) {
+                return false;
+            }
+        }
+        return (layerData == null) || isSharedBuffer(LAYER_DATA) || layerData.isEmpty() || isCleanCopy(LAYER_DATA);
+    }
+
+    private boolean isCleanCopy(TileBuffer buffer) {
+        if (undoManager != null) {
+            return readableBuffers.contains(buffer)
+                    && TileHistoryStorage.hasParkedCopy(undoManager.getBuffer(undoBufferKey(buffer)));
+        } else if (buffer == LAYER_DATA) {
+            return parkedLayerData != null;
+        } else {
+            return (parkedPlanes != null) && (parkedPlanes[buffer.ordinal()] != null);
         }
     }
 
@@ -3039,7 +3096,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     protected synchronized void ensureReadable(TileBuffer buffer) {
         if (isParkable(buffer)) {
             lastAccess = TileStorage.now();
-            if ((parkedPlanes != null) || (parkedLayerData != null)) {
+            if (planesParked) {
                 unparkPlanes();
             }
         }
@@ -3077,8 +3134,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private void ensureWriteable(TileBuffer buffer) {
         if (isParkable(buffer)) {
             lastAccess = TileStorage.now();
-            if ((parkedPlanes != null) || (parkedLayerData != null)) {
+            if (planesParked) {
                 unparkPlanes();
+            }
+            if ((parkedPlanes != null) || (parkedLayerData != null)) {
+                discardParkedCopy(buffer);
             }
         }
         if ((undoManager != null) && isParkedInHistory(buffer)) {
@@ -4307,6 +4367,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private transient int maxY;
     private transient ParkedPlane[] parkedPlanes;
     private transient ParkedLayerMap parkedLayerData;
+    private transient boolean planesParked;
     private transient int lastAccess;
     private transient volatile int eventInhibitionCounter;
 
@@ -4356,6 +4417,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     private static final float SQRT_OF_EIGHT = (float) Math.sqrt(8.0);
     
+    /** Ticks after which a tile holding only unmodified copies of parked planes is parked again. */
+    static final int CLEAN_IDLE_TICKS = 2;
     private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(Tile.class);
     
     @Serial

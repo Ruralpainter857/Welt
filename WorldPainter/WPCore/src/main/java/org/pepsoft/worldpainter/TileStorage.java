@@ -12,9 +12,9 @@ import java.util.List;
  * Keeps the cell planes of idle tiles in compact native storage.
  *
  * <p>Tiles record the tick of a coarse clock whenever their data is accessed. A background thread advances the clock
- * once per second and periodically parks the planes of tiles in the tracked dimensions that have not been accessed for
- * a while (see {@link Tile#parkPlanes(int)}). When the Java heap is filling up it parks every tile idle for more than
- * a couple of seconds, every second. Tiles read from a saved world count as idle from the start, so they are parked by
+ * once per second and parks the planes of tiles in the tracked dimensions that have not been accessed for a while (see
+ * {@link Tile#parkPlanes(int)}). Tiles that were only read since they were last restored are parked again after a
+ * couple of seconds, at no cost, as are all tiles while the Java heap is filling up. Tiles read from a saved world count as idle from the start, so they are parked by
  * the next pass. A parked tile restores its planes on the next access, so this only changes where idle data lives, not
  * what any reader observes.
  *
@@ -91,18 +91,15 @@ final class TileStorage {
             for (;;) {
                 Thread.sleep(1000);
                 clock++;
-                final boolean pressure = isHeapUnderPressure();
-                if (pressure || ((clock % SCAN_INTERVAL) == 0)) {
-                    try {
-                        final int parked = compact(pressure ? PRESSURE_IDLE_SECONDS : IDLE_SECONDS);
-                        if ((parked > 0) && logger.isDebugEnabled()) {
-                            logger.debug("Parked {} idle tile planes; {} bytes in native storage", parked,
-                                    NativeTileStore.storedBytes());
-                        }
-                    } catch (RuntimeException e) {
-                        // Parking is an optimisation; never let one failure stop it for the rest of the session
-                        logger.error("Could not park idle tiles", e);
+                try {
+                    final int parked = compact(isHeapUnderPressure() ? PRESSURE_IDLE_SECONDS : IDLE_SECONDS);
+                    if ((parked > 0) && logger.isDebugEnabled()) {
+                        logger.debug("Parked {} idle tile planes; {} bytes in native storage", parked,
+                                NativeTileStore.storedBytes());
                     }
+                } catch (RuntimeException e) {
+                    // Parking is an optimisation; never let one failure stop it for the rest of the session
+                    logger.error("Could not park idle tiles", e);
                 }
             }
         } catch (InterruptedException e) {
@@ -122,7 +119,6 @@ final class TileStorage {
 
     private static final List<WeakReference<Dimension>> DIMENSIONS = new ArrayList<>();
     private static final int IDLE_SECONDS = Math.max(Integer.getInteger("welt.tileStorage.idleSeconds", 15), 2);
-    private static final int SCAN_INTERVAL = 5;
     private static final int PRESSURE_IDLE_SECONDS = 2;
     private static final double PRESSURE_THRESHOLD = 0.7;
     private static final boolean ENABLED = ! "false".equalsIgnoreCase(System.getProperty("welt.tileStorage.native"));
