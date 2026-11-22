@@ -2330,9 +2330,6 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized void register(UndoManager undoManager) {
-        if ((parkedPlanes != null) || (parkedLayerData != null)) {
-            unparkPlanes();
-        }
         this.undoManager = undoManager;
         registerUndoBuffers();
         undoManager.addListener(this);
@@ -2792,24 +2789,51 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     private void registerUndoBuffers() {
+        if (((parkedPlanes != null) || (parkedLayerData != null)) && (! TileHistoryStorage.ENABLED)) {
+            // Plain history buffers are the tile's own arrays
+            unparkPlanes();
+        }
         if (tall) {
-            addUndoGrid(TALL_HEIGHTMAP_BUFFER_KEY,  tallHeightMap,  isSharedBuffer(TALL_HEIGHTMAP));
-            addUndoGrid(TALL_WATERLEVEL_BUFFER_KEY, tallWaterLevel, isSharedBuffer(TALL_WATERLEVEL));
             readableBuffers = EnumSet.of(TALL_HEIGHTMAP, TALL_WATERLEVEL, TERRAIN, LAYER_DATA, BIT_LAYER_DATA);
             writeableBuffers = EnumSet.of(TALL_HEIGHTMAP, TALL_WATERLEVEL, TERRAIN, LAYER_DATA, BIT_LAYER_DATA);
+            addUndoGridBuffer(TALL_HEIGHTMAP_BUFFER_KEY, TALL_HEIGHTMAP);
+            addUndoGridBuffer(TALL_WATERLEVEL_BUFFER_KEY, TALL_WATERLEVEL);
         } else {
-            addUndoGrid(HEIGHTMAP_BUFFER_KEY,  heightMap,  isSharedBuffer(HEIGHTMAP));
-            addUndoGrid(WATERLEVEL_BUFFER_KEY, waterLevel, isSharedBuffer(WATERLEVEL));
             readableBuffers = EnumSet.of(HEIGHTMAP, WATERLEVEL, TERRAIN, LAYER_DATA, BIT_LAYER_DATA);
             writeableBuffers = EnumSet.of(HEIGHTMAP, WATERLEVEL, TERRAIN, LAYER_DATA, BIT_LAYER_DATA);
+            addUndoGridBuffer(HEIGHTMAP_BUFFER_KEY, HEIGHTMAP);
+            addUndoGridBuffer(WATERLEVEL_BUFFER_KEY, WATERLEVEL);
         }
-        addUndoGrid(TERRAIN_BUFFER_KEY, terrain, isSharedBuffer(TERRAIN));
-        addUndoLayerData(layerData);
+        addUndoGridBuffer(TERRAIN_BUFFER_KEY, TERRAIN);
+        parkedPlanes = null;
+        if (parkedLayerData != null) {
+            // Hand the parked layers to the history as they are; the first read restores them there
+            final Object buffer = TileHistoryStorage.wrapParkedLayers(parkedLayerData);
+            parkedLayerData = null;
+            layerDataVersion = buffer;
+            undoManager.addBuffer(LAYER_DATA_BUFFER_KEY, buffer, this);
+            readableBuffers.remove(LAYER_DATA);
+            writeableBuffers.remove(LAYER_DATA);
+        } else {
+            addUndoLayerData(layerData);
+        }
         undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, bitLayerData, this);
         if (seeds != null) {
             undoManager.addBuffer(SEEDS_BUFFER_KEY, seeds, this);
             readableBuffers.add(SEEDS);
             writeableBuffers.add(SEEDS);
+        }
+    }
+
+    /** Register a grid buffer with the undo manager, handing a parked plane over without restoring it. */
+    private void addUndoGridBuffer(BufferKey<Object> key, TileBuffer buffer) {
+        final ParkedPlane plane = (parkedPlanes != null) ? parkedPlanes[buffer.ordinal()] : null;
+        if (plane != null) {
+            undoManager.addBuffer(key, TileHistoryStorage.wrapParkedGrid(plane), this);
+            readableBuffers.remove(buffer);
+            writeableBuffers.remove(buffer);
+        } else {
+            addUndoGrid(key, gridArray(buffer), isSharedBuffer(buffer));
         }
     }
 
@@ -2967,6 +2991,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         return isGridBuffer(buffer) && (gridArray(buffer) == null);
     }
 
+    /** Whether a buffer can be parked; seeds and bit layers always stay in Java. */
+    private static boolean isParkable(TileBuffer buffer) {
+        return (buffer != SEEDS) && (buffer != BIT_LAYER_DATA);
+    }
+
     private static boolean isGridBuffer(TileBuffer buffer) {
         return switch (buffer) {
             case HEIGHTMAP, TALL_HEIGHTMAP, TERRAIN, WATERLEVEL, TALL_WATERLEVEL -> true;
@@ -3008,9 +3037,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     protected synchronized void ensureReadable(TileBuffer buffer) {
-        lastAccess = TileStorage.now();
-        if ((parkedPlanes != null) || (parkedLayerData != null)) {
-            unparkPlanes();
+        if (isParkable(buffer)) {
+            lastAccess = TileStorage.now();
+            if ((parkedPlanes != null) || (parkedLayerData != null)) {
+                unparkPlanes();
+            }
         }
         if ((undoManager != null) && (! readableBuffers.contains(buffer))) {
             switch (buffer) {
@@ -3044,9 +3075,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     private void ensureWriteable(TileBuffer buffer) {
-        lastAccess = TileStorage.now();
-        if ((parkedPlanes != null) || (parkedLayerData != null)) {
-            unparkPlanes();
+        if (isParkable(buffer)) {
+            lastAccess = TileStorage.now();
+            if ((parkedPlanes != null) || (parkedLayerData != null)) {
+                unparkPlanes();
+            }
         }
         if ((undoManager != null) && isParkedInHistory(buffer)) {
             // A plane parked in the undo history; restore it before checking whether it is shared
@@ -4121,6 +4154,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
         in.defaultReadObject();
         init();
+        if (TileStorage.isParkingOnLoad()) {
+            // A freshly loaded tile counts as long idle, so that the next compaction pass parks it in the background
+            // instead of slowing down loading
+            lastAccess = Integer.MIN_VALUE / 2;
+        }
     }
     
     @Serial

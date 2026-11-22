@@ -176,6 +176,44 @@ public class TileStorageTest {
     }
 
     @Test
+    public void registeringAnUndoManagerKeepsPlanesParked() throws Exception {
+        final Tile tile = paintedTile(4, 320), reference = paintedTile(4, 320);
+        tile.parkPlanes(0);
+        final UndoManager undo = new UndoManager(8);
+        tile.register(undo);
+        assertTrue(tile.isParked());
+        undo.armSavePoint();
+        tile.setHeight(1, 1, 99.5f);
+        tile.setLayerValue(Biome.INSTANCE, 1, 1, 7);
+        assertTrue(undo.undo());
+        assertSameContent(reference, tile);
+        tile.parkPlanes(0);
+        tile.unregister();
+        assertSameContent(reference, tile);
+    }
+
+    @Test
+    public void bitLayerAndSeedReadsLeaveTheTileParked() {
+        final Tile tile = paintedTile(5, 320);
+        tile.parkPlanes(0);
+        assertTrue(tile.getBitLayerValue(Frost.INSTANCE, 3, 120));
+        assertNull(tile.getSeeds());
+        assertTrue(tile.isParked());
+    }
+
+    @Test
+    public void tilesReadFromAStreamAreIdleFromTheStart() throws Exception {
+        assumeTrue(TileStorage.isParkingOnLoad());
+        final Tile reference = paintedTile(6, 320);
+        final Tile restored;
+        try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(serialize(reference)))) {
+            restored = (Tile) in.readObject();
+        }
+        assertTrue(restored.parkPlanes(1000) > 0);
+        assertSameContent(reference, restored);
+    }
+
+    @Test
     public void savingWritesTheSameBytesAndKeepsTheTileParked() throws Exception {
         final Tile tile = paintedTile(3, 320);
         final byte[] expected = serialize(paintedTile(3, 320));

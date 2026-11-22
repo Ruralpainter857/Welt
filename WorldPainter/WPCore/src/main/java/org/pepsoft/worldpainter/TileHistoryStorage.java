@@ -38,6 +38,26 @@ final class TileHistoryStorage {
         return ENABLED ? new GridVersion(array, ! shared, null) : array;
     }
 
+    /**
+     * Wrap a parked grid plane for the undo manager without restoring it. Only for use while compact history is
+     * {@link #ENABLED enabled}.
+     */
+    static Object wrapParkedGrid(ParkedPlane plane) {
+        final GridVersion version = new GridVersion(null, true, null);
+        version.parked = plane;
+        return version;
+    }
+
+    /**
+     * Wrap a parked byte layer map for the undo manager without restoring it. Only for use while compact history is
+     * {@link #ENABLED enabled}.
+     */
+    static Object wrapParkedLayers(ParkedLayerMap layers) {
+        final LayerDataVersion version = new LayerDataVersion(null, null);
+        version.parkedLayers = layers;
+        return version;
+    }
+
     /** Wrap the byte layer map of a tile for the undo manager. The map remains the tile's live map. */
     static Object wrapLayers(Map<Layer, byte[]> layerData) {
         return ENABLED ? new LayerDataVersion(layerData, null) : layerData;
