@@ -7,7 +7,5 @@ target
 exports
 /welt-native/target/
 
-
-# Artefacts de build natifs (regeneres par mvn -Pnative, cf. docs/welt/)
+# Native libraries copied into the resources by the native Maven profile
 WorldPainter/WPCore/src/main/resources/natives/
-
