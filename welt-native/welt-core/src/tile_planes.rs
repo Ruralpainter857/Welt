@@ -1,0 +1,788 @@
+//! Lossless compact encoding of the 128 x 128 cell planes of a tile.
+//!
+//! A plane is a row-major grid of 16384 cells of one, two or four bytes each
+//! (terrain and layer bytes, heights and water levels). Encoding picks the
+//! smallest of these representations:
+//!
+//! - uniform: a single value;
+//! - palette: up to 256 distinct values and 1, 2, 4 or 8 bit indices;
+//! - predicted: the residual of each cell against the median edge detector
+//!   prediction (as used by LOCO-I), zig-zag coded and then either written
+//!   as varints with runs of zero residuals collapsed (best for mostly flat
+//!   planes) or Golomb-Rice coded with one parameter per row (best for
+//!   smoothly varying heights);
+//! - raw: the cells themselves, little-endian.
+//!
+//! Byte and short cells are treated as unsigned and int cells as signed, so
+//! every bit pattern round-trips exactly.
+
+/// Cells per side of a tile plane.
+pub const SIDE: usize = 128;
+/// Cells in a tile plane.
+pub const CELLS: usize = SIDE * SIDE;
+
+const UNIFORM: u8 = 0;
+const PALETTE: u8 = 1;
+const PREDICTED: u8 = 2;
+const RAW: u8 = 3;
+const PREDICTED_RICE: u8 = 4;
+
+/// The storage width of one cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellWidth {
+    Byte = 1,
+    Short = 2,
+    Int = 4,
+}
+
+impl CellWidth {
+    pub fn from_bytes(bytes: u8) -> Option<Self> {
+        match bytes {
+            1 => Some(Self::Byte),
+            2 => Some(Self::Short),
+            4 => Some(Self::Int),
+            _ => None,
+        }
+    }
+
+    fn bytes(self) -> usize {
+        self as usize
+    }
+
+    /// Normalises a value to the range of this width (unsigned for bytes and
+    /// shorts), so that encoding never depends on bits above the cell width.
+    fn normalise(self, value: i32) -> i32 {
+        match self {
+            Self::Byte => value & 0xff,
+            Self::Short => value & 0xffff,
+            Self::Int => value,
+        }
+    }
+}
+
+/// An encoded plane is malformed or truncated.
+#[derive(Debug, PartialEq, Eq)]
+pub struct MalformedPlane;
+
+/// Encodes `cells` (exactly [`CELLS`] values, read through [`CellWidth`]
+/// normalisation) into a self-describing byte vector.
+pub fn encode(width: CellWidth, cells: &[i32]) -> Vec<u8> {
+    assert_eq!(cells.len(), CELLS, "a tile plane has {CELLS} cells");
+    let first = width.normalise(cells[0]);
+    if cells.iter().all(|&cell| width.normalise(cell) == first) {
+        let mut out = vec![width as u8, UNIFORM];
+        put_value(&mut out, width, first);
+        return out;
+    }
+    let raw_size = 2 + CELLS * width.bytes();
+    let residuals = residuals(width, cells);
+    let best = [
+        Some(encode_predicted(width, &residuals)),
+        Some(encode_rice(width, &residuals)),
+        encode_palette(width, cells),
+    ]
+    .into_iter()
+    .flatten()
+    .min_by_key(Vec::len)
+    .expect("there are candidates");
+    if best.len() < raw_size {
+        best
+    } else {
+        let mut out = Vec::with_capacity(raw_size);
+        out.push(width as u8);
+        out.push(RAW);
+        for &cell in cells {
+            put_value(&mut out, width, width.normalise(cell));
+        }
+        out
+    }
+}
+
+/// The cell width recorded in an encoded plane.
+pub fn encoded_width(data: &[u8]) -> Result<CellWidth, MalformedPlane> {
+    data.first()
+        .copied()
+        .and_then(CellWidth::from_bytes)
+        .ok_or(MalformedPlane)
+}
+
+/// Decodes a plane, passing every cell index and normalised value to `put` in
+/// row-major order.
+pub fn decode(data: &[u8], mut put: impl FnMut(usize, i32)) -> Result<CellWidth, MalformedPlane> {
+    let width = encoded_width(data)?;
+    let mut reader = Reader { data, position: 2 };
+    match data.get(1).copied().ok_or(MalformedPlane)? {
+        UNIFORM => {
+            let value = reader.value(width)?;
+            for index in 0..CELLS {
+                put(index, value);
+            }
+        }
+        PALETTE => decode_palette(width, &mut reader, &mut put)?,
+        PREDICTED => decode_predicted(width, &mut reader, &mut put)?,
+        PREDICTED_RICE => {
+            decode_rice(width, data, &mut put)?;
+            return Ok(width);
+        }
+        RAW => {
+            for index in 0..CELLS {
+                put(index, reader.value(width)?);
+            }
+        }
+        _ => return Err(MalformedPlane),
+    }
+    if reader.position == data.len() {
+        Ok(width)
+    } else {
+        Err(MalformedPlane)
+    }
+}
+
+fn encode_palette(width: CellWidth, cells: &[i32]) -> Option<Vec<u8>> {
+    let mut palette: Vec<i32> = Vec::new();
+    let mut indices = vec![0u8; CELLS];
+    // Planes rarely have more than a handful of distinct values; a linear
+    // search over the most recent hit keeps this cheap without hashing.
+    let mut last = 0usize;
+    for (index, &cell) in cells.iter().enumerate() {
+        let value = width.normalise(cell);
+        if palette.get(last) != Some(&value) {
+            last = match palette.iter().position(|&known| known == value) {
+                Some(position) => position,
+                None => {
+                    if palette.len() == 256 {
+                        return None;
+                    }
+                    palette.push(value);
+                    palette.len() - 1
+                }
+            };
+        }
+        indices[index] = last as u8;
+    }
+    let bits = index_bits(palette.len());
+    let mut out = Vec::with_capacity(3 + palette.len() * width.bytes() + CELLS * bits / 8);
+    out.push(width as u8);
+    out.push(PALETTE);
+    out.push((palette.len() - 1) as u8);
+    for &value in &palette {
+        put_value(&mut out, width, value);
+    }
+    let per_byte = 8 / bits;
+    for chunk in indices.chunks(per_byte) {
+        let mut packed = 0u8;
+        for (slot, &index) in chunk.iter().enumerate() {
+            packed |= index << (slot * bits);
+        }
+        out.push(packed);
+    }
+    Some(out)
+}
+
+fn decode_palette(
+    width: CellWidth,
+    reader: &mut Reader,
+    put: &mut impl FnMut(usize, i32),
+) -> Result<(), MalformedPlane> {
+    let count = reader.byte()? as usize + 1;
+    let mut palette = Vec::with_capacity(count);
+    for _ in 0..count {
+        palette.push(reader.value(width)?);
+    }
+    let bits = index_bits(count);
+    let per_byte = 8 / bits;
+    let mask = ((1u16 << bits) - 1) as u8;
+    let mut index = 0;
+    while index < CELLS {
+        let packed = reader.byte()?;
+        for slot in 0..per_byte {
+            let entry = ((packed >> (slot * bits)) & mask) as usize;
+            put(index + slot, *palette.get(entry).ok_or(MalformedPlane)?);
+        }
+        index += per_byte;
+    }
+    Ok(())
+}
+
+fn index_bits(count: usize) -> usize {
+    match count {
+        0..=2 => 1,
+        3..=4 => 2,
+        5..=16 => 4,
+        _ => 8,
+    }
+}
+
+/// The median edge detector prediction from the left, upper and upper-left
+/// neighbours, with the edges of the plane predicted from the one neighbour
+/// they have.
+fn predict(x: usize, y: usize, left: i64, up: i64, up_left: i64) -> i64 {
+    match (x, y) {
+        (0, 0) => 0,
+        (_, 0) => left,
+        (0, _) => up,
+        _ => {
+            let (low, high) = if left < up { (left, up) } else { (up, left) };
+            if up_left >= high {
+                low
+            } else if up_left <= low {
+                high
+            } else {
+                left + up - up_left
+            }
+        }
+    }
+}
+
+/// The zig-zag coded prediction residual of every cell, in row-major order.
+fn residuals(width: CellWidth, cells: &[i32]) -> Vec<u64> {
+    let value = |x: usize, y: usize| width.normalise(cells[x + y * SIDE]) as i64;
+    let mut residuals = Vec::with_capacity(CELLS);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let (left, up, up_left) = neighbours(x, y, value);
+            residuals.push(zigzag(value(x, y) - predict(x, y, left, up, up_left)));
+        }
+    }
+    residuals
+}
+
+fn encode_predicted(width: CellWidth, residuals: &[u64]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(CELLS);
+    out.push(width as u8);
+    out.push(PREDICTED);
+    let mut zeros = 0u64;
+    for &residual in residuals {
+        if residual == 0 {
+            zeros += 1;
+            continue;
+        }
+        flush_zeros(&mut out, &mut zeros);
+        put_varint(&mut out, residual);
+    }
+    flush_zeros(&mut out, &mut zeros);
+    out
+}
+
+/// Residuals at or above `ESCAPE << k` are written as `ESCAPE` one bits
+/// followed by the residual in `ESCAPE_BITS` bits. A residual is the
+/// difference of two cell values, so it always fits.
+const ESCAPE: u64 = 24;
+const ESCAPE_BITS: u32 = 34;
+const PARAMETER_BITS: u32 = 6;
+
+/// Golomb-Rice coding of the residuals with one parameter per row: the
+/// quotient in unary, then the low `k` bits.
+fn encode_rice(width: CellWidth, residuals: &[u64]) -> Vec<u8> {
+    let mut out = BitWriter::new(width, PREDICTED_RICE);
+    for row in residuals.chunks(SIDE) {
+        let k = rice_parameter(row);
+        out.put(k as u64, PARAMETER_BITS);
+        for &residual in row {
+            let quotient = residual >> k;
+            if quotient < ESCAPE {
+                out.put_ones(quotient as u32);
+                out.put(0, 1);
+                out.put(residual & ((1u64 << k) - 1), k);
+            } else {
+                out.put_ones(ESCAPE as u32);
+                out.put(residual, ESCAPE_BITS);
+            }
+        }
+    }
+    out.finish()
+}
+
+/// The parameter with the smallest coded size for a row, searched around the
+/// estimate from the mean residual.
+fn rice_parameter(row: &[u64]) -> u32 {
+    let mean = row
+        .iter()
+        .map(|&residual| residual.min(1 << 40))
+        .sum::<u64>()
+        / row.len() as u64;
+    let estimate = 64 - mean.leading_zeros();
+    let cost = |k: u32| -> u64 {
+        row.iter()
+            .map(|&residual| {
+                let quotient = residual >> k;
+                if quotient < ESCAPE {
+                    quotient + 1 + k as u64
+                } else {
+                    ESCAPE + ESCAPE_BITS as u64
+                }
+            })
+            .sum()
+    };
+    (estimate.saturating_sub(2)..=(estimate + 1).min(ESCAPE_BITS))
+        .min_by_key(|&k| cost(k))
+        .unwrap_or(0)
+}
+
+fn neighbours(x: usize, y: usize, value: impl Fn(usize, usize) -> i64) -> (i64, i64, i64) {
+    let left = if x > 0 { value(x - 1, y) } else { 0 };
+    let up = if y > 0 { value(x, y - 1) } else { 0 };
+    let up_left = if x > 0 && y > 0 {
+        value(x - 1, y - 1)
+    } else {
+        0
+    };
+    (left, up, up_left)
+}
+
+/// A run of zero residuals is written as a zero token followed by the run
+/// length minus one.
+fn flush_zeros(out: &mut Vec<u8>, zeros: &mut u64) {
+    if *zeros > 0 {
+        out.push(0);
+        put_varint(out, *zeros - 1);
+        *zeros = 0;
+    }
+}
+
+fn decode_predicted(
+    width: CellWidth,
+    reader: &mut Reader,
+    put: &mut impl FnMut(usize, i32),
+) -> Result<(), MalformedPlane> {
+    let mut zeros = 0u64;
+    reconstruct(width, put, |_| {
+        if zeros > 0 {
+            zeros -= 1;
+            return Ok(0);
+        }
+        match reader.varint()? {
+            0 => {
+                zeros = reader.varint()?;
+                Ok(0)
+            }
+            token => Ok(token),
+        }
+    })?;
+    if zeros == 0 {
+        Ok(())
+    } else {
+        Err(MalformedPlane)
+    }
+}
+
+fn decode_rice(
+    width: CellWidth,
+    data: &[u8],
+    put: &mut impl FnMut(usize, i32),
+) -> Result<(), MalformedPlane> {
+    let mut reader = BitReader::new(data);
+    let mut k = 0;
+    reconstruct(width, put, |x| {
+        if x == 0 {
+            k = reader.bits(PARAMETER_BITS)? as u32;
+            if k > ESCAPE_BITS {
+                return Err(MalformedPlane);
+            }
+        }
+        let quotient = reader.ones(ESCAPE as u32)? as u64;
+        if quotient == ESCAPE {
+            reader.bits(ESCAPE_BITS)
+        } else {
+            Ok((quotient << k) | reader.bits(k)?)
+        }
+    })?;
+    reader.finish()
+}
+
+/// Rebuilds the cells from their zig-zag coded residuals, which `residual`
+/// supplies in row-major order given the column of the cell.
+fn reconstruct(
+    width: CellWidth,
+    put: &mut impl FnMut(usize, i32),
+    mut residual: impl FnMut(usize) -> Result<u64, MalformedPlane>,
+) -> Result<(), MalformedPlane> {
+    let mut previous = [0i64; SIDE];
+    let mut current = [0i64; SIDE];
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let left = if x > 0 { current[x - 1] } else { 0 };
+            let up = if y > 0 { previous[x] } else { 0 };
+            let up_left = if x > 0 && y > 0 { previous[x - 1] } else { 0 };
+            let value = predict(x, y, left, up, up_left)
+                .checked_add(unzigzag(residual(x)?))
+                .ok_or(MalformedPlane)?;
+            let cell = i32::try_from(value).map_err(|_| MalformedPlane)?;
+            if width.normalise(cell) != cell {
+                return Err(MalformedPlane);
+            }
+            current[x] = value;
+            put(x + y * SIDE, cell);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    Ok(())
+}
+
+/// Writes bits least significant first, after the two header bytes.
+struct BitWriter {
+    out: Vec<u8>,
+    pending: u64,
+    count: u32,
+}
+
+impl BitWriter {
+    fn new(width: CellWidth, format: u8) -> Self {
+        let mut out = Vec::with_capacity(CELLS);
+        out.push(width as u8);
+        out.push(format);
+        Self {
+            out,
+            pending: 0,
+            count: 0,
+        }
+    }
+
+    /// Appends the low `bits` bits of `value` (at most 56 at a time).
+    fn put(&mut self, value: u64, bits: u32) {
+        if bits > 28 {
+            self.put(value & ((1 << 28) - 1), 28);
+            self.put(value >> 28, bits - 28);
+            return;
+        }
+        self.pending |= (value & ((1u64 << bits) - 1)) << self.count;
+        self.count += bits;
+        while self.count >= 8 {
+            self.out.push(self.pending as u8);
+            self.pending >>= 8;
+            self.count -= 8;
+        }
+    }
+
+    fn put_ones(&mut self, mut count: u32) {
+        while count > 0 {
+            let bits = count.min(28);
+            self.put((1u64 << bits) - 1, bits);
+            count -= bits;
+        }
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        if self.count > 0 {
+            self.out.push(self.pending as u8);
+        }
+        self.out
+    }
+}
+
+struct BitReader<'a> {
+    data: &'a [u8],
+    position: usize,
+    pending: u64,
+    count: u32,
+}
+
+impl<'a> BitReader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            position: 2,
+            pending: 0,
+            count: 0,
+        }
+    }
+
+    /// Loads whole bytes until at least 57 bits are pending or the data ends.
+    fn refill(&mut self) {
+        while self.count <= 56 {
+            let Some(&byte) = self.data.get(self.position) else {
+                return;
+            };
+            self.position += 1;
+            self.pending |= (byte as u64) << self.count;
+            self.count += 8;
+        }
+    }
+
+    fn bits(&mut self, bits: u32) -> Result<u64, MalformedPlane> {
+        if bits > 28 {
+            let low = self.bits(28)?;
+            return Ok(low | (self.bits(bits - 28)? << 28));
+        }
+        if self.count < bits {
+            self.refill();
+            if self.count < bits {
+                return Err(MalformedPlane);
+            }
+        }
+        let value = self.pending & ((1u64 << bits) - 1);
+        self.pending >>= bits;
+        self.count -= bits;
+        Ok(value)
+    }
+
+    /// Counts one bits up to `limit`, consuming the terminating zero bit if
+    /// the count stays below the limit.
+    fn ones(&mut self, limit: u32) -> Result<u32, MalformedPlane> {
+        let mut count = 0;
+        loop {
+            if self.count == 0 {
+                self.refill();
+                if self.count == 0 {
+                    return Err(MalformedPlane);
+                }
+            }
+            let run = self
+                .pending
+                .trailing_ones()
+                .min(self.count)
+                .min(limit - count);
+            self.pending >>= run;
+            self.count -= run;
+            count += run;
+            if count == limit {
+                return Ok(count);
+            }
+            if self.count > 0 {
+                // The next bit is the terminating zero
+                self.pending >>= 1;
+                self.count -= 1;
+                return Ok(count);
+            }
+        }
+    }
+
+    /// Accepts only zero padding after the last code.
+    fn finish(self) -> Result<(), MalformedPlane> {
+        if self.position == self.data.len() && self.count < 8 && self.pending == 0 {
+            Ok(())
+        } else {
+            Err(MalformedPlane)
+        }
+    }
+}
+
+fn zigzag(value: i64) -> u64 {
+    ((value << 1) ^ (value >> 63)) as u64
+}
+
+fn unzigzag(value: u64) -> i64 {
+    ((value >> 1) as i64) ^ -((value & 1) as i64)
+}
+
+fn put_varint(out: &mut Vec<u8>, mut value: u64) {
+    while value >= 0x80 {
+        out.push((value as u8) | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+fn put_value(out: &mut Vec<u8>, width: CellWidth, value: i32) {
+    out.extend_from_slice(&value.to_le_bytes()[..width.bytes()]);
+}
+
+struct Reader<'a> {
+    data: &'a [u8],
+    position: usize,
+}
+
+impl Reader<'_> {
+    fn byte(&mut self) -> Result<u8, MalformedPlane> {
+        let byte = *self.data.get(self.position).ok_or(MalformedPlane)?;
+        self.position += 1;
+        Ok(byte)
+    }
+
+    fn value(&mut self, width: CellWidth) -> Result<i32, MalformedPlane> {
+        let bytes = self
+            .data
+            .get(self.position..self.position + width.bytes())
+            .ok_or(MalformedPlane)?;
+        self.position += width.bytes();
+        Ok(match width {
+            CellWidth::Byte => bytes[0] as i32,
+            CellWidth::Short => u16::from_le_bytes([bytes[0], bytes[1]]) as i32,
+            CellWidth::Int => i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+        })
+    }
+
+    fn varint(&mut self) -> Result<u64, MalformedPlane> {
+        let mut value = 0u64;
+        for shift in (0..64).step_by(7) {
+            let byte = self.byte()?;
+            value |= ((byte & 0x7f) as u64) << shift;
+            if byte & 0x80 == 0 {
+                return Ok(value);
+            }
+        }
+        Err(MalformedPlane)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn round_trip(width: CellWidth, cells: &[i32]) -> usize {
+        let encoded = encode(width, cells);
+        let mut decoded = vec![i32::MIN; CELLS];
+        assert_eq!(
+            decode(&encoded, |index, value| decoded[index] = value),
+            Ok(width)
+        );
+        for (index, (&cell, &value)) in cells.iter().zip(&decoded).enumerate() {
+            assert_eq!(width.normalise(cell), value, "cell {index}");
+        }
+        encoded.len()
+    }
+
+    fn plane(mut f: impl FnMut(usize, usize) -> i32) -> Vec<i32> {
+        (0..CELLS)
+            .map(|index| f(index % SIDE, index / SIDE))
+            .collect()
+    }
+
+    /// A small deterministic generator, so tests need no external crates.
+    fn noise(seed: u64) -> impl FnMut() -> u64 {
+        let mut state = seed;
+        move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        }
+    }
+
+    #[test]
+    fn uniform_planes_take_a_few_bytes() {
+        assert_eq!(round_trip(CellWidth::Byte, &vec![62; CELLS]), 3);
+        assert_eq!(round_trip(CellWidth::Short, &vec![0xffff; CELLS]), 4);
+        assert_eq!(round_trip(CellWidth::Int, &vec![-16_384; CELLS]), 6);
+    }
+
+    #[test]
+    fn palettes_cover_every_index_width() {
+        for count in [2, 3, 4, 5, 16, 17, 255, 256] {
+            let cells = plane(|x, y| ((x * 7 + y * 13) % count) as i32 * 3);
+            let size = round_trip(CellWidth::Byte, &cells);
+            assert!(
+                size <= 3 + count + CELLS * index_bits(count) / 8,
+                "{count} values: {size}"
+            );
+        }
+    }
+
+    #[test]
+    fn smooth_tall_heights_compress_well() {
+        // Quantised heights (1/256 block units) of rolling terrain
+        let cells = plane(|x, y| {
+            let height = 64.0 + 20.0 * ((x as f64) / 17.0).sin() + 12.0 * ((y as f64) / 23.0).cos();
+            (height * 256.0) as i32
+        });
+        let size = round_trip(CellWidth::Int, &cells);
+        assert!(size < CELLS * 2, "{size} bytes for smooth heights");
+    }
+
+    #[test]
+    fn noisy_heights_use_rice_coding() {
+        // Rolling terrain with up to half a block of noise in 1/256 block units
+        let mut next = noise(3);
+        let cells = plane(|x, y| {
+            let height = 64.0 + 20.0 * ((x as f64) / 17.0).sin() + 12.0 * ((y as f64) / 23.0).cos();
+            (height * 256.0) as i32 + (next() % 256) as i32 - 128
+        });
+        let encoded = encode(CellWidth::Int, &cells);
+        assert_eq!(encoded[1], PREDICTED_RICE);
+        let size = round_trip(CellWidth::Int, &cells);
+        assert!(size < CELLS * 3 / 2, "{size} bytes for noisy heights");
+    }
+
+    #[test]
+    fn rice_streams_must_be_complete_and_zero_padded() {
+        let mut next = noise(5);
+        let cells = plane(|x, _| (x as i32) * 300 + (next() % 1000) as i32);
+        let encoded = encode(CellWidth::Int, &cells);
+        assert_eq!(encoded[1], PREDICTED_RICE);
+        let ignore = |_: usize, _: i32| {};
+        assert_eq!(
+            decode(&encoded[..encoded.len() - 1], ignore),
+            Err(MalformedPlane)
+        );
+        let mut padded = encoded.clone();
+        padded.push(0);
+        assert_eq!(decode(&padded, ignore), Err(MalformedPlane));
+        // A row parameter beyond the escape width
+        let mut bad = encoded.clone();
+        bad[2] |= 0x3f;
+        assert_eq!(decode(&bad, ignore), Err(MalformedPlane));
+    }
+
+    #[test]
+    fn flat_regions_collapse_into_runs() {
+        let cells = plane(|x, y| {
+            if x < 64 {
+                62 * 256
+            } else {
+                (62 * 256) + (y as i32) * 256
+            }
+        });
+        let size = round_trip(CellWidth::Short, &cells);
+        assert!(size < 1024, "{size} bytes");
+    }
+
+    #[test]
+    fn noise_falls_back_to_raw_cells() {
+        let mut next = noise(0x9e37_79b9_7f4a_7c15);
+        let cells: Vec<i32> = (0..CELLS).map(|_| next() as i32).collect();
+        assert_eq!(round_trip(CellWidth::Int, &cells), 2 + CELLS * 4);
+        let bytes: Vec<i32> = (0..CELLS).map(|_| (next() & 0xff) as i32).collect();
+        assert!(round_trip(CellWidth::Byte, &bytes) <= 2 + CELLS);
+    }
+
+    #[test]
+    fn extreme_values_round_trip() {
+        let ints = plane(|x, y| if (x + y) % 2 == 0 { i32::MIN } else { i32::MAX });
+        round_trip(CellWidth::Int, &ints);
+        let shorts = plane(|x, _| if x % 3 == 0 { 0xffff } else { 0 });
+        round_trip(CellWidth::Short, &shorts);
+        // Bits above the cell width are not part of the cell
+        let signed_bytes = plane(|x, _| -(x as i32));
+        round_trip(CellWidth::Byte, &signed_bytes);
+    }
+
+    #[test]
+    fn random_walks_round_trip_at_every_width() {
+        let mut next = noise(42);
+        for width in [CellWidth::Byte, CellWidth::Short, CellWidth::Int] {
+            for spread in [1u64, 3, 40, 70_000] {
+                let mut value = 0i32;
+                let cells: Vec<i32> = (0..CELLS)
+                    .map(|_| {
+                        value = width.normalise(
+                            value.wrapping_add((next() % (2 * spread + 1)) as i32 - spread as i32),
+                        );
+                        value
+                    })
+                    .collect();
+                round_trip(width, &cells);
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_planes_are_rejected() {
+        let encoded = encode(CellWidth::Short, &plane(|x, y| (x * y) as i32));
+        let ignore = |_: usize, _: i32| {};
+        assert_eq!(decode(&[], ignore), Err(MalformedPlane));
+        assert_eq!(decode(&[3, 0, 1], ignore), Err(MalformedPlane));
+        assert_eq!(decode(&[1, 9], ignore), Err(MalformedPlane));
+        assert_eq!(
+            decode(&encoded[..encoded.len() - 1], ignore),
+            Err(MalformedPlane)
+        );
+        let mut extended = encoded.clone();
+        extended.push(0);
+        assert_eq!(decode(&extended, ignore), Err(MalformedPlane));
+        // A residual that leaves the cell range
+        assert_eq!(
+            decode(&[1, PREDICTED, 0xfe, 0xff, 0x0f], ignore),
+            Err(MalformedPlane)
+        );
+    }
+}

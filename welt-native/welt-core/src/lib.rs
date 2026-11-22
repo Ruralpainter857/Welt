@@ -36,6 +36,7 @@ pub mod selection;
 pub mod selection_copy;
 pub mod smooth_height;
 pub mod sponge;
+pub mod tile_planes;
 pub mod tile_rotation;
 pub mod vertical_resize;
 
