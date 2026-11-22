@@ -40,6 +40,12 @@ public final class NativeFeatures {
     public static final String HEIGHT_MAP_PREVIEW = "welt.native.heightMapPreview";
     /** Loading vanilla structure files. */
     public static final String STRUCTURE = "welt.native.structure";
+    /** Analysing legacy schematics with extended block IDs. */
+    public static final String LEGACY_SCHEMATIC = "welt.native.legacySchematic";
+    /** Compact immutable snapshots of editor objects. */
+    public static final String OBJECT_SNAPSHOTS = "welt.native.objectSnapshots";
+    /** Rotating and mirroring compact object snapshots. */
+    public static final String OBJECT_TRANSFORMS = "welt.native.objectTransforms";
 
     /** Whether the native path controlled by {@code property} may be used, which it may unless set to {@code false}. */
     public static boolean isEnabled(String property) {

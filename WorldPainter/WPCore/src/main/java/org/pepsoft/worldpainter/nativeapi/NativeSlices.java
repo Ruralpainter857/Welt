@@ -62,7 +62,7 @@ public final class NativeSlices {
 
     private static volatile boolean objectTransformSymbolUnavailable;
     public static boolean isObjectTransformsAvailable() {
-        return !objectTransformSymbolUnavailable && Boolean.getBoolean("welt.native.objectTransforms") && isMaterialVolumeAvailable();
+        return !objectTransformSymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.OBJECT_TRANSFORMS) && isMaterialVolumeAvailable();
     }
     /**
      * Stable v1 layout: width, length, height, byte stride, then source-to-output operations.
@@ -122,7 +122,7 @@ public final class NativeSlices {
     private static volatile boolean indexedClassificationSymbolUnavailable;
     private static volatile boolean materialVolumeSymbolUnavailable;
     public static boolean isMaterialVolumeAvailable() {
-        return !materialVolumeSymbolUnavailable && Boolean.getBoolean("welt.native.objectSnapshots")
+        return !materialVolumeSymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.OBJECT_SNAPSHOTS)
                 && Native.isGenEnabled() && NativeLoader.areSlicesAvailable();
     }
     /** One complete snapshot. False requests the original reference-array representation. */
@@ -158,7 +158,7 @@ public final class NativeSlices {
 
     private static volatile boolean legacySchematicSymbolUnavailable;
     public static boolean isLegacySchematicAvailable() {
-        return !legacySchematicSymbolUnavailable && Boolean.getBoolean("welt.native.legacySchematic")
+        return !legacySchematicSymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.LEGACY_SCHEMATIC)
                 && Native.isGenEnabled() && NativeLoader.areSlicesAvailable();
     }
     /** Analyze one compact legacy object; false requests the original Java inference. */

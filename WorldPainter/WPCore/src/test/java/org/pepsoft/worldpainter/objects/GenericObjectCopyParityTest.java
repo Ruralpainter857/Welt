@@ -21,11 +21,22 @@ public class GenericObjectCopyParityTest {
     }
     @Test public void copiesThreeDimensionsWithoutTruncationOrExcessStorage() throws Exception{
         var data=GenericObject.class.getDeclaredField("data");data.setAccessible(true);
-        for(int[] shape:new int[][]{{2,3,5},{2,5,3},{1,1,7},{7,1,1},{1,7,1}}){
-            GenericObject source=fixture(shape[0],shape[1],shape[2]),copy=new GenericObject(source);compare(source,copy);
-            assertEquals(shape[0]*shape[1]*shape[2],((Material[])data.get(copy)).length);
-            copy.setName("Copy");assertEquals("Non cubic",source.getName());
-        }
+        String snapshots=System.getProperty("welt.native.objectSnapshots");
+        try{
+            // The array storage used without compact snapshots
+            System.setProperty("welt.native.objectSnapshots","false");
+            for(int[] shape:new int[][]{{2,3,5},{2,5,3},{1,1,7},{7,1,1},{1,7,1}}){
+                GenericObject source=fixture(shape[0],shape[1],shape[2]),copy=new GenericObject(source);compare(source,copy);
+                assertEquals(shape[0]*shape[1]*shape[2],((Material[])data.get(copy)).length);
+                copy.setName("Copy");assertEquals("Non cubic",source.getName());
+            }
+            // Whatever the storage, copies hold the same blocks and stay independent
+            System.clearProperty("welt.native.objectSnapshots");
+            for(int[] shape:new int[][]{{2,3,5},{2,5,3},{1,1,7},{7,1,1},{1,7,1}}){
+                GenericObject source=fixture(shape[0],shape[1],shape[2]),copy=new GenericObject(source);compare(source,copy);
+                copy.setName("Copy");assertEquals("Non cubic",source.getName());
+            }
+        }finally{if(snapshots==null)System.clearProperty("welt.native.objectSnapshots");else System.setProperty("welt.native.objectSnapshots",snapshots);}
     }
     @Test public void serializationAndClonePreserveCopiedMasksMaterialsAndAttributes() throws Exception{
         GenericObject copy=new GenericObject(fixture(2,3,5));compare(copy,copy.clone());var bytes=new ByteArrayOutputStream();
