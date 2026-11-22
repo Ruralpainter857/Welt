@@ -24,7 +24,7 @@ import java.util.*;
  *     <li>{@link LayerDataVersion}: copying it copies the map only; the layer arrays are shared with the previous
  *     version until the tile writes one of them, at which point only that layer is copied (see
  *     {@link #detachLayer(Object, Layer, byte[], boolean)}). History versions that no longer share an array with the
- *     editable version store it as pages, like grids.
+ *     editable version store it as pages or on top of a compact native base plane, like grids.
  * </ul>
  *
  * <p>The versions are owned by the undo manager's frames and by snapshots only, and are released with them. No global
@@ -342,7 +342,15 @@ final class TileHistoryStorage {
                 result = new HashMap<>(cold.size() * 2);
                 for (Map.Entry<Layer, Object> entry: cold.entrySet()) {
                     final Object value = entry.getValue();
-                    result.put(entry.getKey(), (value instanceof byte[] values) ? values : (byte[]) Pages.assemble((Object[]) value, -1));
+                    final byte[] values;
+                    if (value instanceof byte[] array) {
+                        values = array;
+                    } else if (value instanceof BasedPages based) {
+                        values = based.content();
+                    } else {
+                        values = (byte[]) Pages.assemble((Object[]) value, -1);
+                    }
+                    result.put(entry.getKey(), values);
                 }
                 inflated = new WeakReference<>(result);
             }
@@ -456,14 +464,40 @@ final class TileHistoryStorage {
             if (holders.isEmpty() || ! Pages.pageable(values)) {
                 return;
             }
-            final Object[] pages = Pages.paginate(values, (older instanceof Object[] olderPages) ? olderPages : null);
+            final Object history = history(values, older);
             for (LayerDataVersion holder: holders) {
                 synchronized (holder) {
                     if ((holder.cold != null) && (holder.cold.get(layer) == values)) {
-                        holder.cold.put(layer, pages);
+                        holder.cold.put(layer, history);
                     }
                 }
             }
+        }
+
+        /**
+         * The history form of a retired layer array: pages shared with the next older form ({@code older}) where
+         * possible, on top of its base plane if it has one, or a new base plane when that is smaller than the pages it
+         * would add.
+         */
+        private static Object history(byte[] values, Object older) {
+            if (older instanceof BasedPages based) {
+                final Object[] delta = Pages.paginateOverPrevious(values, based.pages, based.content());
+                if (Pages.addedBytes(delta, based.pages, values) <= Math.max(MIN_COMPACT_HISTORY_BYTES, based.base.encodedSize())) {
+                    return new BasedPages(based.base, delta);
+                }
+            }
+            final Object[] olderPages = (older instanceof Object[] pages) ? pages : null;
+            final Object[] pages = Pages.paginate(values, olderPages);
+            final int addedBytes = Pages.addedBytes(pages, olderPages, values);
+            if (addedBytes > MIN_COMPACT_HISTORY_BYTES) {
+                final ParkedPlane plane = ParkedPlane.park(values);
+                if ((plane != null) && (plane.encodedSize() < addedBytes)) {
+                    return new BasedPages(plane, null);
+                } else if (plane != null) {
+                    plane.release();
+                }
+            }
+            return pages;
         }
 
         private LayerDataVersion parent() {
@@ -521,6 +555,28 @@ final class TileHistoryStorage {
         private Map<Layer, Object> cold;
         private WeakReference<Map<Layer, byte[]>> inflated;
         private final WeakReference<LayerDataVersion> parent;
+    }
+
+    /**
+     * The history form of one layer array: a compact native base plane, shared with the later forms derived from it,
+     * with the pages that differ from it on top ({@code null} pages stand for the base).
+     */
+    private static final class BasedPages {
+        BasedPages(ParkedPlane base, Object[] pages) {
+            this.base = base;
+            this.pages = pages;
+        }
+
+        byte[] content() {
+            final byte[] content = (byte[]) base.copy();
+            if (pages != null) {
+                Pages.overlay(content, pages);
+            }
+            return content;
+        }
+
+        final ParkedPlane base;
+        final Object[] pages;
     }
 
     /**

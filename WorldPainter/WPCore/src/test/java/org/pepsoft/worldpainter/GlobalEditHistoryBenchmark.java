@@ -9,13 +9,14 @@ import java.util.Locale;
 
 /**
  * Memory retained by the undo history of a large world after operations that change every tile, such as a global
- * height adjustment, and after local edits. Arguments: tiles per side (default 32) and the number of global
- * operations (default 4).
+ * height adjustment or repainting the biomes, and after local edits. Arguments: tiles per side (default 32), the number
+ * of global operations (default 4) and what they change, {@code heights} (the default) or {@code biomes}.
  */
 public final class GlobalEditHistoryBenchmark {
     public static void main(String[] args) throws Exception {
         final int side = (args.length > 0) ? Integer.parseInt(args[0]) : 32;
         final int operations = (args.length > 1) ? Integer.parseInt(args[1]) : 4;
+        final boolean biomes = (args.length > 2) && args[2].equals("biomes");
         final HeightMapTileFactory factory = TileFactoryFactory.createNoiseTileFactory(13L, Terrain.GRASS, -64, 320, 58,
                 62, false, true, 20f, 1.0);
         final Dimension dimension = new Dimension(new World2(TestData.PLATFORM, -64, 320), "Surface", 13L, factory,
@@ -39,7 +40,12 @@ public final class GlobalEditHistoryBenchmark {
                 try {
                     for (int x = 0; x < 128; x++) {
                         for (int y = 0; y < 128; y++) {
-                            tile.setRawHeight(x, y, tile.getRawHeight(x, y) + 96 + operation);
+                            if (biomes) {
+                                tile.setLayerValue(org.pepsoft.worldpainter.layers.Biome.INSTANCE, x, y,
+                                        Math.floorMod((int) (6 + 5 * Math.sin((x + tile.getX() * 128) / 23.0) * Math.cos((y + tile.getY() * 128) / 17.0)) + operation, 12));
+                            } else {
+                                tile.setRawHeight(x, y, tile.getRawHeight(x, y) + 96 + operation);
+                            }
                         }
                     }
                 } finally {

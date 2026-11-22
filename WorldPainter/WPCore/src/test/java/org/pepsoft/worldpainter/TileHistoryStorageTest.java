@@ -101,6 +101,52 @@ public class TileHistoryStorageTest {
         tile.unregister();
     }
 
+    /** Repainting whole byte and nibble layers frame after frame undoes and redoes exactly, whatever the storage. */
+    @Test
+    public void wholeLayerRepaintsUndoAndRedoExactly() {
+        final Tile tile = new Tile(1, 1, -64, 320);
+        final UndoManager undoManager = new UndoManager(10);
+        tile.register(undoManager);
+        final int frames = 4;
+        for (int frame = 0; frame <= frames; frame++) {
+            if (frame > 0) {
+                undoManager.armSavePoint();
+            }
+            for (int y = 0; y < TILE_SIZE; y++) {
+                for (int x = 0; x < TILE_SIZE; x++) {
+                    tile.setLayerValue(Biome.INSTANCE, x, y, biome(frame, x, y));
+                    tile.setLayerValue(PineForest.INSTANCE, x, y, forest(frame, x, y));
+                }
+            }
+        }
+        for (int frame = frames - 1; frame >= 0; frame--) {
+            assertTrue(undoManager.undo());
+            assertLayers(tile, frame);
+        }
+        for (int frame = 1; frame <= frames; frame++) {
+            assertTrue(undoManager.redo());
+            assertLayers(tile, frame);
+        }
+        tile.unregister();
+    }
+
+    private static int biome(int frame, int x, int y) {
+        return (x / 9 + y / 7 + frame * 3) % 40;
+    }
+
+    private static int forest(int frame, int x, int y) {
+        return (x * 3 + y + frame) % 16;
+    }
+
+    private static void assertLayers(Tile tile, int frame) {
+        for (int y = 0; y < TILE_SIZE; y++) {
+            for (int x = 0; x < TILE_SIZE; x++) {
+                assertEquals("biome at " + x + "," + y, biome(frame, x, y), tile.getLayerValue(Biome.INSTANCE, x, y));
+                assertEquals("forest at " + x + "," + y, forest(frame, x, y), tile.getLayerValue(PineForest.INSTANCE, x, y));
+            }
+        }
+    }
+
     /** A layer array no longer used by the editable version is stored as pages in every history version holding it. */
     @Test
     public void retiredLayerArraysArePagedInAllHolders() {
