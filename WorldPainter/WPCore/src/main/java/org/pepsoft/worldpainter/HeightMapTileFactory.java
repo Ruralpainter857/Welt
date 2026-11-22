@@ -30,6 +30,7 @@ import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 import org.pepsoft.worldpainter.themes.SimpleTheme;
 import org.pepsoft.worldpainter.themes.impl.fancy.FancyTheme;
 import org.pepsoft.worldpainter.themes.Theme;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import java.awt.*;
 import java.awt.geom.AffineTransform;
@@ -1176,7 +1177,7 @@ public class HeightMapTileFactory extends AbstractTileFactory {
                                                 float[] xCoordinates, float[] yCoordinates, double[] output) {
         if (!Native.isGenEnabled() || !NativeLoader.areSlicesAvailable() || map == null
                 || shift < 0 || shift > 31 || output == null || output.length != TILE_SIZE * TILE_SIZE
-                || !Boolean.getBoolean("welt.native.heightMapPreview")) return false;
+                || !NativeFeatures.isEnabled(NativeFeatures.HEIGHT_MAP_PREVIEW)) return false;
         // Tree children use float coordinates while a standalone noise map also
         // has an integer overload. Only batch coordinates exact in both domains.
         for (int i = 0; i < TILE_SIZE; i++) {

@@ -8,6 +8,8 @@ import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicLong;
 import org.pepsoft.minecraft.Material;
 import org.pepsoft.worldpainter.layers.*;
+import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
 /** Worker-owned compact columns and final pixels for a complete isometric tile. */
@@ -24,7 +26,8 @@ public final class IsometricRenderAccess {
     private ByteBuffer frame;
 
     public static boolean isEnabled() {
-        return Boolean.getBoolean("welt.native.isometric") && NativeSlices.isIsometricAvailable();
+        return NativeFeatures.isEnabled(NativeFeatures.ISOMETRIC) && NativeFeatures.isEnabled(Native.RENDER_KEY)
+                && NativeSlices.isIsometricAvailable();
     }
 
     public static long completedTiles() { return COMPLETED.get(); }

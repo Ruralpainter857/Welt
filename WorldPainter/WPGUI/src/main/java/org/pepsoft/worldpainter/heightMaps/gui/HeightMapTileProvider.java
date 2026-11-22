@@ -15,6 +15,7 @@ import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.heightMaps.SlopeHeightMap;
 import org.pepsoft.worldpainter.heightMaps.TransformingHeightMap;
 import org.pepsoft.worldpainter.heightMaps.DisplacementHeightMap;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -83,7 +84,7 @@ public class HeightMapTileProvider implements TileProvider {
     }
 
     private boolean renderNative(BufferedImage image, int tileX, int tileY, double vertScale) {
-        if (!Native.isGenEnabled() || !Boolean.getBoolean("welt.native.heightMapPreview")) return false;
+        if (!Native.isGenEnabled() || !NativeFeatures.isEnabled(NativeFeatures.HEIGHT_MAP_PREVIEW)) return false;
         PreviewBuffers buffers = previewBuffers.get();
         int shift = zoom < 0 ? -zoom & 31 : 0;
         if (shift != 0 && heightMap.getClass() != SlopeHeightMap.class

@@ -204,7 +204,7 @@ public final class NativeSlices {
 
     private static volatile boolean structureSymbolUnavailable;
     public static boolean isStructureLoadingAvailable() {
-        return !structureSymbolUnavailable && Boolean.getBoolean("welt.native.structure")
+        return !structureSymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.STRUCTURE)
                 && Native.isGenEnabled() && NativeLoader.areSlicesAvailable();
     }
     /** One complete vanilla structure; null requests the original Java reader. */

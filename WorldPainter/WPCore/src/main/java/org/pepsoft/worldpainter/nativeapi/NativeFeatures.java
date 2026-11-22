@@ -34,6 +34,12 @@ public final class NativeFeatures {
     public static final String LARGE_FLUID_BRUSH = "welt.native.largeFluidBrush";
     /** Large River Paint brushes. */
     public static final String LARGE_RIVER = "welt.native.largeRiver";
+    /** Rasterising the 3D view; also off when {@link Native#RENDER_KEY} is {@code false}. */
+    public static final String ISOMETRIC = "welt.native.isometric";
+    /** Height map editor previews. */
+    public static final String HEIGHT_MAP_PREVIEW = "welt.native.heightMapPreview";
+    /** Loading vanilla structure files. */
+    public static final String STRUCTURE = "welt.native.structure";
 
     /** Whether the native path controlled by {@code property} may be used, which it may unless set to {@code false}. */
     public static boolean isEnabled(String property) {
