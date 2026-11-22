@@ -1,0 +1,301 @@
+package org.pepsoft.worldpainter;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.pepsoft.util.undo.UndoManager;
+import org.pepsoft.worldpainter.layers.Biome;
+import org.pepsoft.worldpainter.layers.Frost;
+import org.pepsoft.worldpainter.nativeapi.NativeTileStore;
+
+import java.awt.Point;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectOutputStream;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
+
+/** Parking tile planes in native storage must never change what readers, undo or saving observe. */
+public class TileStorageTest {
+    @Before
+    public void requireNativeStorage() {
+        assumeTrue("native tile storage is not available", NativeTileStore.isAvailable());
+    }
+
+    @Test
+    public void planesRoundTripExactly() {
+        final Random random = new Random(7);
+        final byte[] bytes = new byte[NativeTileStore.CELLS];
+        final short[] shorts = new short[NativeTileStore.CELLS];
+        final int[] ints = new int[NativeTileStore.CELLS];
+        for (int pattern = 0; pattern < 4; pattern++) {
+            for (int i = 0; i < NativeTileStore.CELLS; i++) {
+                final int value = switch (pattern) {
+                    case 0 -> 62;
+                    case 1 -> i % 5;
+                    case 2 -> (int) (Math.sin(i % 128 / 9.0) * 3000 + Math.cos(i / 128 / 13.0) * 2000) * 256 / 100;
+                    default -> random.nextInt();
+                };
+                bytes[i] = (byte) value;
+                shorts[i] = (short) value;
+                ints[i] = (pattern == 3) ? value : (value - 16384);
+            }
+            final long byteHandle = NativeTileStore.store(bytes), shortHandle = NativeTileStore.store(shorts);
+            final long intHandle = NativeTileStore.store(ints);
+            try {
+                final byte[] byteCopy = new byte[NativeTileStore.CELLS];
+                final short[] shortCopy = new short[NativeTileStore.CELLS];
+                final int[] intCopy = new int[NativeTileStore.CELLS];
+                assertTrue(NativeTileStore.load(byteHandle, byteCopy));
+                assertTrue(NativeTileStore.load(shortHandle, shortCopy));
+                assertTrue(NativeTileStore.load(intHandle, intCopy));
+                assertArrayEquals(bytes, byteCopy);
+                assertArrayEquals(shorts, shortCopy);
+                assertArrayEquals(ints, intCopy);
+                // The handle remembers its cell type
+                assertFalse(NativeTileStore.load(byteHandle, intCopy));
+                assertArrayEquals(ints, intCopy);
+                if (pattern == 0) {
+                    assertTrue(NativeTileStore.encodedSize(intHandle) < 16);
+                } else if (pattern == 1) {
+                    // Five distinct values take four bits per cell
+                    assertTrue(NativeTileStore.encodedSize(intHandle) <= NativeTileStore.CELLS / 2 + 32);
+                }
+            } finally {
+                NativeTileStore.release(byteHandle);
+                NativeTileStore.release(shortHandle);
+                NativeTileStore.release(intHandle);
+            }
+        }
+    }
+
+    @Test
+    public void parkedTilesReadTheSameAndRestoreOnAccess() throws Exception {
+        for (int maxHeight: new int[] {256, 320}) {
+            final Tile tile = paintedTile(0, maxHeight);
+            final Tile reference = paintedTile(0, maxHeight);
+            // Heights, water levels, terrain and the byte layer map
+            assertEquals(4, tile.parkPlanes(0));
+            assertTrue(tile.isParked());
+            // A second request finds nothing left to park
+            assertEquals(0, tile.parkPlanes(0));
+            assertSameContent(reference, tile);
+            assertFalse(tile.isParked());
+        }
+    }
+
+    @Test
+    public void sharedPlanesAndCustomTilesStayInJava() {
+        final Tile fresh = new Tile(0, 0, -64, 320);
+        assertEquals(0, fresh.parkPlanes(0));
+        final Tile custom = new Tile(0, 0, -64, 320) { };
+        custom.setHeight(1, 2, 70.5f);
+        assertEquals(0, custom.parkPlanes(0));
+        final Tile inhibited = paintedTile(1, 320);
+        inhibited.inhibitEvents();
+        try {
+            assertEquals(0, inhibited.parkPlanes(0));
+        } finally {
+            inhibited.releaseEvents();
+        }
+    }
+
+    @Test
+    public void recentlyAccessedTilesAreNotParked() {
+        final Tile tile = paintedTile(0, 320);
+        tile.getHeight(5, 5);
+        assertEquals(0, tile.parkPlanes(Integer.MAX_VALUE));
+        assertFalse(tile.isParked());
+    }
+
+    @Test
+    public void undoAndRedoSeeParkedPlanes() throws Exception {
+        final Tile tile = paintedTile(0, 320);
+        final UndoManager undo = new UndoManager(8);
+        tile.register(undo);
+        undo.armSavePoint();
+        final float original = tile.getHeight(10, 20);
+        tile.setHeight(10, 20, original + 5);
+        tile.setTerrain(10, 20, Terrain.SAND);
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertTrue(tile.isParked());
+        assertTrue(undo.undo());
+        assertEquals(original, tile.getHeight(10, 20), 0f);
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertTrue(undo.redo());
+        assertEquals(original + 5, tile.getHeight(10, 20), 0f);
+        assertEquals(Terrain.SAND, tile.getTerrain(10, 20));
+        // Edits after parking go to the current version and can be undone
+        tile.parkPlanes(0);
+        undo.armSavePoint();
+        tile.setHeight(10, 20, original - 3);
+        assertEquals(original - 3, tile.getHeight(10, 20), 0f);
+        assertTrue(undo.undo());
+        assertEquals(original + 5, tile.getHeight(10, 20), 0f);
+        final Tile reference = paintedTile(0, 320);
+        reference.setHeight(10, 20, original + 5);
+        reference.setTerrain(10, 20, Terrain.SAND);
+        tile.parkPlanes(0);
+        assertSameContent(reference, tile);
+    }
+
+    @Test
+    public void nibbleAndByteLayersSurviveParkingWithAndWithoutUndo() throws Exception {
+        final Tile tile = paintedTile(2, 320), reference = paintedTile(2, 320);
+        for (Tile each: new Tile[] {tile, reference}) {
+            for (int i = 0; i < 128; i++) {
+                each.setLayerValue(org.pepsoft.worldpainter.layers.Resources.INSTANCE, i, 127 - i, i % 16);
+            }
+        }
+        tile.parkPlanes(0);
+        assertSameContent(reference, tile);
+
+        final UndoManager undo = new UndoManager(8);
+        tile.register(undo);
+        undo.armSavePoint();
+        tile.setLayerValue(org.pepsoft.worldpainter.layers.Resources.INSTANCE, 5, 5, 9);
+        tile.setLayerValue(Biome.INSTANCE, 6, 6, 200);
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertEquals(9, tile.getLayerValue(org.pepsoft.worldpainter.layers.Resources.INSTANCE, 5, 5));
+        tile.parkPlanes(0);
+        assertTrue(undo.undo());
+        assertEquals(reference.getLayerValue(org.pepsoft.worldpainter.layers.Resources.INSTANCE, 5, 5),
+                tile.getLayerValue(org.pepsoft.worldpainter.layers.Resources.INSTANCE, 5, 5));
+        assertEquals(reference.getLayerValue(Biome.INSTANCE, 6, 6), tile.getLayerValue(Biome.INSTANCE, 6, 6));
+        tile.parkPlanes(0);
+        // Editing one layer after the undo must leave the other layers and the history intact
+        undo.armSavePoint();
+        tile.setLayerValue(Biome.INSTANCE, 7, 7, 100);
+        tile.parkPlanes(0);
+        assertTrue(undo.undo());
+        assertSameContent(reference, tile);
+        assertTrue(undo.redo());
+        assertEquals(100, tile.getLayerValue(Biome.INSTANCE, 7, 7));
+    }
+
+    @Test
+    public void savingWritesTheSameBytesAndKeepsTheTileParked() throws Exception {
+        final Tile tile = paintedTile(3, 320);
+        final byte[] expected = serialize(paintedTile(3, 320));
+        tile.parkPlanes(0);
+        assertArrayEquals(expected, serialize(tile));
+        assertTrue(tile.isParked());
+        assertArrayEquals(expected, serialize(tile));
+    }
+
+    @Test
+    public void verticalResizeOfAParkedTileMatchesAnUnparkedOne() throws Exception {
+        for (int[] range: new int[][] {{-64, 320}, {0, 256}}) {
+            final Tile tile = paintedTile(0, 320), reference = paintedTile(0, 320);
+            tile.parkPlanes(0);
+            tile.setMinMaxHeight(range[0], range[1], HeightTransform.IDENTITY);
+            reference.setMinMaxHeight(range[0], range[1], HeightTransform.IDENTITY);
+            assertSameContent(reference, tile);
+        }
+    }
+
+    @Test
+    public void concurrentReadersNeverSeeAParkedTile() throws Exception {
+        final Tile tile = paintedTile(0, 320), reference = paintedTile(0, 320);
+        final ExecutorService readers = Executors.newFixedThreadPool(4);
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+        final CountDownLatch done = new CountDownLatch(4);
+        try {
+            for (int t = 0; t < 4; t++) {
+                final int seed = t;
+                readers.execute(() -> {
+                    try {
+                        final Random random = new Random(seed);
+                        for (int i = 0; i < 20_000; i++) {
+                            final int x = random.nextInt(128), y = random.nextInt(128);
+                            if (tile.getHeight(x, y) != reference.getHeight(x, y) || tile.getTerrain(x, y) != reference.getTerrain(x, y)
+                                    || tile.getWaterLevel(x, y) != reference.getWaterLevel(x, y)) {
+                                throw new AssertionError("Cell " + x + "," + y + " differs");
+                            }
+                        }
+                    } catch (Throwable e) {
+                        failure.compareAndSet(null, e);
+                    } finally {
+                        done.countDown();
+                    }
+                });
+            }
+            while (! done.await(1, TimeUnit.MILLISECONDS)) {
+                tile.parkPlanes(0);
+            }
+        } finally {
+            readers.shutdownNow();
+        }
+        if (failure.get() != null) {
+            throw new AssertionError(failure.get());
+        }
+    }
+
+    @Test
+    public void compactionParksTheTilesOfTrackedDimensions() {
+        final HeightMapTileFactory factory = TileFactoryFactory.createNoiseTileFactory(5L, Terrain.GRASS, -64, 320, 58, 62,
+                false, true, 20f, 1.0);
+        final Dimension dimension = new Dimension(new World2(TestData.PLATFORM, -64, 320), "Surface", 5L, factory,
+                Dimension.Anchor.NORMAL_DETAIL);
+        final Map<Point, Tile> references = new HashMap<>();
+        for (int x = -2; x < 2; x++) {
+            for (int y = -1; y < 1; y++) {
+                dimension.addTile(factory.createTile(x, y));
+                references.put(new Point(x, y), factory.createTile(x, y));
+            }
+        }
+        assertTrue(TileStorage.compact(0) >= dimension.getTileCount());
+        for (Tile tile: dimension.getTiles()) {
+            assertTrue(tile.isParked());
+            assertSameContent(references.get(new Point(tile.getX(), tile.getY())), tile);
+        }
+    }
+
+    /** A tile with varied heights, a partly painted lake, mixed terrain and some layers. */
+    private static Tile paintedTile(int x, int maxHeight) {
+        final int minHeight = (maxHeight > 256) ? -64 : 0;
+        final Tile tile = new Tile(x, 0, minHeight, maxHeight);
+        tile.inhibitEvents();
+        try {
+            for (int cx = 0; cx < 128; cx++) {
+                for (int cy = 0; cy < 128; cy++) {
+                    tile.setHeight(cx, cy, 60 + 20 * (float) Math.sin((cx + x * 128) / 15.0) + cy / 7.0f);
+                    tile.setWaterLevel(cx, cy, (cx < 30) ? 70 + (cy % 3) : 62);
+                    tile.setTerrain(cx, cy, ((cx * 3 + cy) % 7 == 0) ? Terrain.SAND : Terrain.GRASS);
+                    tile.setLayerValue(Biome.INSTANCE, cx, cy, (cx / 16 + cy / 16) % 4);
+                    tile.setBitLayerValue(Frost.INSTANCE, cx, cy, cy > 100);
+                }
+            }
+        } finally {
+            tile.releaseEvents();
+        }
+        return tile;
+    }
+
+    private static void assertSameContent(Tile expected, Tile actual) {
+        expected.ensureAllReadable();
+        actual.ensureAllReadable();
+        assertEquals(expected.getMinHeight(), actual.getMinHeight());
+        assertEquals(expected.getMaxHeight(), actual.getMaxHeight());
+        assertArrayEquals(expected.heightMap, actual.heightMap);
+        assertArrayEquals(expected.tallHeightMap, actual.tallHeightMap);
+        assertArrayEquals(expected.terrain, actual.terrain);
+        assertArrayEquals(expected.waterLevel, actual.waterLevel);
+        assertArrayEquals(expected.tallWaterLevel, actual.tallWaterLevel);
+        assertEquals(expected.bitLayerData, actual.bitLayerData);
+        assertEquals(expected.layerData.keySet(), actual.layerData.keySet());
+        for (Map.Entry<org.pepsoft.worldpainter.layers.Layer, byte[]> entry: expected.layerData.entrySet()) {
+            assertArrayEquals(entry.getValue(), actual.layerData.get(entry.getKey()));
+        }
+    }
+
+    private static byte[] serialize(Tile tile) throws Exception {
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+            out.writeObject(tile);
+        }
+        return bytes.toByteArray();
+    }
+}

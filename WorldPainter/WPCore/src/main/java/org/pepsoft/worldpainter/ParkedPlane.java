@@ -1,0 +1,130 @@
+package org.pepsoft.worldpainter;
+
+import org.pepsoft.worldpainter.nativeapi.NativeTileStore;
+
+import java.lang.ref.Cleaner;
+
+/**
+ * One tile plane ({@code byte[]}, {@code short[]} or {@code int[]} of one value per cell, or a {@code byte[]} of two
+ * nibbles per byte) held in compact native storage while its tile is idle. The native memory is released when the plane
+ * is restored or, should its owner be discarded while still parked, when this object becomes unreachable.
+ *
+ * <p>Instances are not thread safe; their owners guard them with their own lock.
+ */
+final class ParkedPlane {
+    private ParkedPlane(Kind kind, long handle) {
+        this.kind = kind;
+        this.handle = new Handle(handle);
+        cleanable = CLEANER.register(this, this.handle);
+    }
+
+    /**
+     * Store a copy of {@code array} natively.
+     *
+     * @return The parked plane, or {@code null} if the array is not a complete plane or native storage is unavailable,
+     * in which case the caller keeps the array.
+     */
+    static ParkedPlane park(Object array) {
+        final long handle;
+        final Kind kind;
+        if ((array instanceof byte[] nibbles) && (nibbles.length == NativeTileStore.CELLS / 2)) {
+            handle = NativeTileStore.store(unpackNibbles(nibbles));
+            kind = Kind.NIBBLES;
+        } else if (array instanceof byte[] bytes) {
+            handle = NativeTileStore.store(bytes);
+            kind = Kind.BYTES;
+        } else if (array instanceof short[] shorts) {
+            handle = NativeTileStore.store(shorts);
+            kind = Kind.SHORTS;
+        } else if (array instanceof int[] ints) {
+            handle = NativeTileStore.store(ints);
+            kind = Kind.INTS;
+        } else {
+            return null;
+        }
+        return (handle != 0) ? new ParkedPlane(kind, handle) : null;
+    }
+
+    /**
+     * Decode the plane into a new array and release the native storage. May only be called once.
+     *
+     * @throws IllegalStateException If the plane was already restored or could not be decoded.
+     */
+    Object restore() {
+        final long address = handle.address;
+        if (address == 0) {
+            throw new IllegalStateException("Plane already restored");
+        }
+        final Object array;
+        final boolean loaded;
+        switch (kind) {
+            case BYTES, NIBBLES -> {
+                final byte[] bytes = new byte[NativeTileStore.CELLS];
+                loaded = NativeTileStore.load(address, bytes);
+                array = (kind == Kind.NIBBLES) ? packNibbles(bytes) : bytes;
+            }
+            case SHORTS -> {
+                final short[] shorts = new short[NativeTileStore.CELLS];
+                loaded = NativeTileStore.load(address, shorts);
+                array = shorts;
+            }
+            default -> {
+                final int[] ints = new int[NativeTileStore.CELLS];
+                loaded = NativeTileStore.load(address, ints);
+                array = ints;
+            }
+        }
+        if (! loaded) {
+            // The native storage is kept, so that the data is not lost along with the error
+            throw new IllegalStateException("Parked tile plane could not be decoded");
+        }
+        cleanable.clean();
+        return array;
+    }
+
+    /** The size of the native storage in bytes. */
+    int encodedSize() {
+        return NativeTileStore.encodedSize(handle.address);
+    }
+
+    /** One cell per byte; the low nibble holds the even cell, as in the tile layer buffers. */
+    private static byte[] unpackNibbles(byte[] packed) {
+        final byte[] cells = new byte[packed.length * 2];
+        for (int i = 0; i < packed.length; i++) {
+            cells[i * 2] = (byte) (packed[i] & 0x0f);
+            cells[i * 2 + 1] = (byte) ((packed[i] >> 4) & 0x0f);
+        }
+        return cells;
+    }
+
+    private static byte[] packNibbles(byte[] cells) {
+        final byte[] packed = new byte[cells.length / 2];
+        for (int i = 0; i < packed.length; i++) {
+            packed[i] = (byte) ((cells[i * 2] & 0x0f) | (cells[i * 2 + 1] << 4));
+        }
+        return packed;
+    }
+
+    private final Kind kind;
+    private final Handle handle;
+    private final Cleaner.Cleanable cleanable;
+
+    private static final Cleaner CLEANER = Cleaner.create();
+
+    private enum Kind { BYTES, NIBBLES, SHORTS, INTS }
+
+    /** The cleaning action; it must not refer to the {@link ParkedPlane} itself. */
+    private static final class Handle implements Runnable {
+        Handle(long address) {
+            this.address = address;
+        }
+
+        @Override
+        public synchronized void run() {
+            NativeTileStore.release(address);
+            address = 0;
+        }
+
+        private volatile long address;
+    }
+}

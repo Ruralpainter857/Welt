@@ -118,6 +118,7 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
                 }
             }
         }
+        TileStorage.track(this);
     }
 
     public World2 getWorld() {
@@ -401,6 +402,16 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
         readLock.lock();
         try {
             return Collections.unmodifiableCollection(tiles.values());
+        } finally {
+            readLock.unlock();
+        }
+    }
+
+    /** A copy of the current tiles, which may be iterated while the dimension is being edited. */
+    List<Tile> getTilesSnapshot() {
+        readLock.lock();
+        try {
+            return new ArrayList<>(tiles.values());
         } finally {
             readLock.unlock();
         }
@@ -2848,6 +2859,7 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
         lock = new ReentrantReadWriteLock();
         readLock = lock.readLock();
         writeLock = lock.writeLock();
+        TileStorage.track(this);
 
         if (tiles == null) {
             tiles = new HashMap<>();

@@ -17,6 +17,7 @@ import org.pepsoft.worldpainter.layers.Layer.DataSize;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeTileStore;
 import org.pepsoft.worldpainter.selection.SelectionBlock;
 import org.pepsoft.worldpainter.selection.SelectionChunk;
 
@@ -89,6 +90,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         inhibitEvents();
         try {
             synchronized (this) {
+                // The tall/short conversions below read the planes directly
+                ensureAllReadable();
                 if (resizeVerticalNative(minHeight, maxHeight, heightTransform)) return;
                 if ((maxHeight != this.maxHeight) || (minHeight != this.minHeight)) {
                     final int oldMinHeight = this.minHeight, minHeightDelta = oldMinHeight - minHeight;
@@ -2327,6 +2330,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized void register(UndoManager undoManager) {
+        if ((parkedPlanes != null) || (parkedLayerData != null)) {
+            unparkPlanes();
+        }
         this.undoManager = undoManager;
         registerUndoBuffers();
         undoManager.addListener(this);
@@ -2491,6 +2497,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized boolean repair(int minHeight, int maxHeight, PrintStream out) {
+        // Parked planes are not missing; restore them before looking for gaps
+        ensureAllReadable();
         // Repair as much as possible if the tile was not read in completely
         this.minHeight = minHeight;
         this.maxHeight = maxHeight;
@@ -2711,6 +2719,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     synchronized void convertBiomeData() {
+        ensureReadable(LAYER_DATA);
         byte[] biomeData = layerData.get(Biome.INSTANCE);
         if (biomeData != null) {
             layerData.remove(Biome.INSTANCE);
@@ -2854,7 +2863,155 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         undoManager.addBuffer(LAYER_DATA_BUFFER_KEY, buffer, this);
     }
 
+    /**
+     * Move the cell planes (heights, water levels, terrain and byte layers) of this tile into compact native storage if
+     * it has not been accessed for at least {@code idleTicks} ticks of the {@link TileStorage} clock. Any later access
+     * restores them, so readers observe no difference. Shared uniform planes, custom tile types and tiles in the middle
+     * of an edit are left alone.
+     *
+     * @return The number of planes parked.
+     */
+    synchronized int parkPlanes(int idleTicks) {
+        if ((getClass() != Tile.class) || (eventInhibitionCounter != 0) || ((TileStorage.now() - lastAccess) < idleTicks)
+                || (! NativeTileStore.isAvailable())) {
+            return 0;
+        }
+        int parked = parkPlane(TERRAIN) + parkLayerData();
+        if (tall) {
+            parked += parkPlane(TALL_HEIGHTMAP) + parkPlane(TALL_WATERLEVEL);
+        } else {
+            parked += parkPlane(HEIGHTMAP) + parkPlane(WATERLEVEL);
+        }
+        return parked;
+    }
+
+    /** Whether the height map or the byte layers of this tile are currently parked. */
+    synchronized boolean isParked() {
+        return (gridArray(tall ? TALL_HEIGHTMAP : HEIGHTMAP) == null) || (layerData == null);
+    }
+
+    private int parkPlane(TileBuffer buffer) {
+        final Object array = gridArray(buffer);
+        if ((array == null) || isSharedBuffer(buffer)) {
+            return 0;
+        }
+        if (undoManager != null) {
+            // The array belongs to the current version in the undo history (or is a stale copy if it is not
+            // readable); park it there, so that undo, redo and the next edit restore it in the usual way
+            if (readableBuffers.contains(buffer)
+                    && (! TileHistoryStorage.park(undoManager.getBuffer(undoBufferKey(buffer))))) {
+                return 0;
+            }
+            readableBuffers.remove(buffer);
+            writeableBuffers.remove(buffer);
+        } else {
+            final ParkedPlane plane = ParkedPlane.park(array);
+            if (plane == null) {
+                return 0;
+            }
+            if (parkedPlanes == null) {
+                parkedPlanes = new ParkedPlane[TileBuffer.values().length];
+            }
+            parkedPlanes[buffer.ordinal()] = plane;
+        }
+        setGridArray(buffer, null);
+        return 1;
+    }
+
+    /** Park the byte layers of this tile that are not shared with other tiles. The map counts as one plane. */
+    private int parkLayerData() {
+        if ((layerData == null) || isSharedBuffer(LAYER_DATA) || layerData.isEmpty()) {
+            return 0;
+        }
+        if (undoManager != null) {
+            if (readableBuffers.contains(LAYER_DATA)
+                    && (! TileHistoryStorage.parkLayers(undoManager.getBuffer(LAYER_DATA_BUFFER_KEY)))) {
+                return 0;
+            }
+            readableBuffers.remove(LAYER_DATA);
+            writeableBuffers.remove(LAYER_DATA);
+        } else {
+            final ParkedLayerMap parked = ParkedLayerMap.park(layerData, Tile::isSharedLayerDataBuffer);
+            if (parked == null) {
+                return 0;
+            }
+            parkedLayerData = parked;
+        }
+        layerData = null;
+        return 1;
+    }
+
+    private void unparkPlanes() {
+        final ParkedPlane[] planes = parkedPlanes;
+        if (planes != null) {
+            for (TileBuffer buffer: TileBuffer.values()) {
+                final ParkedPlane plane = planes[buffer.ordinal()];
+                if (plane != null) {
+                    setGridArray(buffer, plane.restore());
+                    planes[buffer.ordinal()] = null;
+                }
+            }
+            parkedPlanes = null;
+        }
+        if (parkedLayerData != null) {
+            layerData = parkedLayerData.restore();
+            parkedLayerData = null;
+        }
+    }
+
+    /** Whether a buffer was dropped by this tile because it is parked in the current undo history version. */
+    private boolean isParkedInHistory(TileBuffer buffer) {
+        if (buffer == LAYER_DATA) {
+            return layerData == null;
+        }
+        return isGridBuffer(buffer) && (gridArray(buffer) == null);
+    }
+
+    private static boolean isGridBuffer(TileBuffer buffer) {
+        return switch (buffer) {
+            case HEIGHTMAP, TALL_HEIGHTMAP, TERRAIN, WATERLEVEL, TALL_WATERLEVEL -> true;
+            default -> false;
+        };
+    }
+
+    private Object gridArray(TileBuffer buffer) {
+        return switch (buffer) {
+            case HEIGHTMAP -> heightMap;
+            case TALL_HEIGHTMAP -> tallHeightMap;
+            case TERRAIN -> terrain;
+            case WATERLEVEL -> waterLevel;
+            case TALL_WATERLEVEL -> tallWaterLevel;
+            default -> throw new IllegalArgumentException("Not a grid buffer: " + buffer);
+        };
+    }
+
+    private void setGridArray(TileBuffer buffer, Object array) {
+        switch (buffer) {
+            case HEIGHTMAP -> heightMap = (short[]) array;
+            case TALL_HEIGHTMAP -> tallHeightMap = (int[]) array;
+            case TERRAIN -> terrain = (byte[]) array;
+            case WATERLEVEL -> waterLevel = (byte[]) array;
+            case TALL_WATERLEVEL -> tallWaterLevel = (short[]) array;
+            default -> throw new IllegalArgumentException("Not a grid buffer: " + buffer);
+        }
+    }
+
+    private BufferKey<Object> undoBufferKey(TileBuffer buffer) {
+        return switch (buffer) {
+            case HEIGHTMAP -> HEIGHTMAP_BUFFER_KEY;
+            case TALL_HEIGHTMAP -> TALL_HEIGHTMAP_BUFFER_KEY;
+            case TERRAIN -> TERRAIN_BUFFER_KEY;
+            case WATERLEVEL -> WATERLEVEL_BUFFER_KEY;
+            case TALL_WATERLEVEL -> TALL_WATERLEVEL_BUFFER_KEY;
+            default -> throw new IllegalArgumentException("Not a grid buffer: " + buffer);
+        };
+    }
+
     protected synchronized void ensureReadable(TileBuffer buffer) {
+        lastAccess = TileStorage.now();
+        if ((parkedPlanes != null) || (parkedLayerData != null)) {
+            unparkPlanes();
+        }
         if ((undoManager != null) && (! readableBuffers.contains(buffer))) {
             switch (buffer) {
                 case HEIGHTMAP:
@@ -2887,6 +3044,14 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     private void ensureWriteable(TileBuffer buffer) {
+        lastAccess = TileStorage.now();
+        if ((parkedPlanes != null) || (parkedLayerData != null)) {
+            unparkPlanes();
+        }
+        if ((undoManager != null) && isParkedInHistory(buffer)) {
+            // A plane parked in the undo history; restore it before checking whether it is shared
+            ensureReadable(buffer);
+        }
         if (isSharedBuffer(buffer)) {
             if (undoManager == null) {
                 copySharedBuffer(buffer);
@@ -3833,7 +3998,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         return uniformLayerDataBuffer(values.length, value, values);
     }
 
-    private static boolean isSharedLayerDataBuffer(byte[] buffer) {
+    static boolean isSharedLayerDataBuffer(byte[] buffer) {
         return (buffer != null) && SHARED_LAYER_DATA_BUFFERS.contains(buffer);
     }
 
@@ -3960,6 +4125,18 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     
     @Serial
     private synchronized void writeObject(ObjectOutputStream out) throws IOException {
+        // Saving a world must not restore all its idle tiles at once, so a parked tile is parked again once written
+        final boolean parked = isParked();
+        try {
+            writeTile(out);
+        } finally {
+            if (parked) {
+                parkPlanes(0);
+            }
+        }
+    }
+
+    private void writeTile(ObjectOutputStream out) throws IOException {
         prepareForSaving();
         final short[] currentHeightMap = heightMap;
         final int[] currentTallHeightMap = tallHeightMap;
@@ -4090,6 +4267,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private transient List<Layer> cachedLayers;
     private transient volatile Set<Layer> dirtyLayers;
     private transient int maxY;
+    private transient ParkedPlane[] parkedPlanes;
+    private transient ParkedLayerMap parkedLayerData;
+    private transient int lastAccess;
     private transient volatile int eventInhibitionCounter;
 
     // Grid and byte layer buffers are stored through TileHistoryStorage, hence the untyped keys

@@ -43,6 +43,26 @@ final class TileHistoryStorage {
         return ENABLED ? new LayerDataVersion(layerData, null) : layerData;
     }
 
+    /**
+     * Move the editable array of a grid version into compact native storage while its tile is idle. The next read or
+     * edit of the version restores it.
+     *
+     * @return {@code true} if the tile may drop its reference to the array of this buffer.
+     */
+    static boolean park(Object buffer) {
+        return (buffer instanceof GridVersion version) && version.park();
+    }
+
+    /**
+     * Move the byte layer arrays that the editable layer data version owns alone into compact native storage while
+     * its tile is idle. Arrays still shared with history versions or with other tiles stay where they are.
+     *
+     * @return {@code true} if the tile may drop its reference to the layer map of this buffer.
+     */
+    static boolean parkLayers(Object buffer) {
+        return (buffer instanceof LayerDataVersion version) && version.park();
+    }
+
     static boolean isLayerDataVersion(Object buffer) {
         return buffer instanceof LayerDataVersion;
     }
@@ -114,6 +134,7 @@ final class TileHistoryStorage {
         }
 
         synchronized Object read() {
+            unpark();
             if (array != null) {
                 return array;
             }
@@ -126,6 +147,7 @@ final class TileHistoryStorage {
         }
 
         synchronized Object edit() {
+            unpark();
             if (array == null) {
                 // A history version made editable again (an edit after an undo without a new save point). The undo
                 // manager hands out the same object in that case, and readers of this frame see the edits, as before
@@ -142,6 +164,7 @@ final class TileHistoryStorage {
 
         @Override
         public synchronized GridVersion clone() {
+            unpark();
             final Object source = (array != null) ? array : ((inflated != null) ? inflated.get() : null);
             // A history version nobody is reading is assembled straight into the copy
             final GridVersion copy = new GridVersion((source != null) ? Pages.copy(source) : Pages.assemble(pages, length), true, this);
@@ -161,7 +184,35 @@ final class TileHistoryStorage {
             return pages;
         }
 
+        /**
+         * Park the editable array owned by this version. A history version needs no parking: the tile only holds a
+         * cached copy of its pages, which it may simply drop. A shared array is left alone.
+         *
+         * @return {@code true} if the tile may drop its reference to the array of this version.
+         */
+        synchronized boolean park() {
+            if (array == null) {
+                return true;
+            } else if (! owned) {
+                return false;
+            }
+            parked = ParkedPlane.park(array);
+            if (parked == null) {
+                return false;
+            }
+            array = null;
+            return true;
+        }
+
+        private void unpark() {
+            if (parked != null) {
+                array = parked.restore();
+                parked = null;
+            }
+        }
+
         private Object array;
+        private ParkedPlane parked;
         private boolean owned;
         private Object[] pages;
         private int length;
@@ -176,6 +227,7 @@ final class TileHistoryStorage {
         }
 
         synchronized Map<Layer, byte[]> read() {
+            unpark();
             if (map != null) {
                 return map;
             }
@@ -195,6 +247,7 @@ final class TileHistoryStorage {
             final Map<Layer, byte[]> result;
             final List<Map.Entry<Layer, byte[]>> released = new ArrayList<>();
             synchronized (this) {
+                unpark();
                 if (map == null) {
                     // A history version made editable again; arrays it still has directly may be shared with older
                     // versions, so treat them as borrowed
@@ -228,6 +281,7 @@ final class TileHistoryStorage {
             final boolean wasBorrowed;
             final byte[] copy;
             synchronized (this) {
+                unpark();
                 wasBorrowed = (borrowed != null) && (borrowed.get(layer) == values);
                 if (! (wasBorrowed || globallyShared)) {
                     return values;
@@ -245,6 +299,7 @@ final class TileHistoryStorage {
         }
 
         synchronized void layersRemoved(Collection<Layer> layers) {
+            unpark();
             if (map != null) {
                 map.keySet().removeAll(layers);
             } else {
@@ -258,6 +313,7 @@ final class TileHistoryStorage {
 
         @Override
         public synchronized LayerDataVersion clone() {
+            unpark();
             final Map<Layer, byte[]> source = read();
             final LayerDataVersion copy = new LayerDataVersion(new HashMap<>(source), this);
             copy.borrowed = new HashMap<>(source);
@@ -308,7 +364,37 @@ final class TileHistoryStorage {
             return (parent != null) ? parent.get() : null;
         }
 
+        /**
+         * Park the arrays of the editable map that are not borrowed from history and not globally shared. A history
+         * version needs no parking: the tile only holds a cached copy of its map, which it may simply drop.
+         *
+         * @return {@code true} if the tile may drop its reference to the map of this version.
+         */
+        synchronized boolean park() {
+            if (map == null) {
+                return true;
+            }
+            final Map<Layer, byte[]> shared = borrowed;
+            final ParkedLayerMap parked = ParkedLayerMap.park(map, values -> Tile.isSharedLayerDataBuffer(values)
+                    || ((shared != null) && shared.containsValue(values)));
+            if (parked == null) {
+                return false;
+            }
+            parkedLayers = parked;
+            map = null;
+            return true;
+        }
+
+        /** Put the parked arrays back into the editable map. Borrowed and shared arrays keep their identity. */
+        private void unpark() {
+            if (parkedLayers != null) {
+                map = parkedLayers.restore();
+                parkedLayers = null;
+            }
+        }
+
         private Map<Layer, byte[]> map;
+        private ParkedLayerMap parkedLayers;
         private Map<Layer, byte[]> borrowed;
         private Map<Layer, Object> cold;
         private WeakReference<Map<Layer, byte[]>> inflated;

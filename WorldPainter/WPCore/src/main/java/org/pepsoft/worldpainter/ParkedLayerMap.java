@@ -1,0 +1,67 @@
+package org.pepsoft.worldpainter;
+
+import org.pepsoft.worldpainter.layers.Layer;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Predicate;
+
+/**
+ * A byte layer map of a tile with some of its arrays held in compact native storage.
+ *
+ * <p>The map instance itself is kept, with the parked arrays replaced by an empty placeholder, and the arrays are put
+ * back into the same instance on restore. That keeps its iteration order (which determines the order in which layers
+ * are reported and processed) and its serialized form exactly as they were. Nobody may read the map while it is
+ * parked.
+ *
+ * <p>Instances are not thread safe; their owners guard them with their own lock.
+ */
+final class ParkedLayerMap {
+    private ParkedLayerMap(Map<Layer, byte[]> map, Map<Layer, ParkedPlane> planes) {
+        this.map = map;
+        this.planes = planes;
+    }
+
+    /**
+     * Park the arrays of {@code map} for which {@code keep} is {@code false}.
+     *
+     * @return The parked map, or {@code null} if nothing could be parked, in which case the map is unchanged.
+     */
+    static ParkedLayerMap park(Map<Layer, byte[]> map, Predicate<byte[]> keep) {
+        Map<Layer, ParkedPlane> planes = null;
+        for (Map.Entry<Layer, byte[]> entry: map.entrySet()) {
+            final byte[] values = entry.getValue();
+            if (keep.test(values)) {
+                continue;
+            }
+            final ParkedPlane plane = ParkedPlane.park(values);
+            if (plane != null) {
+                if (planes == null) {
+                    planes = new HashMap<>();
+                }
+                planes.put(entry.getKey(), plane);
+            }
+        }
+        if (planes == null) {
+            return null;
+        }
+        for (Layer layer: planes.keySet()) {
+            // Replacing the value of an existing key is not a structural change of the map
+            map.put(layer, PLACEHOLDER);
+        }
+        return new ParkedLayerMap(map, planes);
+    }
+
+    /** Put the parked arrays back and return the original map instance. May only be called once. */
+    Map<Layer, byte[]> restore() {
+        for (Map.Entry<Layer, ParkedPlane> entry: planes.entrySet()) {
+            map.put(entry.getKey(), (byte[]) entry.getValue().restore());
+        }
+        return map;
+    }
+
+    private final Map<Layer, byte[]> map;
+    private final Map<Layer, ParkedPlane> planes;
+
+    private static final byte[] PLACEHOLDER = new byte[0];
+}
