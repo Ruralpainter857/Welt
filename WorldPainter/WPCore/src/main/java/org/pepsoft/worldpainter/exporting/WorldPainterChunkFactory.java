@@ -117,8 +117,6 @@ public class WorldPainterChunkFactory implements ChunkFactory {
             return null;
         }
 
-        final int tileX = tile.getX();
-        final int tileY = tile.getY();
         final int xOffsetInTile = (chunkX & 7) << 4;
         final int yOffsetInTile = (chunkZ & 7) << 4;
         final Random random = new Random(seed + xOffsetInTile * 3 + yOffsetInTile * 5);
@@ -129,6 +127,20 @@ public class WorldPainterChunkFactory implements ChunkFactory {
         long start = System.nanoTime();
         final Chunk chunk = platformProvider.createChunk(platform, chunkX, chunkZ, minHeight, maxHeight);
         result.chunk = chunk;
+        SubsurfaceDepths.begin(chunk);
+        try {
+            return fillChunk(tile, chunk, chunkX, chunkZ, xOffsetInTile, yOffsetInTile, random, populate, biomeUtils,
+                    result, start);
+        } finally {
+            SubsurfaceDepths.end();
+        }
+    }
+
+    private ChunkCreationResult fillChunk(Tile tile, Chunk chunk, int chunkX, int chunkZ, int xOffsetInTile,
+                                          int yOffsetInTile, Random random, boolean populate, BiomeUtils biomeUtils,
+                                          ChunkCreationResult result, long start) {
+        final int tileX = tile.getX();
+        final int tileY = tile.getY();
 
         if (copyBiomes && (biomesSupported3D || biomesSupportedNamed)) {
             final int chunkXInWorld = (tileX << TILE_SIZE_BITS) | xOffsetInTile;
@@ -192,6 +204,7 @@ public class WorldPainterChunkFactory implements ChunkFactory {
                     }
                     // Both layers below the surface end at the same depth, which only depends on the column
                     final int subsurfaceMaxHeight = subsurfaceMaxHeight(worldX, worldY, intHeight);
+                    SubsurfaceDepths.set(x, z, subsurfaceMaxHeight);
                     applySubSurface(chunk, worldX, worldY, x, z, intHeight, subsurfaceMaxHeight, minHeight);
                     applyTopLayer(chunk, worldX, worldY, x, z, terrain, height, intHeight, waterLevel, floodWithLava,
                             subsurfaceMaxHeight, minHeight, false);

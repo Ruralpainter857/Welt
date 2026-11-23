@@ -13,6 +13,7 @@ import org.pepsoft.util.Version;
 import org.pepsoft.worldpainter.*;
 import org.pepsoft.worldpainter.exporting.AbstractLayerExporter;
 import org.pepsoft.worldpainter.exporting.FirstPassLayerExporter;
+import org.pepsoft.worldpainter.exporting.SubsurfaceDepths;
 import org.pepsoft.worldpainter.layers.Resources;
 import org.pepsoft.worldpainter.layers.Void;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
@@ -161,16 +162,8 @@ public class ResourcesExporter extends AbstractLayerExporter<Resources> implemen
                 }
                 final int resourcesValue = Math.max(minimumLevel, buffers.resourceValues[column]);
                 if (resourcesValue > 0) {
-                    final int terrainheight = tile.getIntHeight(localX, localY);
-                    final int topLayerDepth = dimension.getTopLayerDepth(worldX, worldY, terrainheight);
-                    int subsurfaceMaxHeight = terrainheight - topLayerDepth;
-                    if (coverSteepTerrain) {
-                        subsurfaceMaxHeight = Math.min(subsurfaceMaxHeight,
-                                Math.min(Math.min(dimension.getIntHeightAt(worldX - 1, worldY, Integer.MAX_VALUE),
-                                        dimension.getIntHeightAt(worldX + 1, worldY, Integer.MAX_VALUE)),
-                                        Math.min(dimension.getIntHeightAt(worldX, worldY - 1, Integer.MAX_VALUE),
-                                                dimension.getIntHeightAt(worldX, worldY + 1, Integer.MAX_VALUE))));
-                    }
+                    final int subsurfaceMaxHeight = subsurfaceMaxHeight(tile, chunk, x, z, localX, localY, worldX, worldY,
+                            coverSteepTerrain);
                     final double dx = worldX / TINY_BLOBS, dy = worldY / TINY_BLOBS;
                     final double dirtX = worldX / SMALL_BLOBS, dirtY = worldY / SMALL_BLOBS;
                     // Capping to maxY really shouldn't be necessary, but we've had several reports from the wild of
@@ -218,6 +211,29 @@ public class ResourcesExporter extends AbstractLayerExporter<Resources> implemen
      * and block mutations remain in Java, preserving the historical exporter
      * behavior if native code is disabled or unavailable.
      */
+    /**
+     * The highest block of the sub surface layer of a column: below the top layer and, if steep terrain is covered,
+     * below the lowest neighbouring surface. The chunk factory usually knows it already.
+     */
+    private int subsurfaceMaxHeight(Tile tile, Chunk chunk, int xInChunk, int zInChunk, int localX, int localY,
+                                    int worldX, int worldY, boolean coverSteepTerrain) {
+        final int known = SubsurfaceDepths.get(chunk, xInChunk, zInChunk);
+        if (known != SubsurfaceDepths.UNKNOWN) {
+            return known;
+        }
+        final int terrainheight = tile.getIntHeight(localX, localY);
+        final int topLayerDepth = dimension.getTopLayerDepth(worldX, worldY, terrainheight);
+        int subsurfaceMaxHeight = terrainheight - topLayerDepth;
+        if (coverSteepTerrain) {
+            subsurfaceMaxHeight = Math.min(subsurfaceMaxHeight,
+                    Math.min(Math.min(dimension.getIntHeightAt(worldX - 1, worldY, Integer.MAX_VALUE),
+                                    dimension.getIntHeightAt(worldX + 1, worldY, Integer.MAX_VALUE)),
+                            Math.min(dimension.getIntHeightAt(worldX, worldY - 1, Integer.MAX_VALUE),
+                                    dimension.getIntHeightAt(worldX, worldY + 1, Integer.MAX_VALUE))));
+        }
+        return subsurfaceMaxHeight;
+    }
+
     private boolean renderNativeResources(Tile tile, Chunk chunk, HeightMap minHeightField) {
         if (!Native.isResourcesExportEnabled() || !NativeLoader.areSlicesAvailable()) {
             return false;
@@ -255,16 +271,8 @@ public class ResourcesExporter extends AbstractLayerExporter<Resources> implemen
                 }
                 final int worldX = tile.getX() * TILE_SIZE + localX;
                 final int worldY = tile.getY() * TILE_SIZE + localY;
-                final int terrainheight = tile.getIntHeight(localX, localY);
-                final int topLayerDepth = dimension.getTopLayerDepth(worldX, worldY, terrainheight);
-                int subsurfaceMaxHeight = terrainheight - topLayerDepth;
-                if (dimension.isCoverSteepTerrain()) {
-                    subsurfaceMaxHeight = Math.min(subsurfaceMaxHeight,
-                            Math.min(Math.min(dimension.getIntHeightAt(worldX - 1, worldY, Integer.MAX_VALUE),
-                                            dimension.getIntHeightAt(worldX + 1, worldY, Integer.MAX_VALUE)),
-                                    Math.min(dimension.getIntHeightAt(worldX, worldY - 1, Integer.MAX_VALUE),
-                                            dimension.getIntHeightAt(worldX, worldY + 1, Integer.MAX_VALUE))));
-                }
+                final int subsurfaceMaxHeight = subsurfaceMaxHeight(tile, chunk, x, z, localX, localY, worldX, worldY,
+                        dimension.isCoverSteepTerrain());
                 tinyX[column] = worldX / TINY_BLOBS;
                 tinyY[column] = worldY / TINY_BLOBS;
                 dirtX[column] = worldX / SMALL_BLOBS;
