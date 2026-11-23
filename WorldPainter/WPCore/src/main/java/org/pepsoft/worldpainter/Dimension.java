@@ -3063,6 +3063,11 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
                 maxHeight = tileMaxHeight;
             }
         }
+
+        // The checks above read every tile, which should not delay moving them to compact storage
+        for (Tile tile: tiles.values()) {
+            tile.forgetLoadAccesses();
+        }
     }
 
     @Serial

@@ -2928,6 +2928,16 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         return parked;
     }
 
+    /**
+     * Forget the accesses made while the world containing this tile was being loaded, so that it still counts as idle
+     * from the start (see {@link TileStorage#isParkingOnLoad()}).
+     */
+    synchronized void forgetLoadAccesses() {
+        if (TileStorage.isParkingOnLoad()) {
+            lastAccess = Integer.MIN_VALUE / 2;
+        }
+    }
+
     /** Whether the height map or the byte layers of this tile are currently parked. */
     synchronized boolean isParked() {
         return (gridArray(tall ? TALL_HEIGHTMAP : HEIGHTMAP) == null) || (layerData == null);

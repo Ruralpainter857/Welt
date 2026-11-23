@@ -14,13 +14,20 @@ import java.util.List;
  * <p>Tiles record the tick of a coarse clock whenever their data is accessed. A background thread advances the clock
  * once per second and parks the planes of tiles in the tracked dimensions that have not been accessed for a while (see
  * {@link Tile#parkPlanes(int)}). Tiles that were only read since they were last restored are parked again after a
- * couple of seconds, at no cost, as are all tiles while the Java heap is filling up. Tiles read from a saved world count as idle from the start, so they are parked by
- * the next pass. A parked tile restores its planes on the next access, so this only changes where idle data lives, not
- * what any reader observes.
+ * couple of seconds, at no cost, as are all tiles while the Java heap is filling up. Tiles read from a saved world count
+ * as idle from the start, so they are parked by the next pass. A parked tile restores its planes on the next access, so
+ * this only changes where idle data lives, not what any reader observes.
+ *
+ * <p>Parking does not shrink the heap by itself: the arrays it replaces stay allocated until the next collection, and
+ * an idle editor allocates too little to cause one, so the JVM would keep the memory of a freshly loaded world
+ * indefinitely. When a burst of parking has moved a substantial amount of data, the thread therefore requests a
+ * collection once the burst is over, at most once a minute, which lets the JVM return the memory to the operating
+ * system. The heap then holds little more than the live data, so the pause is short.
  *
  * <p>System properties: {@code welt.tileStorage.native} ({@code false} disables native storage altogether),
- * {@code welt.tileStorage.idleSeconds} (how long a tile must be idle before it is parked, 15 by default) and
- * {@code welt.tileStorage.parkOnLoad} ({@code false} treats freshly loaded tiles as just accessed).
+ * {@code welt.tileStorage.idleSeconds} (how long a tile must be idle before it is parked, 15 by default),
+ * {@code welt.tileStorage.parkOnLoad} ({@code false} treats freshly loaded tiles as just accessed) and
+ * {@code welt.tileStorage.releaseHeap} ({@code false} never requests a collection).
  */
 final class TileStorage {
     private TileStorage() {
@@ -88,6 +95,8 @@ final class TileStorage {
             return;
         }
         try {
+            int parkedSinceRelease = 0;
+            int lastRelease = -RELEASE_INTERVAL_SECONDS;
             for (;;) {
                 Thread.sleep(1000);
                 clock++;
@@ -97,6 +106,13 @@ final class TileStorage {
                         logger.debug("Parked {} idle tile planes; {} bytes in native storage", parked,
                                 NativeTileStore.storedBytes());
                     }
+                    parkedSinceRelease += parked;
+                    if (RELEASE_HEAP && (parked == 0) && (parkedSinceRelease >= RELEASE_PLANES)
+                            && (clock - lastRelease >= RELEASE_INTERVAL_SECONDS)) {
+                        releaseHeap(parkedSinceRelease);
+                        parkedSinceRelease = 0;
+                        lastRelease = clock;
+                    }
                 } catch (RuntimeException e) {
                     // Parking is an optimisation; never let one failure stop it for the rest of the session
                     logger.error("Could not park idle tiles", e);
@@ -104,6 +120,19 @@ final class TileStorage {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Collect the arrays that parking replaced, so that the JVM can return their memory to the operating system. */
+    @SuppressWarnings("CallToSystemGC") // Deliberate; see the class documentation
+    private static void releaseHeap(int planes) {
+        final Runtime runtime = Runtime.getRuntime();
+        final long before = runtime.totalMemory();
+        final long start = System.nanoTime();
+        System.gc();
+        if (logger.isDebugEnabled()) {
+            logger.debug("Released the heap after parking {} planes in {} ms; committed heap {} -> {} bytes", planes,
+                    (System.nanoTime() - start) / 1_000_000, before, runtime.totalMemory());
         }
     }
 
@@ -123,5 +152,9 @@ final class TileStorage {
     private static final double PRESSURE_THRESHOLD = 0.7;
     private static final boolean ENABLED = ! "false".equalsIgnoreCase(System.getProperty("welt.tileStorage.native"));
     private static final boolean PARK_ON_LOAD = ! "false".equalsIgnoreCase(System.getProperty("welt.tileStorage.parkOnLoad"));
+    private static final boolean RELEASE_HEAP = ! "false".equalsIgnoreCase(System.getProperty("welt.tileStorage.releaseHeap"));
+    /** Parked planes that make a collection worthwhile: several megabytes even for the smallest planes. */
+    private static final int RELEASE_PLANES = 512;
+    private static final int RELEASE_INTERVAL_SECONDS = 60;
     private static final Logger logger = LoggerFactory.getLogger(TileStorage.class);
 }
