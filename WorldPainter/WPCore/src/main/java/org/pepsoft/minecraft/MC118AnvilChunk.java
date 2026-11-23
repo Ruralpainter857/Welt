@@ -488,6 +488,66 @@ public final class MC118AnvilChunk extends MCNamedBlocksChunk implements Section
         return blockEntities;
     }
 
+    /**
+     * Mark every block from {@code fromY} to {@code toY} whose material satisfies {@code predicate}, by setting the bit
+     * {@code ((y - fromY) << 8) | (z << 4) | x} of {@code bits}. The predicate is evaluated once per distinct material
+     * of each section rather than once per block. Heights outside the chunk hold air.
+     *
+     * @return {@code false} if a section does not keep a small palette, in which case {@code bits} is incomplete and
+     *     the blocks must be examined one by one.
+     */
+    public boolean markMaterials(int fromY, int toY, Predicate<Material> predicate, long[] bits) {
+        for (int level = fromY >> 4; level <= (toY >> 4); level++) {
+            final int index = level + undergroundSections;
+            final Section section = ((index >= 0) && (index < sections.length)) ? sections[index] : null;
+            final int bottom = Math.max(fromY, level << 4), top = Math.min(toY, (level << 4) | 15);
+            final Material uniform;
+            if (section == null) {
+                uniform = AIR;
+            } else if (section.singleMaterial != null) {
+                uniform = section.singleMaterial;
+            } else {
+                uniform = null;
+            }
+            if (uniform != null) {
+                if (predicate.test(uniform)) {
+                    for (int y = bottom; y <= top; y++) {
+                        final int word = ((y - fromY) << 8) >> 6;
+                        for (int i = 0; i < 4; i++) {
+                            bits[word + i] = -1L;
+                        }
+                    }
+                }
+                continue;
+            }
+            final PackedArrayCube<Material> materials = section.materials;
+            final int size = (section.packedMaterials == null) ? materials.getCompactPaletteSize() : -1;
+            if (size < 1) {
+                return false;
+            }
+            final boolean[] marked = new boolean[size];
+            boolean any = false;
+            for (int i = 0; i < size; i++) {
+                final Material material = materials.getCompactPaletteValue(i);
+                marked[i] = predicate.test((material != null) ? material : AIR);
+                any |= marked[i];
+            }
+            if (! any) {
+                continue;
+            }
+            for (int y = bottom; y <= top; y++) {
+                final int layer = (y & 15) << 8, row = (y - fromY) << 8;
+                for (int offset = 0; offset < 256; offset++) {
+                    if (marked[materials.getCompactIndex(layer | offset)]) {
+                        final int bit = row | offset;
+                        bits[bit >> 6] |= 1L << bit;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     @Override
     public boolean mayContain(int level, Predicate<Material> predicate) {
         final int index = level + undergroundSections;

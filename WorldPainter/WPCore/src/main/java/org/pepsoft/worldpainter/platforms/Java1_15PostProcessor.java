@@ -1,11 +1,14 @@
 package org.pepsoft.worldpainter.platforms;
 
+import org.pepsoft.minecraft.Chunk;
+import org.pepsoft.minecraft.MC118AnvilChunk;
 import org.pepsoft.minecraft.Material;
 import org.pepsoft.util.Box;
 import org.pepsoft.util.ProgressReceiver;
 import org.pepsoft.worldpainter.exporting.ExportSettings;
 import org.pepsoft.worldpainter.exporting.MinecraftWorld;
 import org.pepsoft.worldpainter.exporting.PostProcessor;
+import org.pepsoft.worldpainter.exporting.WorldRegion;
 import org.pepsoft.worldpainter.objects.MinecraftWorldObject;
 import org.pepsoft.worldpainter.platforms.JavaExportSettings.FloatMode;
 
@@ -96,9 +99,11 @@ public class Java1_15PostProcessor extends PostProcessor {
             final int fromX = Math.max(x1, chunkX << 4), toX = Math.min(x2, (chunkX << 4) | 15);
             for (int chunkY = y1 >> 4; chunkY <= (y2 >> 4); chunkY++) {
                 final int fromY = Math.max(y1, chunkY << 4), toY = Math.min(y2, (chunkY << 4) | 15);
-                for (int x = fromX; x <= toX; x++) {
-                    for (int y = fromY; y <= toY; y++) {
-                        rules.processColumn(x, y, minZ, maxZ);
+                if (! rules.processChunk(chunkX, chunkY, fromX, toX, fromY, toY, minZ, maxZ)) {
+                    for (int x = fromX; x <= toX; x++) {
+                        for (int y = fromY; y <= toY; y++) {
+                            rules.processColumn(x, y, minZ, maxZ);
+                        }
                     }
                 }
             }
@@ -119,9 +124,11 @@ public class Java1_15PostProcessor extends PostProcessor {
                     final int fromX = Math.max(x1, chunkX << 4), toX = Math.min(x2, (chunkX << 4) | 15);
                     for (int chunkY = y1 >> 4; chunkY <= (y2 >> 4); chunkY++) {
                         final int fromY = Math.max(y1, chunkY << 4), toY = Math.min(y2, (chunkY << 4) | 15);
-                        for (int x = fromX; x <= toX; x++) {
-                            for (int y = fromY; y <= toY; y++) {
-                                rules.markFlowingFluids(x, y, minZ, maxZ, flowWater, flowLava);
+                        if (! rules.markFlowingFluids(chunkX, chunkY, fromX, toX, fromY, toY, minZ, maxZ, flowWater, flowLava)) {
+                            for (int x = fromX; x <= toX; x++) {
+                                for (int y = fromY; y <= toY; y++) {
+                                    rules.markFlowingFluids(x, y, minZ, maxZ, flowWater, flowLava);
+                                }
                             }
                         }
                     }
@@ -171,6 +178,118 @@ public class Java1_15PostProcessor extends PostProcessor {
                 materialBelow = material;
                 flagsBelow = flags;
             }
+        }
+
+        /**
+         * Apply the block rules to the columns of a chunk in the 1.18+ format, reading only the blocks a rule may
+         * concern. The materials of the chunk are classified by their section palettes first; a block is then only
+         * read and passed to the rules if it is {@link #SUBJECT} or the block below it is {@link #SUPPORT}, exactly as
+         * {@link #processColumn(int, int, int, int)} decides, where the block below is the one the rules left behind
+         * if they changed it. Blocks are only ever changed at or below the block being processed, so the
+         * classification made before the first column stays valid for the blocks still to come.
+         *
+         * @return {@code false} if the chunk cannot be classified this way, in which case nothing was done.
+         */
+        boolean processChunk(int chunkX, int chunkY, int fromX, int toX, int fromY, int toY, int minZ, int maxZ) {
+            final MC118AnvilChunk chunk = classifiableChunk(chunkX, chunkY);
+            if (chunk == null) {
+                return false;
+            }
+            final int bottom = Math.max(minZ - 1, worldMinZ);
+            final int top = Math.min(maxZ, chunk.getHighestNonAirBlock());
+            if (top < minZ) {
+                return true;
+            }
+            final long[] subjects = new long[((top - bottom + 1) << 8) >> 6], supports = new long[subjects.length];
+            if ((! chunk.markMaterials(bottom, top, material -> (flags(material) & SUBJECT) != 0, subjects))
+                    || (! chunk.markMaterials(bottom, top, material -> (flags(material) & SUPPORT) != 0, supports))) {
+                return false;
+            }
+            for (int x = fromX; x <= toX; x++) {
+                for (int y = fromY; y <= toY; y++) {
+                    final int columnMaxZ = Math.min(minecraftWorld.getHighestNonAirBlock(x, y), maxZ);
+                    final int offset = ((y & 15) << 4) | (x & 15);
+                    // The block below the current one, when the rules have looked at it
+                    boolean belowKnown = minZ <= worldMinZ;
+                    Material materialBelow = AIR;
+                    for (int z = minZ; z <= columnMaxZ; z++) {
+                        final boolean candidate = isSet(subjects, ((z - bottom) << 8) | offset)
+                                || (belowKnown ? ((flags(materialBelow) & SUPPORT) != 0)
+                                    : isSet(supports, ((z - 1 - bottom) << 8) | offset));
+                        if (! candidate) {
+                            belowKnown = false;
+                            continue;
+                        }
+                        final Material material = minecraftWorld.getMaterialAt(x, y, z);
+                        if (! belowKnown) {
+                            materialBelow = minecraftWorld.getMaterialAt(x, y, z - 1);
+                        }
+                        final Material materialAbove = (z < worldMaxZ) ? minecraftWorld.getMaterialAt(x, y, z + 1) : AIR;
+                        materialBelow = apply(x, y, z, material, materialBelow, materialAbove);
+                        belowKnown = true;
+                    }
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Schedule updates for the uncontained water and lava of the columns of a chunk in the 1.18+ format, reading
+         * only blocks of water and lava and the blocks below them, as
+         * {@link #markFlowingFluids(int, int, int, int, boolean, boolean)} does for one column.
+         *
+         * @return {@code false} if the chunk cannot be classified this way, in which case nothing was done.
+         */
+        boolean markFlowingFluids(int chunkX, int chunkY, int fromX, int toX, int fromY, int toY, int minZ, int maxZ,
+                                  boolean flowWater, boolean flowLava) {
+            final MC118AnvilChunk chunk = classifiableChunk(chunkX, chunkY);
+            if (chunk == null) {
+                return false;
+            }
+            final int fluids = (flowWater ? ANY_WATER : 0) | (flowLava ? LAVA : 0);
+            final int bottom = minZ + 1, top = Math.min(maxZ, chunk.getHighestNonAirBlock());
+            if (top < bottom) {
+                return true;
+            }
+            final long[] marked = new long[((top - bottom + 1) << 8) >> 6];
+            if (! chunk.markMaterials(bottom, top, material -> (flags(material) & fluids) != 0, marked)) {
+                return false;
+            }
+            for (int x = fromX; x <= toX; x++) {
+                for (int y = fromY; y <= toY; y++) {
+                    final int columnMaxZ = Math.min(minecraftWorld.getHighestNonAirBlock(x, y), maxZ);
+                    final int offset = ((y & 15) << 4) | (x & 15);
+                    for (int z = bottom; z <= columnMaxZ; z++) {
+                        if (! isSet(marked, ((z - bottom) << 8) | offset)) {
+                            continue;
+                        }
+                        final int flags = flags(minecraftWorld.getMaterialAt(x, y, z)) & fluids;
+                        // Water at the lowest level can always flow down into the void
+                        final Material materialBelow = ((z == bottom) && (bottom <= worldMinZ)) ? AIR
+                                : minecraftWorld.getMaterialAt(x, y, z - 1);
+                        if (((flags & ANY_WATER) != 0) && (! isWaterContained(minecraftWorld, x, y, z, materialBelow))) {
+                            minecraftWorld.markForUpdateWorld(x, y, z);
+                        } else if (((flags & LAVA) != 0) && (! isLavaContained(minecraftWorld, x, y, z, materialBelow))) {
+                            minecraftWorld.markForUpdateWorld(x, y, z);
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        /** The chunk at the specified coordinates if its blocks can be classified by section palette. */
+        private MC118AnvilChunk classifiableChunk(int chunkX, int chunkY) {
+            if (! (minecraftWorld instanceof WorldRegion)) {
+                return null;
+            }
+            final Chunk chunk = minecraftWorld.getChunk(chunkX, chunkY);
+            return ((chunk instanceof MC118AnvilChunk) && (chunk.getMinHeight() == worldMinZ)
+                    && (chunk.getMaxHeight() == worldMaxZ + 1)) ? (MC118AnvilChunk) chunk : null;
+        }
+
+        private boolean isSet(long[] bits, int bit) {
+            return (bits[bit >> 6] & (1L << bit)) != 0;
         }
 
         /** Schedule updates for the water and lava in one column that is not contained. */

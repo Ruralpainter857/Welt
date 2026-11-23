@@ -225,6 +225,11 @@ public class PackedArrayCube<T> {
         target.put(offset, compactIndexes);
     }
 
+    /** The compact palette index of one value, in x-fast storage order; see {@link #getCompactPaletteSize()}. */
+    public int getCompactIndex(int index) {
+        return compactIndexes[index] & 0xff;
+    }
+
     public int getPaletteIndexCount() {
         return (indexedPalette != null) ? indexedPalette.length : 0;
     }
