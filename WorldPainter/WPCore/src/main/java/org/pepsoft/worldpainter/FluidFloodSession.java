@@ -7,7 +7,7 @@ import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
-/** WLFD v2 : eau, lave et hauteurs dans un tampon de tuile réutilisé par worker. */
+/** WLFD v2: water, lava and heights in a tile buffer reused per worker. */
 public final class FluidFloodSession {
     private static final int AREA = 16384, SEEDS = 64 + AREA * 10;
     private static final ThreadLocal<ByteBuffer> BUFFER = ThreadLocal.withInitial(
@@ -21,12 +21,12 @@ public final class FluidFloodSession {
         dimension = d; this.mode = mode; this.level = level; this.lava = lava;
         frontier = new TileFloodFrontier(d, sx, sy);
     }
-    /** Les cas non couverts restent en Java, avant toute écriture. */
+    /** Unsupported cases are left to Java, before anything is written. */
     public static FluidFloodSession tryStart(Dimension d, int sx, int sy, boolean inverse, boolean lava) {
         if (d.getClass() != Dimension.class || !d.isEventsInhibited() || !Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()) return null;
         long ox = (long) d.getLowestX() * 128, oy = (long) d.getLowestY() * 128;
         long width = (long) d.getWidth() * 128, height = (long) d.getHeight() * 128;
-        // Le recadrage historique et son avertissement restent traités par Java.
+        // Cropping and its warning are still handled by Java
         if (width <= 0 || height <= 0 || width > 46340 || height > 46340 || ox < Integer.MIN_VALUE || oy < Integer.MIN_VALUE
                 || ox + width - 1 > Integer.MAX_VALUE || oy + height - 1 > Integer.MAX_VALUE
                 || (long) sx - 23170 < Integer.MIN_VALUE || (long) sy - 23170 < Integer.MIN_VALUE
@@ -40,7 +40,7 @@ public final class FluidFloodSession {
         int base = Math.max(terrain, water);
         if (!convert && (inverse ? base <= d.getMinHeight() : base >= d.getMaxHeight() - 1)) return null;
         int level = inverse ? base - 1 : base + 1;
-        // Un niveau qui serait tronqué par le stockage Java ne ferme pas la frontière : repli sûr.
+        // A level that Java storage would truncate does not close the frontier: fall back safely
         if (!convert) for (Tile tile : d.getTiles()) {
             long raw = (long) level - tile.getMinHeight();
             if (raw < 0 || raw > (tile.getMaxHeight() - tile.getMinHeight() > 256 ? 65535 : 255)) return null;
@@ -51,7 +51,7 @@ public final class FluidFloodSession {
     public synchronized boolean isComplete() { return frontier.isComplete(); }
     public synchronized int getNativeCalls() { return frontier.getCalls(); }
     public synchronized int getTouchedTiles() { return frontier.getTouched(); }
-    /** Le tampon n'est pas conservé entre étapes : reprise possible sur un autre worker. */
+    /** The buffer is not kept between steps, so the next step may run on another worker. */
     public synchronized void advance() {
         if (!frontier.isComplete() && !dimension.isEventsInhibited()) throw new IllegalStateException("Inhibited dimension required");
         if (!frontier.isComplete() && !process()) throw new IndexOutOfBoundsException("Native fluid fill failed after startup");

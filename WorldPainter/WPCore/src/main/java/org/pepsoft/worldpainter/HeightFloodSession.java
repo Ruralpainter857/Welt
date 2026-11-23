@@ -8,7 +8,7 @@ import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
-/** WLFH v1/v2 : relief, peinture et frontière dans un tampon de tuile réutilisé par worker. */
+/** WLFH v1/v2: relief, paint and frontier in a tile buffer reused per worker. */
 public final class HeightFloodSession {
     private static final int AREA = 16384;
     private static final ThreadLocal<ByteBuffer> BUFFER = ThreadLocal.withInitial(
@@ -24,12 +24,12 @@ public final class HeightFloodSession {
         dimension = d; this.level = level; this.painted = painted; this.layer = layer; this.target = target; this.mode = mode; this.bits = bits; this.theme = theme;
         frontier = new TileFloodFrontier(d, sx, sy);
     }
-    /** Les cas non couverts restent en Java, avant toute écriture. */
+    /** Unsupported cases are left to Java, before anything is written. */
     public static HeightFloodSession tryStart(Dimension d, int sx, int sy) {
         return start(d, sx, sy, false, null, 0, 0, 0, null);
     }
 
-    /** La peinture est déterministe et indépendante de l'ordre des mutations du relief. */
+    /** The paint is deterministic and independent of the order in which the relief changes. */
     public static HeightFloodSession tryStart(Dimension d, int sx, int sy, Layer layer, Terrain terrain, int target, int mode) {
         int bits = layer == null || layer.dataSize == Layer.DataSize.BYTE ? 8 : layer.dataSize == Layer.DataSize.NIBBLE ? 4
                 : layer.dataSize == Layer.DataSize.BIT ? 1 : 0;
@@ -39,7 +39,7 @@ public final class HeightFloodSession {
         return start(d, sx, sy, true, layer, target, mode, bits, null);
     }
 
-    /** Le plan est calculé pour toute l'action, puis la même tuile de thème est réutilisée. */
+    /** The plan is computed for the whole action, after which the same theme tile is reused. */
     public static HeightFloodSession tryStartWithTheme(Dimension d, int sx, int sy) {
         if (d.getClass() != Dimension.class || !d.isEventsInhibited()
                 || d.getTileFactory().getClass() != HeightMapTileFactory.class) return null;
@@ -55,7 +55,7 @@ public final class HeightFloodSession {
         if (d.getClass() != Dimension.class || !d.isEventsInhibited() || !Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()) return null;
         long ox = (long) d.getLowestX() * 128, oy = (long) d.getLowestY() * 128;
         long width = (long) d.getWidth() * 128, height = (long) d.getHeight() * 128;
-        // Le recadrage historique et son avertissement restent traités par Java.
+        // Cropping and its warning are still handled by Java
         if (width <= 0 || height <= 0 || width > 46340 || height > 46340 || ox < Integer.MIN_VALUE || oy < Integer.MIN_VALUE
                 || ox + width - 1 > Integer.MAX_VALUE || oy + height - 1 > Integer.MAX_VALUE
                 || (long) sx - 23170 < Integer.MIN_VALUE || (long) sy - 23170 < Integer.MIN_VALUE
@@ -66,7 +66,7 @@ public final class HeightFloodSession {
         int current = d.getIntHeightAt(sx, sy);
         if (current == Integer.MIN_VALUE || current >= d.getMaxHeight() - 1) return null;
         int level = current + 1;
-        // Le stockage doit rendre le bloc modifié frontalier, même après sa conversion en flottant.
+        // Storage must make the changed block a frontier, even after its conversion to float
         for (Tile tile : d.getTiles()) {
             int raw = (int) (((float) level - tile.getMinHeight()) * 256f);
             boolean tall = tile.getMaxHeight() - tile.getMinHeight() > 256;
@@ -80,7 +80,7 @@ public final class HeightFloodSession {
     public synchronized boolean isComplete() { return frontier.isComplete(); }
     public synchronized int getNativeCalls() { return frontier.getCalls() + (theme == null ? 0 : theme.getPreparationCalls()); }
     public synchronized int getTouchedTiles() { return frontier.getTouched(); }
-    /** Le tampon n'est pas conservé entre étapes : reprise possible sur un autre worker. */
+    /** The buffer is not kept between steps, so the next step may run on another worker. */
     public synchronized void advance() {
         if (!frontier.isComplete() && !dimension.isEventsInhibited()) throw new IllegalStateException("Inhibited dimension required");
         if (!frontier.isComplete() && !process()) throw new IndexOutOfBoundsException("Native height fill failed after startup");

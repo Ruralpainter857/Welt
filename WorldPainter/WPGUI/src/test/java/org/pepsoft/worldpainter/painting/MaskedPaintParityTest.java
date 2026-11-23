@@ -35,7 +35,7 @@ public class MaskedPaintParityTest {
                 if (variant == 2) painter.setDither(true);
                 if (variant != 3) { left.setEventsInhibited(true); right.setEventsInhibited(true); }
                 for (float level : new float[] {0f, 0.75f, Math.nextUp(0.75f), Float.NaN, 1f}) {
-                    // Le dithering à force unitaire court-circuite les tirages et donne une comparaison déterministe.
+                    // Dithering at full strength skips the random draws, which makes the comparison deterministic
                     if (variant == 2 && level != 1f) continue;
                     System.setProperty(Native.GEN_KEY, "false"); painter.apply(left, 127, 127, level);
                     System.setProperty(Native.GEN_KEY, "true"); painter.apply(right, 127, 127, level);

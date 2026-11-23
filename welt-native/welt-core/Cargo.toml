@@ -1,6 +1,6 @@
 [package]
 name = "welt-core"
-description = "Coeur natif du fork Welt : bruit bit-exact, RNG, ABI WpTileView, JNI"
+description = "Welt native core: bit exact noise, random numbers, the WpTileView ABI and JNI"
 license = "GPL-3.0"
 version.workspace = true
 edition.workspace = true
@@ -8,12 +8,6 @@ edition.workspace = true
 [lib]
 name = "welt_core"
 crate-type = ["cdylib", "rlib"]
-
-# ============================================================================
-# Exception d'ownership documentée: peut modifier UNIQUEMENT
-# la section [dev-dependencies] et ajouter les sections [[bench]] ci-dessous.
-# Toute autre modification de ce fichier reste interdite à .
-# ============================================================================
 
 [dev-dependencies]
 criterion = "0.5"

@@ -214,7 +214,7 @@ pub fn edit_compact(data: &mut [u8]) -> Result<(), crate::error::WeltError> {
         2 => NibblePaintMode::RemoveTruncated,
         _ => return Err(WeltError::IllegalArgument),
     };
-    // Tout vérifier avant les mutations ; les forces hors plage gardent le chemin Java et ses exceptions.
+    // Check everything before changing anything; strengths out of range take the Java path and its exceptions
     for s in data[8240..].as_chunks::<4>().0 {
         let v = f32::from_le_bytes(*s);
         if v < 0.0 || v > 1.0 {

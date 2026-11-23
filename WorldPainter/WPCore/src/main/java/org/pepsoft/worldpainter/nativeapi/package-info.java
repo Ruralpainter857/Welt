@@ -1,6 +1,6 @@
 /*
- * WorldPainter - une application de peinture de cartes pour Minecraft.
- * Copyright (C) 2025 le projet Welt et contributeurs de WorldPainter.
+ * WorldPainter - a map painting application for Minecraft.
+ * Copyright (C) 2025 the Welt project and the WorldPainter contributors.
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,28 +17,23 @@
  */
 
 /**
- * API native du fork Welt : interface Java avec la bibliothèque Rust {@code welt_core}.
+ * The Java interface to the native Rust libraries {@code welt_core} and {@code welt_slices}.
  *
- * <p>Ce package contient la « glue » Java du portage Rust du cœur de WorldPainter :</p>
  * <ul>
- *   <li>{@link org.pepsoft.worldpainter.nativeapi.NativeLoader} : chargement paresseux et
- *       tolérant aux pannes de la bibliothèque native {@code welt_core} (via
- *       {@code System.loadLibrary} puis, en repli, extraction d'une ressource du classpath
- *       vers un fichier temporaire) ;</li>
- *   <li>{@link org.pepsoft.worldpainter.nativeapi.Native} : feature flags réversibles
- *       {@code wp.native.gen}, {@code wp.native.render} et {@code wp.native.export}
- * permettant d'activer ou désactiver, par partie, l'accélération native.</li>
+ *   <li>{@link org.pepsoft.worldpainter.nativeapi.NativeLoader} loads the native libraries lazily and tolerates
+ *       failure ({@code System.loadLibrary}, falling back to extracting a classpath resource to a temporary
+ *       file);</li>
+ *   <li>{@link org.pepsoft.worldpainter.nativeapi.Native} and
+ *       {@link org.pepsoft.worldpainter.nativeapi.NativeFeatures} hold the switches that enable or disable each native
+ *       path at run time.</li>
  * </ul>
  *
- * <p>Principes :</p>
+ * <p>Principles:</p>
  * <ul>
- *   <li>le chargement ne lève jamais d'exception : en cas d'échec, l'application
- *       retombe silencieusement sur le chemin Java existant ;</li>
- *   <li>les appels JNI sont concentrés dans les classes de liaison (voir
- *       {@code WpNative} et {@code TileView}, fournies par ailleurs) afin de limiter
- *       la surface native ;</li>
- *   <li>l'équivalence comportementale Java/Rust est garantie : le résultat produit
- *       par la bibliothèque native doit être identique à celui du code Java.</li>
+ *   <li>loading never throws: if it fails, the application quietly uses the existing Java code;</li>
+ *   <li>JNI calls are confined to a few binding classes, such as {@code WpNative}, {@code NativeSlices} and
+ *       {@code TileView}, to keep the native surface small;</li>
+ *   <li>native code must produce exactly the same results as the Java code it replaces.</li>
  * </ul>
  */
 package org.pepsoft.worldpainter.nativeapi;

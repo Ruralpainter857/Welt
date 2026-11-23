@@ -7,7 +7,7 @@ import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
-/** Remplissage progressif WLPF v2 : seul le front de tuiles reste en mémoire. */
+/** A progressive WLPF v2 fill: only the frontier of tiles is kept in memory. */
 public final class PaintFloodSession {
     private static final int AREA = 16384, SEEDS = 64 + AREA * 2;
     private static final ThreadLocal<ByteBuffer> BUFFER = ThreadLocal.withInitial(
@@ -22,7 +22,7 @@ public final class PaintFloodSession {
         frontier = new TileFloodFrontier(d, sx, sy);
     }
 
-    /** Retourne null avant toute mutation si la dimension ou l'ABI ne sont pas prises en charge. */
+    /** Returns null, before changing anything, if the dimension or the ABI is not supported. */
     public static PaintFloodSession tryStart(Dimension d, int sx, int sy, Layer layer, Terrain terrain, int target, int mode) {
         if (d.getClass() != Dimension.class || !d.isEventsInhibited() || !Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()
                 || mode < 0 || mode > 2 || layer == null && terrain == null) return null;
@@ -33,7 +33,7 @@ public final class PaintFloodSession {
                 || layer != null && (layer.getDefaultValue() < 0 || layer.getDefaultValue() >= 1 << bits)) return null;
         long ox = (long) d.getLowestX() * 128, oy = (long) d.getLowestY() * 128;
         long width = (long) d.getWidth() * 128, height = (long) d.getHeight() * 128;
-        // Le découpage historique des mondes trop grands conserve son avertissement et son chemin Java.
+        // Splitting up worlds that are too large keeps its warning and its Java implementation
         if (width <= 0 || height <= 0 || width > 46340 || height > 46340 || ox < Integer.MIN_VALUE || oy < Integer.MIN_VALUE
                 || ox + width - 1 > Integer.MAX_VALUE || oy + height - 1 > Integer.MAX_VALUE
                 || (long) sx - 23170 < Integer.MIN_VALUE || (long) sy - 23170 < Integer.MIN_VALUE
@@ -54,7 +54,7 @@ public final class PaintFloodSession {
     public synchronized int getNativeCalls() { return frontier.getCalls(); }
     public synchronized int getTouchedTiles() { return frontier.getTouched(); }
 
-    /** Une étape est un seul appel JNI par visite de tuile, permettant une annulation entre les étapes. */
+    /** A step is a single JNI call per tile visit, so the fill can be cancelled between steps. */
     public synchronized void advance() {
         if (!frontier.isComplete() && !dimension.isEventsInhibited()) throw new IllegalStateException("Inhibited dimension required");
         if (!frontier.isComplete() && !process()) throw new IndexOutOfBoundsException("Native paint fill failed after startup");

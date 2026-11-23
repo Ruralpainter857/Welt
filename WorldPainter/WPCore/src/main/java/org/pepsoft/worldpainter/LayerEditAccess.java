@@ -8,7 +8,7 @@ import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
 final class LayerEditAccess {
-    // ABI v1 : en-tête de 16 octets, descripteurs de 24 octets, puis plans compactés contigus.
+    // ABI v1: a 16 byte header, 24 byte descriptors, then contiguous compact planes
     private static final ThreadLocal<ByteBuffer> BUFFER = ThreadLocal.withInitial(
             () -> ByteBuffer.allocateDirect(40 + 16384).order(ByteOrder.LITTLE_ENDIAN));
     private static final ThreadLocal<FluidScratch> FLUID_BUFFER = ThreadLocal.withInitial(FluidScratch::new);
@@ -21,7 +21,7 @@ final class LayerEditAccess {
         buffer.putInt(0, 0x44454c57).putInt(4, 1).putInt(8, 1).putInt(12, 0);
         buffer.putInt(16, side).putInt(20, width).putInt(24, 2)
                 .putInt(28, value).putInt(32, 40).putInt(36, 0);
-        // Une affectation remplace tout le plan : aucun ancien contenu à transférer.
+        // An assignment replaces the whole plane, so there is no old content to carry over
         return NativeSlices.editLayerPlanes(buffer) ? buffer : null;
     }
 

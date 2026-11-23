@@ -4,7 +4,7 @@ import java.nio.*;
 import org.pepsoft.worldpainter.layers.FloodWithLava;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
-/** WLFD v1 : snapshot et application par tuile, mémoire bornée et un appel JNI par zone. */
+/** WLFD v1: a snapshot and application per tile, with bounded memory and one JNI call per area. */
 public final class FluidFloodAccess {
     private FluidFloodAccess() { }
     private static final ThreadLocal<ByteBuffer> BUFFERS = new ThreadLocal<>();

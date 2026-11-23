@@ -4,7 +4,7 @@ import java.awt.Point;
 import java.nio.ByteBuffer;
 import java.util.*;
 
-/** Frontière de tuiles partagée : les entrées voisines sont regroupées avant chaque visite. */
+/** A shared frontier of tiles: neighbouring entry points are grouped before each visit. */
 final class TileFloodFrontier {
     private final int minX, minY, maxX, maxY;
     private final Map<Point, BitSet> pending = new HashMap<>();

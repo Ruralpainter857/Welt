@@ -1,6 +1,6 @@
 /*
- * WorldPainter - une application de peinture de cartes pour Minecraft.
- * Copyright (C) 2025 le projet Welt et contributeurs de WorldPainter.
+ * WorldPainter - a map painting application for Minecraft.
+ * Copyright (C) 2025 the Welt project and the WorldPainter contributors.
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,38 +18,34 @@
 package org.pepsoft.worldpainter.nativeapi;
 
 /**
- * Feature flags d'activation de l'accélération native Rust ({@code welt_core}),
- * par partie: génération, rendu et export.
+ * Switches for the native Rust acceleration ({@code welt_core}) of terrain
+ * generation, rendering and export.
  *
- * <p>Chaque partie est contrôlé par une propriété système distincte, lue à la
- * volée (pas de mise en cache) afin de permettre une <strong>bascule
- * réversible</strong> à l'exécution, y compris en cours de test :</p>
+ * <p>Each is controlled by its own system property, read on every call (never
+ * cached) so that it can be switched at run time, including during tests:</p>
  * <ul>
- *   <li>{@code wp.native.gen} : génération de terrain (défaut : {@code true}) ;</li>
- *   <li>{@code wp.native.gen.ninePatch} : calcul NinePatch natif, opt-in ;</li>
- *   <li>{@code wp.native.render} : rendu 2D (défaut : {@code false}) ;</li>
- *   <li>{@code wp.native.export} : export de monde (défaut : {@code false}).</li>
+ *   <li>{@code wp.native.gen}: terrain generation (default {@code true});</li>
+ *   <li>{@code wp.native.gen.ninePatch}: native NinePatch calculation, opt-in;</li>
+ *   <li>{@code wp.native.render}: 2D rendering (default {@code false});</li>
+ *   <li>{@code wp.native.export}: world export (default {@code false}).</li>
  * </ul>
- * <p>Les chemins Frost et Resources restent en Java avec le seul flag export :
- * leurs benchmarks natifs sont actuellement plus lents. Pour les mesurer
- * séparément, activer aussi {@code wp.native.export.frost} ou
- * {@code wp.native.export.resources}.</p>
+ * <p>Native Frost and fluid flow exports are slower than Java at the moment and
+ * also need {@code wp.native.export.frost} or {@code wp.native.export.fluidFlow}.
+ * Native Resources export is on by default; see
+ * {@link #isResourcesExportEnabled()}.</p>
  *
- * <p>La génération native est activée par défaut ; le rendu et l'export restent
- * désactivés par défaut. Chaque valeur peut être remplacée par une propriété
- * système. Les opérations natives gardent un repli Java lorsqu'elles ne sont
- * pas disponibles ou ne couvrent pas le cas. Si le flag de génération est actif
- * mais que la bibliothèque native est absente (voir
- * {@link NativeLoader#isNativeAvailable()}), le repli est <em>silencieux</em>
- * vers le chemin Java : l'accélération ne provoque pas d'erreur.</p>
+ * <p>Native operations fall back to Java when they are not available or do not
+ * cover a case. When a switch is on but the native library is missing (see
+ * {@link NativeLoader#isNativeAvailable()}), the Java path is used without
+ * error.</p>
  *
- * <p>La valeur {@code "true"} est reconnue sans distinction de casse ; toute
- * autre valeur explicite est traitée comme {@code false}. Une propriété absente
- * utilise la valeur par défaut du partie indiqué ci-dessus.</p>
+ * <p>The value {@code "true"} is recognised regardless of case; any other
+ * explicit value counts as {@code false}. An absent property takes the default
+ * listed above.</p>
  */
 public final class Native {
     /**
-     * Clé de propriété système du partie « génération ».
+     * The system property for native terrain generation.
      */
     public static final String GEN_KEY = "wp.native.gen";
 
@@ -57,12 +53,12 @@ public final class Native {
     public static final String NINE_PATCH_GEN_KEY = "wp.native.gen.ninePatch";
 
     /**
-     * Clé de propriété système du partie « rendu ».
+     * The system property for native rendering.
      */
     public static final String RENDER_KEY = "wp.native.render";
 
     /**
-     * Clé de propriété système du partie « export ».
+     * The system property for native export.
      */
     public static final String EXPORT_KEY = "wp.native.export";
 
@@ -77,19 +73,19 @@ public final class Native {
     private static final String DEFAULT_GEN_VALUE = "true";
 
     private Native() {
-        // Classe utilitaire : pas d'instanciation.
-        throw new AssertionError("Non instanciable");
+        // Utility class
+        throw new AssertionError();
     }
 
     /**
-     * Indique si le partie « génération » doit utiliser l'accélération native.
+     * Whether terrain generation should use native code.
      *
-     * <p>Lit la propriété système {@code wp.native.gen} (défaut :
-     * {@code true}). L'appelant doit également vérifier
-     * {@link NativeLoader#isNativeAvailable()} : en cas de bibliothèque
-     * absente, le repli est silencieux vers le chemin Java.</p>
+     * <p>Reads the system property {@code wp.native.gen} (default
+     * {@code true}). The caller must also check
+     * {@link NativeLoader#isNativeAvailable()}; when the library is missing the
+     * Java path is used instead.</p>
      *
-     * @return {@code true} si la génération native est activée
+     * @return {@code true} if native terrain generation is enabled.
      */
     public static boolean isGenEnabled() {
         return Boolean.parseBoolean(System.getProperty(GEN_KEY, DEFAULT_GEN_VALUE));
@@ -104,28 +100,28 @@ public final class Native {
     }
 
     /**
-     * Indique si le partie « rendu » doit utiliser l'accélération native.
+     * Whether rendering should use native code.
      *
-     * <p>Lit la propriété système {@code wp.native.render} (défaut :
-     * {@code false}). L'appelant doit également vérifier
-     * {@link NativeLoader#isNativeAvailable()} : en cas de bibliothèque
-     * absente, le repli est silencieux vers le chemin Java.</p>
+     * <p>Reads the system property {@code wp.native.render} (default
+     * {@code false}). The caller must also check
+     * {@link NativeLoader#isNativeAvailable()}; when the library is missing the
+     * Java path is used instead.</p>
      *
-     * @return {@code true} si le rendu natif est activé
+     * @return {@code true} if native rendering is enabled.
      */
     public static boolean isRenderEnabled() {
         return Boolean.parseBoolean(System.getProperty(RENDER_KEY, DEFAULT_VALUE));
     }
 
     /**
-     * Indique si le partie « export » doit utiliser l'accélération native.
+     * Whether exports should use native code.
      *
-     * <p>Lit la propriété système {@code wp.native.export} (défaut :
-     * {@code false}). L'appelant doit également vérifier
-     * {@link NativeLoader#isNativeAvailable()} : en cas de bibliothèque
-     * absente, le repli est silencieux vers le chemin Java.</p>
+     * <p>Reads the system property {@code wp.native.export} (default
+     * {@code false}). The caller must also check
+     * {@link NativeLoader#isNativeAvailable()}; when the library is missing the
+     * Java path is used instead.</p>
      *
-     * @return {@code true} si l'export natif est activé
+     * @return {@code true} if native export is enabled.
      */
     public static boolean isExportEnabled() {
         return Boolean.parseBoolean(System.getProperty(EXPORT_KEY, DEFAULT_VALUE));
@@ -152,11 +148,10 @@ public final class Native {
     }
 
     /**
-     * Active ou désactive le partie « génération » (usage: tests et
-     * diagnostics). Bascule réversible : positionne la propriété système
-     * {@code wp.native.gen}.
+     * Enable or disable native terrain generation, for tests and diagnostics,
+     * by setting the system property {@code wp.native.gen}.
      *
-     * @param enabled {@code true} pour activer la génération native
+     * @param enabled {@code true} to enable native terrain generation.
      */
     public static void setGenEnabled(final boolean enabled) {
         System.setProperty(GEN_KEY, Boolean.toString(enabled));
@@ -168,22 +163,20 @@ public final class Native {
     }
 
     /**
-     * Active ou désactive le partie « rendu » (usage: tests et diagnostics).
-     * Bascule réversible : positionne la propriété système
-     * {@code wp.native.render}.
+     * Enable or disable native rendering, for tests and diagnostics, by setting
+     * the system property {@code wp.native.render}.
      *
-     * @param enabled {@code true} pour activer le rendu natif
+     * @param enabled {@code true} to enable native rendering.
      */
     public static void setRenderEnabled(final boolean enabled) {
         System.setProperty(RENDER_KEY, Boolean.toString(enabled));
     }
 
     /**
-     * Active ou désactive le partie « export » (usage: tests et diagnostics).
-     * Bascule réversible : positionne la propriété système
-     * {@code wp.native.export}.
+     * Enable or disable native export, for tests and diagnostics, by setting
+     * the system property {@code wp.native.export}.
      *
-     * @param enabled {@code true} pour activer l'export natif
+     * @param enabled {@code true} to enable native export.
      */
     public static void setExportEnabled(final boolean enabled) {
         System.setProperty(EXPORT_KEY, Boolean.toString(enabled));

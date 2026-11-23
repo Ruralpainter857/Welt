@@ -4,7 +4,7 @@ import java.nio.*;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
 final class HeightPlaneAccess {
-    // ABI v1 : en-tête de 40 octets, puis hauteurs brutes 16 ou 32 bits, en little endian.
+    // ABI v1: a 40 byte header, followed by raw 16 or 32-bit heights, little endian
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
     static Scratch edit(int minHeight, int minClamp, int maxClamp, TerrainHeightOperation operation,

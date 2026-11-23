@@ -150,7 +150,7 @@ public final class MaskedPlaneAccess {
         }
     }
 
-    // ABI WLBM v1 : en-tête 48 octets, plan compacté, masque row-major de la région.
+    // ABI WLBM v1: a 48 byte header, a compact plane and a row-major mask of the region
     static ByteBuffer edit(int x, int y, int width, int height, int bits, int side, int value,
                             byte[] values, BitSet bitValues, int defaultValue, byte[] mask, int offset, int stride) {
         ByteBuffer buffer = BUFFER.get(); int bytes = side * side * bits / 8;

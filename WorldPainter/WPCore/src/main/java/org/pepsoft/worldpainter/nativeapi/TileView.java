@@ -10,72 +10,70 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Facade Java <strong>read-only</strong> du contrat C-compatible
- * {@code WpTileView} (Rust : {@code welt-native/welt-core/src/abi/mod.rs},
- * ). Une instance capture l'état d'<em>une</em> tuile 128×128 sous la
- * forme exacte que les exports JNI marshalleront vers la structure native :
- * hauteurs brutes en point fixe /256, ordinaux {@link
- * org.pepsoft.worldpainter.Terrain}, niveaux d'eau bruts, couches bit en mots
- * 64 bits (layout {@link java.util.BitSet}) et couches byte (nibbles packées
- * comme dans {@code Tile}).
+ * A <strong>read only</strong> Java facade of the C-compatible {@code WpTileView}
+ * contract (defined in Rust in {@code welt-native/welt-core/src/abi/mod.rs}). An
+ * instance captures the state of <em>one</em> 128×128 tile in exactly the form
+ * the JNI exports pass to the native structure: raw fixed point heights in
+ * 1/256ths, {@link org.pepsoft.worldpainter.Terrain} ordinals, raw water levels,
+ * bit layers as 64-bit words ({@link java.util.BitSet} layout) and byte layers
+ * (nibbles packed as in {@code Tile}).
  *
- * <p><strong>Chemin canonique de construction</strong>: à partir
- * d'un snapshot de dimension — {@code dimension.getSnapshot()} puis les tuiles
- * du {@code DimensionSnapshot} — ou directement d'une {@link Tile} via
- * {@link #of(Tile)}. Les tuiles « tall » (gamme de hauteurs > 256, buffers
- * {@code int[]}/{@code short[]} Java) ne sont PAS représentables en v1 :
- * {@link #of(Tile)} les rejette ; l'extension passera par une incrément de
- * version du contrat ABI.</p>
+ * <p><strong>Construction</strong>: from a dimension snapshot
+ * ({@code dimension.getSnapshot()} and then the tiles of the
+ * {@code DimensionSnapshot}), or directly from a {@link Tile} with
+ * {@link #of(Tile)}. Tall tiles (height range > 256, with Java {@code int[]} or
+ * {@code short[]} buffers) cannot be represented in v1 and {@link #of(Tile)}
+ * rejects them; supporting them requires a new version of the ABI contract.</p>
  *
- * <p><strong>Immutabilité</strong> : toutes les données sont copiées à la
- * construction (jamais de rétention des buffers copy-on-write de l'UndoManager,
- *); les buffers internes ne fuient jamais par référence. Cette
- * classe est thread-safe par construction (état entièrement {@code final}).</p>
+ * <p><strong>Immutability</strong>: all data is copied on construction (the
+ * copy-on-write buffers of the undo manager are never retained) and the
+ * internal buffers never leak by reference. The class is thread safe by
+ * construction (all state is {@code final}).</p>
  *
- * <p><strong>La facade n'appelle PAS la lib native</strong> : la validation est
- * dupliquée en pur Java (miroir de {@code WpNative.nativeTileViewCheck}) pour
- * rester utilisable quand le flag {@code wp.native.*} est éteint (:
- * fallback silencieux). Le marshalling effectif tableaux Java → {@code
- * WpTileView} appartient aux exports (jni.rs), pas à cette classe.</p>
+ * <p><strong>The facade does NOT call the native library</strong>: the
+ * validation is duplicated in plain Java (mirroring
+ * {@code WpNative.nativeTileViewCheck}) so that it remains usable when the
+ * {@code wp.native.*} switches are off. Marshalling Java arrays to a
+ * {@code WpTileView} is the job of the JNI exports, not of this class.</p>
  *
- * <p>La construction générique {@link #of(Tile)} passe par les getters publics
- * de {@code Tile}. Pour le chemin optimisé depuis un snapshot immuable, utiliser
- * {@link org.pepsoft.worldpainter.TileViewSnapshotAdapter#of} : il assemble la
- * vue depuis les buffers en une passe, puis {@link #ofArrays} en fait une copie
- * défensive.</p>
+ * <p>The generic {@link #of(Tile)} goes through the public getters of
+ * {@code Tile}. For the fast path from an immutable snapshot use
+ * {@link org.pepsoft.worldpainter.TileViewSnapshotAdapter#of}, which assembles
+ * the view from the buffers in one pass, after which {@link #ofArrays} makes a
+ * defensive copy.</p>
  */
 public final class TileView {
-    /** Côté d'une tuile, en pixels (miroir de {@code Constants.TILE_SIZE}). */
+    /** The side of a tile, in pixels (mirrors {@code Constants.TILE_SIZE}). */
     public static final int TILE_SIZE = 128;
 
-    /** Décalage d'indexation intra-tuile (miroir de {@code Constants.TILE_SIZE_BITS}). */
+    /** The shift for indexing within a tile (mirrors {@code Constants.TILE_SIZE_BITS}). */
     public static final int TILE_SIZE_BITS = 7;
 
-    /** Masque intra-tuile (miroir de {@code Constants.TILE_SIZE_MASK}). */
+    /** The mask for coordinates within a tile (mirrors {@code Constants.TILE_SIZE_MASK}). */
     public static final int TILE_SIZE_MASK = TILE_SIZE - 1;
 
-    /** Nombre de pixels par tuile : 128 × 128 = 16 384. */
+    /** Pixels per tile: 128 × 128 = 16,384. */
     public static final int TILE_PIXELS = TILE_SIZE * TILE_SIZE;
 
-    /** Mots 64 bits d'une couche bit par pixel : 16 384 bits / 64 = 256. */
+    /** 64-bit words of a bit per pixel layer: 16,384 bits / 64 = 256. */
     public static final int BIT_LAYER_WORDS = TILE_PIXELS / Long.SIZE;
 
-    /** Cellules d'une couche bit par chunk 16×16 : 8 × 8 = 64. */
+    /** Cells of a bit per 16×16 chunk layer: 8 × 8 = 64. */
     public static final int BIT_PER_CHUNK_LAYER_CELLS = (TILE_SIZE / 16) * (TILE_SIZE / 16);
 
-    /** Mots 64 bits d'une couche bit par chunk : 64 bits / 64 = 1. */
+    /** 64-bit words of a bit per chunk layer: 64 bits / 64 = 1. */
     public static final int BIT_PER_CHUNK_LAYER_WORDS = BIT_PER_CHUNK_LAYER_CELLS / Long.SIZE;
 
-    /** Octets d'une couche nibble : 16 384 pixels / 2 = 8 192. */
+    /** Bytes of a nibble layer: 16,384 pixels / 2 = 8,192. */
     public static final int NIBBLE_LAYER_BYTES = TILE_PIXELS / 2;
 
     private final int x;
     private final int y;
     private final int minHeight;
     private final int maxHeight;
-    private final short[] heights;   // null => absentes
-    private final byte[] terrain;    // null => absent
-    private final byte[] water;      // null => absent
+    private final short[] heights;   // null if absent
+    private final byte[] terrain;    // null if absent
+    private final byte[] water;      // null if absent
     private final Map<Layer, long[]> bitLayerWords;
     private final Map<Layer, byte[]> byteLayerData;
 
@@ -94,21 +92,19 @@ public final class TileView {
     }
 
     /**
-     * Construit une vue read-only d'une tuile en copiant ses données via les
-     * getters publics pixel par pixel de {@link Tile}. C'est le chemin,
-     * <em>sûr mais non optimisé</em> (≈ 16 384 × 3 appels) : il respecte la
-     * frontière de lecture existante (synchronisation par tuile, buffers
-     * copy-on-write jamais exposés). Le chemin bulk passera par
-     * {@link #ofArrays} une fois la seam d'accès aux tableaux arbitrée par
-     * l' (les zones {@code Tile} sont gelées en ).
+     * Build a read only view of a tile by copying its data through the public
+     * per pixel getters of {@link Tile}. This is <em>safe but slow</em>
+     * (≈ 16,384 × 3 calls): it respects the existing read boundary (per tile
+     * synchronisation, copy-on-write buffers never exposed). Snapshot tiles take
+     * the bulk path through {@link #ofArrays} instead.
      *
-     * @param tile La tuile à capturer (ses données doivent être lisibles ;
-     *             typiquement issue d'un {@code Dimension.getSnapshot()}).
-     * @return Une vue read-only indépendante de l'état futur de la tuile.
-     * @throws IllegalArgumentException Si la tuile est « tall » (gamme de
-     *     hauteurs > 256 — même règle que {@code Tile}), non représentable
-     *     en v1.
-     * @throws NullPointerException Si {@code tile} est {@code null}.
+     * @param tile The tile to capture. Its data must be readable; typically it
+     *             comes from {@code Dimension.getSnapshot()}.
+     * @return A read only view that does not depend on the future state of the
+     *     tile.
+     * @throws IllegalArgumentException If the tile is tall (height range > 256,
+     *     the same rule as {@code Tile}), which v1 cannot represent.
+     * @throws NullPointerException If {@code tile} is {@code null}.
      */
     public static TileView of(Tile tile) {
         Objects.requireNonNull(tile, "tile");
@@ -118,7 +114,7 @@ public final class TileView {
         }
         final int minHeight = tile.getMinHeight();
         final int maxHeight = tile.getMaxHeight();
-        // Même règle que le constructeur de Tile : (maxHeight - minHeight) > 256 => tall.
+        // The same rule as the Tile constructor: tall if (maxHeight - minHeight) > 256
         if (maxHeight - minHeight > 256) {
             throw new IllegalArgumentException("Tall tiles are not representable by TileView v1 (height range "
                 + (maxHeight - minHeight) + " > 256, tile " + tile.getX() + "," + tile.getY() + ")");
@@ -157,8 +153,8 @@ public final class TileView {
                     final long[] words = new long[BIT_PER_CHUNK_LAYER_WORDS];
                     for (int cy = 0; cy < TILE_SIZE / 16; cy++) {
                         for (int cx = 0; cx < TILE_SIZE / 16; cx++) {
-                            // getBitLayerValue interprète (x, y) en coordonnées pixel :
-                            // (cx << 4, cy << 4) désigne le chunk (cx, cy).
+                            // getBitLayerValue takes pixel coordinates: (cx << 4, cy << 4) is in
+                            // chunk (cx, cy)
                             if (tile.getBitLayerValue(layer, cx << 4, cy << 4)) {
                                 final int cell = cx + cy * (TILE_SIZE / 16);
                                 words[cell >>> 6] |= 1L << cell;
@@ -197,7 +193,7 @@ public final class TileView {
                     break;
                 }
                 default:
-                    // DataSize.NONE : pas de buffer de données, ignoré.
+                    // DataSize.NONE: no data buffer
                     break;
             }
         }
@@ -205,31 +201,30 @@ public final class TileView {
     }
 
     /**
-     * Construit une vue read-only depuis les tableaux bruts d'une tuile
-     * (chemin bulk, pour l'intégration snapshot : code du package
-     * {@code org.pepsoft.worldpainter} ayant accès aux buffers
-     * {@code protected} de {@code Tile} — {@code Dimension.getSnapshot()},
-     * ). Tous les buffers sont <strong>copiés défensivement</strong>:
-     * la vue ne retient jamais les buffers copy-on-write de l'UndoManager.
+     * Build a read only view from the raw arrays of a tile. This is the bulk
+     * path, for code in the {@code org.pepsoft.worldpainter} package that has
+     * access to the {@code protected} buffers of {@code Tile}, such as
+     * {@code Dimension.getSnapshot()}. All buffers are <strong>copied
+     * defensively</strong>: the view never retains the copy-on-write buffers of
+     * the undo manager.
      *
-     * @param x Coordonnée X de la tuile ({@code Tile.getX()}).
-     * @param y Coordonnée Y de la tuile ({@code Tile.getY()}).
-     * @param minHeight Hauteur minimale ({@code Tile.getMinHeight()}).
-     * @param maxHeight Hauteur maximale ({@code Tile.getMaxHeight()}).
-     * @param heights Hauteurs brutes en point fixe /256, zéro-based —
-     *                exactement {@link #TILE_PIXELS} entrées, ou {@code null}
-     *                (absentes).
-     * @param terrain Ordinaux {@code Terrain.values()} — exactement
-     *                {@link #TILE_PIXELS} entrées, ou {@code null}.
-     * @param water Niveaux d'eau bruts, zéro-based — exactement
-     *              {@link #TILE_PIXELS} entrées, ou {@code null}.
-     * @param bitLayerData Couches bit ({@code Tile.bitLayerData}) —
-     *                     {@code null} autorisé (aucune couche).
-     * @param layerData Couches byte ({@code Tile.layerData}) — {@code null}
-     *                  autorisé (aucune couche).
-     * @return Une vue read-only validée.
-     * @throws IllegalArgumentException Si une longueur ou un {@code DataSize}
-     *     ne respecte pas le contrat {@code WpTileView}, ou si
+     * @param x The X coordinate of the tile ({@code Tile.getX()}).
+     * @param y The Y coordinate of the tile ({@code Tile.getY()}).
+     * @param minHeight The minimum height ({@code Tile.getMinHeight()}).
+     * @param maxHeight The maximum height ({@code Tile.getMaxHeight()}).
+     * @param heights Raw zero based fixed point heights in 1/256ths: exactly
+     *                {@link #TILE_PIXELS} entries, or {@code null} if absent.
+     * @param terrain {@code Terrain.values()} ordinals: exactly
+     *                {@link #TILE_PIXELS} entries, or {@code null}.
+     * @param water Raw zero based water levels: exactly {@link #TILE_PIXELS}
+     *              entries, or {@code null}.
+     * @param bitLayerData The bit layers ({@code Tile.bitLayerData}), or
+     *                     {@code null} for none.
+     * @param layerData The byte layers ({@code Tile.layerData}), or
+     *                  {@code null} for none.
+     * @return A validated read only view.
+     * @throws IllegalArgumentException If a length or {@code DataSize} does not
+     *     follow the {@code WpTileView} contract, or if
      *     {@code maxHeight < minHeight}.
      */
     public static TileView ofArrays(int x, int y, int minHeight, int maxHeight,
@@ -284,9 +279,9 @@ public final class TileView {
             bitLayers, byteLayers);
     }
 
-    /** Convertit un {@link BitSet} en mots 64 bits paddés au nombre exact requis. */
+    /** Convert a {@link BitSet} to 64-bit words, padded to the exact number required. */
     private static long[] toPaddedWords(BitSet bitSet, int wordCount) {
-        final long[] raw = bitSet.toLongArray(); // layout exact : bit n = bit (n % 64) du mot (n / 64)
+        final long[] raw = bitSet.toLongArray(); // Bit n is bit (n % 64) of word (n / 64)
         if (raw.length > wordCount) {
             throw new IllegalArgumentException("BitSet too large: " + raw.length + " words > " + wordCount);
         }
@@ -295,95 +290,95 @@ public final class TileView {
         return words;
     }
 
-    /** Coordonnée X de la tuile dans la grille ({@code Tile.getX()}). */
+    /** The X coordinate of the tile in the grid ({@code Tile.getX()}). */
     public int getX() {
         return x;
     }
 
-    /** Coordonnée Y de la tuile dans la grille ({@code Tile.getY()}). */
+    /** The Y coordinate of the tile in the grid ({@code Tile.getY()}). */
     public int getY() {
         return y;
     }
 
-    /** Hauteur minimale ({@code Tile.getMinHeight()}). */
+    /** The minimum height ({@code Tile.getMinHeight()}). */
     public int getMinHeight() {
         return minHeight;
     }
 
-    /** Hauteur maximale ({@code Tile.getMaxHeight()}). */
+    /** The maximum height ({@code Tile.getMaxHeight()}). */
     public int getMaxHeight() {
         return maxHeight;
     }
 
     /**
-     * Longueur du buffer de hauteurs de la vue, en entrées : 0 (absent) ou
+     * The length of the height buffer, in entries: 0 (absent) or
      * {@link #TILE_PIXELS}.
      */
     public int heightsLen() {
         return (heights == null) ? 0 : heights.length;
     }
 
-    /** Longueur du buffer de terrains : 0 (absent) ou {@link #TILE_PIXELS}. */
+    /** The length of the terrain buffer: 0 (absent) or {@link #TILE_PIXELS}. */
     public int terrainLen() {
         return (terrain == null) ? 0 : terrain.length;
     }
 
-    /** Longueur du buffer de niveaux d'eau : 0 (absent) ou {@link #TILE_PIXELS}. */
+    /** The length of the water level buffer: 0 (absent) or {@link #TILE_PIXELS}. */
     public int waterLen() {
         return (water == null) ? 0 : water.length;
     }
 
     /**
-     * Couches bit de la tuile, en mots 64 bits prêts pour l'ABI (non
-     * modifiable ; les tableaux eux-mêmes ne sont jamais exposés).
+     * The bit layers of the tile, as 64-bit words ready for the ABI.
      *
-     * @return Map immuable layer → mots ({@link #BIT_LAYER_WORDS} par couche
-     *     bit, {@link #BIT_PER_CHUNK_LAYER_WORDS} par couche bit par chunk).
+     * @return An unmodifiable map of layers to words ({@link #BIT_LAYER_WORDS}
+     *     per bit layer, {@link #BIT_PER_CHUNK_LAYER_WORDS} per bit per chunk
+     *     layer).
      */
     public Map<Layer, long[]> getBitLayerWords() {
         return bitLayerWords;
     }
 
     /**
-     * Couches byte de la tuile (non modifiable ; buffers copiés).
+     * The byte layers of the tile.
      *
-     * @return Map immuable layer → données ({@link #TILE_PIXELS} octets par
-     *     couche BYTE, {@link #NIBBLE_LAYER_BYTES} par couche NIBBLE).
+     * @return An unmodifiable map of layers to data ({@link #TILE_PIXELS} bytes
+     *     per BYTE layer, {@link #NIBBLE_LAYER_BYTES} per NIBBLE layer).
      */
     public Map<Layer, byte[]> getByteLayerData() {
         return byteLayerData;
     }
 
-    /** Hauteur brute en point fixe /256 (zéro-based) du pixel local {@code (x, y)}. */
+    /** The raw zero based fixed point height in 1/256ths of local pixel {@code (x, y)}. */
     public int getRawHeight(int x, int y) {
         return heights[tileIndex(x, y)] & 0xFFFF;
     }
 
-    /** Ordinal {@code Terrain.values()} du pixel local {@code (x, y)}. */
+    /** The {@code Terrain.values()} ordinal of local pixel {@code (x, y)}. */
     public int getTerrainOrdinal(int x, int y) {
         return terrain[tileIndex(x, y)] & 0xFF;
     }
 
-    /** Niveau d'eau brut (zéro-based) du pixel local {@code (x, y)}. */
+    /** The raw zero based water level of local pixel {@code (x, y)}. */
     public int getRawWaterLevel(int x, int y) {
         return water[tileIndex(x, y)] & 0xFF;
     }
 
     /**
-     * Miroir Java de {@code WpNative.nativeTileViewCheck} : une longueur de
-     * buffer est valide si elle vaut {@code 0} (donnée absente) ou un multiple
-     * positif de {@link #TILE_PIXELS}. Les longueurs négatives sont rejetées.
+     * The Java counterpart of {@code WpNative.nativeTileViewCheck}: a buffer
+     * length is valid if it is {@code 0} (data absent) or a positive multiple
+     * of {@link #TILE_PIXELS}. Negative lengths are rejected.
      */
     public static boolean isValidLength(int len) {
         return (len >= 0) && (len % TILE_PIXELS == 0);
     }
 
     /**
-     * Vérifie que les trois longueurs principales respectent le contrat natif
-     * (miroir direct de {@code WpNative.nativeTileViewCheck(heightsLen(),
-     * terrainLen(), waterLen()) == WpNative.WELT_ERROR_OK}). Toujours vrai sur
-     * une instance construite — existe pour la défense en profondeur aux
-     * frontières JNI et pour les tests de parité .
+     * Whether the three main lengths follow the native contract, as
+     * {@code WpNative.nativeTileViewCheck(heightsLen(), terrainLen(),
+     * waterLen()) == WpNative.WELT_ERROR_OK} would. Always true for a
+     * constructed instance; it exists for defence in depth at the JNI boundary
+     * and for parity tests.
      */
     public boolean isValid() {
         return isValidLength(heightsLen()) && isValidLength(terrainLen()) && isValidLength(waterLen());

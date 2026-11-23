@@ -1,30 +1,25 @@
-//! Benches criterion du LCG `java.util.Random` — harnais Welt .
+//! Criterion benchmarks of the `java.util.Random` generator.
 //!
-//! API ciblée (contrat imposé,):
+//! API under test:
 //! `welt_core::rng::java_random::JavaRandom::new(seed: i64)`
 //!   → `next_int() -> i32`, `next_int_bound(i32) -> i32`,
 //!     `next_double() -> f64`, `next_gaussian() -> f64`.
 //!
-//! ⚠️ Tant que n'a pas livré `src/rng/java_random.rs`, ce bench ne compile pas —
-//! c'est attendu (placeholders pendant le portage parallèle) ; voir
-//! `` (« activation après intégration »).
-//!
-//! Lancement :
+//! Run with:
 //! `cargo bench --manifest-path welt-native/Cargo.toml -p welt-core --bench random`
 //!
-//! NOTE de méthode : le LCG est une fonction affine — sans barrière, LLVM pourrait
-//! fusionner les pas déroulés en une forme close et fausser la mesure. Chaque tirage
-//! passe donc par `black_box(&mut rng)` (valide que les méthodes prennent `&self`
-//! avec mutabilité interne ou `&mut self`). Les bornes 2/256/100000 couvrent les
-//! trois chemins de `nextInt(bound)` en Java : puissance de 2 triviale, masque
-//! `(bound-1)`, et algorithme de rejet pour borne arbitraire.
+//! Method: the generator is an affine function, so without a barrier LLVM could fold
+//! unrolled steps into a closed form and distort the measurement. Each draw therefore
+//! goes through `black_box(&mut rng)`. The bounds 2, 256 and 100000 cover the three
+//! paths of the Java `nextInt(bound)`: a trivial power of two, the `(bound - 1)` mask,
+//! and rejection sampling for an arbitrary bound.
 
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use welt_core::rng::java_random::JavaRandom;
 
-/// Seed commun aux goldens (`java-random-golden.txt`).
+/// The seed of the golden samples (`java-random-golden.txt`).
 const SEED: i64 = 0;
-/// Longueur des séquences élémentaires mesurées.
+/// The length of the measured basic sequences.
 const SEQ: u32 = 1000;
 
 fn bench_java_random_new(c: &mut Criterion) {
@@ -33,7 +28,7 @@ fn bench_java_random_new(c: &mut Criterion) {
     });
 }
 
-/// Séquences élémentaires : next_int, next_double, next_gaussian (1000 tirages).
+/// Basic sequences: next_int, next_double, next_gaussian (1000 draws).
 fn bench_sequences(c: &mut Criterion) {
     let mut group = c.benchmark_group("java_random_seq");
     group.throughput(Throughput::Elements(SEQ as u64));
@@ -80,9 +75,9 @@ fn bench_sequences(c: &mut Criterion) {
     group.finish();
 }
 
-/// `next_int_bound(bound)` sur les trois chemins de l'implémentation Java :
-/// bound = 2 (puissance de deux minimale), 256 (masque d'une table de 256 entrées),
-/// 100000 (rejet — le chemin lent, fréquent en pratique pour les choix pondérés).
+/// `next_int_bound(bound)` along the three paths of the Java implementation:
+/// bound = 2 (the smallest power of two), 256 (the mask of a 256 entry table) and
+/// 100000 (rejection, the slow path, common in practice for weighted choices).
 fn bench_next_int_bound(c: &mut Criterion) {
     let mut group = c.benchmark_group("java_random_next_int_bound");
     group.throughput(Throughput::Elements(SEQ as u64));
@@ -102,9 +97,9 @@ fn bench_next_int_bound(c: &mut Criterion) {
     group.finish();
 }
 
-/// Profil composite illustratif d'un semis par tuile (type végétation, parties 1/3):
-/// par cellule 128×128 — 1 `next_int_bound(16)` (choix d'espèce), 1 `next_double`
-/// (probabilité de présence), 2 `next_gaussian` (offsets x/z) = 4 tirages/cellule.
+/// A composite profile of scattering objects over a tile (such as vegetation): for
+/// each of 128×128 cells, 1 `next_int_bound(16)` (species), 1 `next_double`
+/// (probability of presence) and 2 `next_gaussian` (x and z offsets), 4 draws per cell.
 fn bench_scatter_tile(c: &mut Criterion) {
     const CELLS: usize = 128 * 128;
     let mut rng = JavaRandom::new(SEED);

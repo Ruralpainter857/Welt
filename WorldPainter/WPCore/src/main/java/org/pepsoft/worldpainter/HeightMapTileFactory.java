@@ -1248,7 +1248,7 @@ public class HeightMapTileFactory extends AbstractTileFactory {
         }
     }
 
-    /** Réapplique le thème groupé quand aucun comportement personnalisé n'intervient. */
+    /** Reapplies the theme in bulk when no custom behaviour is involved. */
     public final boolean tryApplyTheme(Tile tile) {
         return getClass() == HeightMapTileFactory.class && theme instanceof SimpleTheme
                 && ((SimpleTheme) theme).applyToExistingTile(tile);

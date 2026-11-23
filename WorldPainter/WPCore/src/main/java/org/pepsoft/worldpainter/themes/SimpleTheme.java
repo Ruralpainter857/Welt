@@ -66,7 +66,7 @@ public class SimpleTheme implements Theme, ThemeColourer, ThemeBlockMapper, Clon
         apply(tile, x, y, false);
     }
 
-    /** Réapplique un thème sur une tuile existante avec un seul appel JNI et des buffers par worker. */
+    /** Reapplies a theme to an existing tile with a single JNI call and per worker buffers. */
     public final boolean applyToExistingTile(Tile tile) {
         if (getClass() != SimpleTheme.class || tile.getClass() != Tile.class || !tile.isEventsInhibited()
                 || !Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()) return false;
@@ -102,7 +102,7 @@ public class SimpleTheme implements Theme, ThemeColourer, ThemeBlockMapper, Clon
         if (!NativeSlices.fillSimpleThemeTerrainOrdinals(0, 0, TILE_SIZE, TILE_SIZE, minHeight, maxHeight,
                 waterHeight, randomise, beaches, Terrain.BEACHES.ordinal(), seed, scratch.heights,
                 scratch.ranges, scratch.terrains)) return false;
-        // Les tirages restent en Java, dans l'ordre exact X/Y/couche de la boucle historique.
+        // The random draws stay in Java, in exactly the X/Y/layer order of the original loop
         for (int x = 0; x < TILE_SIZE; x++) for (int y = 0; y < TILE_SIZE; y++) {
             int index = x | y << TILE_SIZE_BITS;
             for (int l = numeric; l < count; l++) {
@@ -114,7 +114,7 @@ public class SimpleTheme implements Theme, ThemeColourer, ThemeBlockMapper, Clon
         return true;
     }
 
-    /** Prépare une seule fois le thème à hauteur constante, sans consommer le flux aléatoire partagé. */
+    /** Prepares the theme for a constant height once, without consuming the shared random stream. */
     public final HeightFillPlan prepareHeightFill(int height) {
         if (getClass() != SimpleTheme.class || !Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()) return null;
         int h = clamp(minHeight, height, maxHeight - 1), count = getFreshTileLayerCount();
@@ -125,7 +125,7 @@ public class SimpleTheme implements Theme, ThemeColourer, ThemeBlockMapper, Clon
             Layer layer = l < numeric ? layerCache[l] : bitLayerCache[l - numeric];
             int value = l < numeric ? layerLevelCache[l][h - minHeight] : bitLayerLevelCache[l - numeric][h - minHeight];
             if (l >= numeric) {
-                // Une probabilité intermédiaire dépend de l'ordre exact du parcours Java.
+                // An intermediate probability depends on the exact order of the Java loop
                 if (value > 0 && value != 15) return null;
                 value = value == 15 ? 1 : 0;
             }
@@ -148,7 +148,7 @@ public class SimpleTheme implements Theme, ThemeColourer, ThemeBlockMapper, Clon
         return new HeightFillPlan(terrain, layers, levels, uniformTerrain != null && !beaches ? 0 : 1);
     }
 
-    /** Plan immuable propre à l'action ; aucun scratch de worker n'est retenu lors d'une reprise. */
+    /** An immutable plan for the action; no worker scratch space is retained when it resumes. */
     public static final class HeightFillPlan {
         private final byte[] terrain, values;
         private final Layer[] layers;

@@ -56,7 +56,7 @@ public class ErosionAccessParityTest {
             assertTrue("The compact JNI entry point must execute", org.pepsoft.worldpainter.nativeapi.NativeSlices.erodeCompactRegion(data));
             for (int i = 0; i < data.limit(); i++) assertEquals("Java fallback byte " + i, fallback.get(i), data.get(i));
             actual.applyErosionRegion(1, 1, width, width, data, 0, width, mask); actual.releaseEvents();
-            // La référence utilise de vrais setters u16 après chaque mutation.
+            // The reference uses the real u16 setters after each change
             for (int x = 0; x < 7; x++) for (int y = 0; y < 7; y++) {
                 int c = (x * 7 + y) * 3; if (decisions[c] == 0) continue;
                 int lx = 0, ly = 0, low = Integer.MAX_VALUE;

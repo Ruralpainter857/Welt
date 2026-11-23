@@ -1,6 +1,6 @@
 ﻿[package]
 name = "welt-export"
-description = "Welt partie export Minecraft (wp-export) - squelette "
+description = "Welt Minecraft export kernels"
 license = "GPL-3.0"
 version.workspace = true
 edition.workspace = true

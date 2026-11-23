@@ -1,6 +1,6 @@
 ﻿[package]
 name = "welt-gen"
-description = "Welt partie generation (wp-gen) - squelette "
+description = "Welt terrain generation kernels"
 license = "GPL-3.0"
 version.workspace = true
 edition.workspace = true

@@ -1,161 +1,155 @@
-//! ABI de données du pont Welt : le contrat C-compatible `WpTileView`
-//! .
+//! Data ABI of the Welt bridge: the C-compatible `WpTileView` contract.
 //!
-//! # Ce que ce contrat fige
+//! # What this contract fixes
 //!
-//! Le pont natif ne traverse JAMAIS la frontière JNI pixel par pixel
-//!: les fonctions natives reçoivent des **vues bulk** — une tuile
-//! complète (`WpTileView`) ou un tableau de vues pour une zone rectangulaire
-//! multi-tuiles (`*const WpTileView` + nombre). Le surcoût JNI par appel est
-//! donc amorti sur 16 384 pixels minimum (~256 Ko de données brutes).
+//! The native bridge NEVER crosses the JNI boundary pixel by pixel: native
+//! functions receive **bulk views**, either a complete tile (`WpTileView`) or
+//! an array of views for a rectangular area spanning several tiles
+//! (`*const WpTileView` plus a count). The JNI overhead of each call is
+//! therefore spread over at least 16,384 pixels (~256 KB of raw data).
 //!
-//! Le layout ci-dessous est **gelé pour la version 1** (cf.
-//! [`WP_TILE_VIEW_ABI_VERSION`] et les assertions statiques de tailles/offsets
-//! en bas de fichier). Toute évolution : ajouter des champs À LA FIN et
-//! incrémenter la version ; ne jamais réordonner ni retirer un champ.
+//! The layout below is **frozen for version 1** (see
+//! [`WP_TILE_VIEW_ABI_VERSION`] and the static size and offset assertions at
+//! the end of this file). Any change must add fields AT THE END and increment
+//! the version; never reorder or remove a field.
 //!
-//! # Sémantique des buffers (contrat Java [`Tile`] — zones gelées,)
+//! # Buffer semantics (the Java [`Tile`] contract)
 //!
-//! | Champ | Type C | Contenu |
+//! | Field | C type | Contents |
 //! |---|---|---|
-//! | `heights` | `u16[TILE_PIXELS]` | hauteur brute en point fixe : `float height = raw / 256f + min_height` (identique à `Tile.getHeight` ; valeurs non signées, zéro-based) |
-//! | `terrain` | `u8[TILE_PIXELS]` | ordinal `Terrain.values()` (cf. `Tile.getTerrain` : `TERRAIN_VALUES[byte & 0xFF]`) |
-//! | `water` | `u8[TILE_PIXELS]` | niveau d'eau brut, zéro-based : `water = raw + min_height` (cf. `Tile.getWaterLevel`) |
-//! | couches bit | `u64[]` | mots de `java.util.BitSet` : bit logique *n* = bit `(n % 64)` du mot `(n / 64)`, LSB d'abord (cf. `BitSet.toLongArray`), paddé au nombre fixe de mots |
-//! | couches byte | `u8[]` | `BYTE` : une valeur 0-255 par pixel ; `NIBBLE` : 2 pixels par octet (pixel pair → nibble bas `& 0x0F`, pixel impair → nibble haut `>> 4`), exactement comme `Tile.getLayerValue` |
+//! | `heights` | `u16[TILE_PIXELS]` | raw fixed point height: `float height = raw / 256f + min_height` (as `Tile.getHeight`; unsigned values, zero based) |
+//! | `terrain` | `u8[TILE_PIXELS]` | `Terrain.values()` ordinal (see `Tile.getTerrain`: `TERRAIN_VALUES[byte & 0xFF]`) |
+//! | `water` | `u8[TILE_PIXELS]` | raw zero based water level: `water = raw + min_height` (see `Tile.getWaterLevel`) |
+//! | bit layers | `u64[]` | `java.util.BitSet` words: logical bit *n* is bit `(n % 64)` of word `(n / 64)`, least significant first (see `BitSet.toLongArray`), padded to the fixed number of words |
+//! | byte layers | `u8[]` | `BYTE`: one value 0-255 per pixel; `NIBBLE`: 2 pixels per byte (even pixel in the low nibble `& 0x0F`, odd pixel in the high nibble `>> 4`), exactly as `Tile.getLayerValue` |
 //!
-//! Indexation intra-tuile (identique à `Tile`) : `x | (y << TILE_SIZE_BITS)`
-//! (cf. [`tile_index`]). Pour les couches bit-par-chunk :
-//! `(x >> 4) + (y >> 4) * (TILE_SIZE >> 4)` (cf. [`bit_per_chunk_index`]).
+//! Indexing within a tile (as in `Tile`): `x | (y << TILE_SIZE_BITS)`
+//! (see [`tile_index`]). For bit per chunk layers:
+//! `(x >> 4) + (y >> 4) * (TILE_SIZE >> 4)` (see [`bit_per_chunk_index`]).
 //!
-//! # Identité des couches (`layer_id`)
+//! # Layer identity (`layer_id`)
 //!
-//! `layer_id` est un identifiant opaque 32 bits interprété **par export** : la
-//! convention v1 est que l'appel Java fournit, dans le même appel, la table des
-//! couches (tableau d'objets `Layer` ou ordinaux convenus) dont `layer_id` est
-//! l'index — l'ABI n'exige que l'unicité au sein d'un `WpTileView`. Les
-//! consommateurs ( slice génération, slice export) figeront la table
-//! exacte dans leur propre contrat ; rien n'est décidé ici pour ne pas bloquer
-//! leurs choix.
+//! `layer_id` is an opaque 32-bit identifier interpreted **by each export**:
+//! by convention the Java caller passes, in the same call, the table of layers
+//! (an array of `Layer` objects or agreed ordinals) of which `layer_id` is the
+//! index. The ABI only requires it to be unique within one `WpTileView`. Each
+//! consumer defines the exact table in its own contract.
 //!
-//! `data_size` reprend les ordinaux de l'enum Java `Layer.DataSize`
-//! (`BIT = 0`, `NIBBLE = 1`, `BYTE = 2`, `BIT_PER_CHUNK = 3` — cf. [`data_size`]).
+//! `data_size` uses the ordinals of the Java `Layer.DataSize` enum
+//! (`BIT = 0`, `NIBBLE = 1`, `BYTE = 2`, `BIT_PER_CHUNK = 3`; see [`data_size`]).
 //!
-//! # Règles de sécurité mémoire
+//! # Memory safety rules
 //!
-//! - Un pointeur est déréférencé seulement si la longueur associée est > 0 ;
-//!   longueur 0 ⇒ donnée absente, le pointeur peut être nul.
-//! - Les buffers appartiennent à l'appelant (la JVM) : **lecture seule** en v1,
-//!   valides uniquement le temps de l'appel natif ; le Rust ne les conserve
-//!   jamais au-delà du retour.
-//! - Endianness : mots `u64` en boutisme natif — Rust et JVM étant dans le
-//!   même processus, les mots produits par `BitSet.toLongArray()` sont
-//!   directement utilisables.
+//! - A pointer is only dereferenced if its length is > 0; a length of 0 means
+//!   the data is absent, and the pointer may be null.
+//! - The buffers belong to the caller (the JVM): they are **read only** in v1
+//!   and only valid for the duration of the native call; Rust never keeps them
+//!   beyond its return.
+//! - Endianness: `u64` words are in native byte order. Since Rust and the JVM
+//!   run in the same process, the words produced by `BitSet.toLongArray()`
+//!   can be used directly.
 //!
-//! # Chemin de lecture (v1)
+//! # Read path (v1)
 //!
-//! Lecture seule, canoniquement via `Dimension.getSnapshot()`
-//! (`DimensionSnapshot`/`RODelegatingDimension`,): la facade Java
-//! `org.pepsoft.worldpainter.nativeapi.TileView` construit une vue read-only
-//! depuis les tableaux d'un `Tile` — jamais depuis les buffers copy-on-write
-//! vivants sans passer par la frontière de lecture existante.
+//! Read only, canonically through `Dimension.getSnapshot()`
+//! (`DimensionSnapshot`/`RODelegatingDimension`): the Java facade
+//! `org.pepsoft.worldpainter.nativeapi.TileView` builds a read only view from
+//! the arrays of a `Tile`, never from live copy-on-write buffers without going
+//! through the existing read boundary.
 //!
-//! # Futur chemin d'écriture (documenté, non implémenté en v1)
+//! # Future write path (documented, not implemented in v1)
 //!
-//! ⚠️ Les tableaux de `Tile` **sont** les buffers copy-on-write de l'UndoManager
-//!: le natif n'écrit JAMAIS dedans directement. Le chemin
-//! d'écriture sera : (1) Java bloque les events
-//! (`Dimension.setEventsInhibited(true)`) ; (2) le natif calcule des résultats
-//! **en bulk** dans ses propres buffers de staging ; (3) Java applique les
-//! modifications via les setters existants (`Tile.setHeight`, etc.) en une
-//! seule passe ; (4) `setEventsInhibited(false)` déclenche l'unique burst
-//! d'events — le pattern déjà utilisé par les strokes interactifs .
-//! Les exports concernés seront ajoutés par les consommateurs avec un
-//! `WpTileView` mutable dédié, versionné.
+//! The arrays of a `Tile` **are** the copy-on-write buffers of the undo
+//! manager, so native code NEVER writes to them directly. The write path is:
+//! (1) Java inhibits events (`Dimension.setEventsInhibited(true)`); (2) native
+//! code computes its results **in bulk** in its own staging buffers; (3) Java
+//! applies the changes through the existing setters (`Tile.setHeight`, etc.)
+//! in a single pass; (4) `setEventsInhibited(false)` fires the single burst of
+//! events, the pattern interactive strokes already use. Exports that need it
+//! add a dedicated, versioned, mutable `WpTileView`.
 //!
-//! # Parallélisme
+//! # Parallelism
 //!
-//! Les fonctions natives sont pures et synchrones . Pour les API
-//! bulk documentées « parallel », le Rust peut paralléliser en interne
-//! (scoped threads) : les vues sont immuables pendant l'appel.
+//! Native functions are pure and synchronous. Bulk APIs documented as
+//! "parallel" may parallelise internally (scoped threads): the views are
+//! immutable for the duration of the call.
 
 use crate::error::WeltError;
 
-// ===== Constantes du contrat (miroir de org.pepsoft.worldpainter.Constants) =====
+// ===== Contract constants (mirroring org.pepsoft.worldpainter.Constants) =====
 
-/// Côté d'une tuile, en pixels (`Constants.TILE_SIZE`).
+/// The side of a tile, in pixels (`Constants.TILE_SIZE`).
 pub const TILE_SIZE: usize = 128;
 
-/// Décalage pour l'indexation `x | (y << TILE_SIZE_BITS)` (`Constants.TILE_SIZE_BITS`).
+/// Shift for the `x | (y << TILE_SIZE_BITS)` indexing (`Constants.TILE_SIZE_BITS`).
 pub const TILE_SIZE_BITS: u32 = 7;
 
-/// Masque intra-tuile : `x & TILE_SIZE_MASK` (`Constants.TILE_SIZE_MASK`).
+/// Mask within a tile: `x & TILE_SIZE_MASK` (`Constants.TILE_SIZE_MASK`).
 pub const TILE_SIZE_MASK: usize = TILE_SIZE - 1;
 
-/// Nombre de pixels par tuile : 128 × 128 = 16 384.
+/// Pixels per tile: 128 × 128 = 16,384.
 pub const TILE_PIXELS: usize = TILE_SIZE * TILE_SIZE;
 
-/// Bits par mot de couche bit (miroir de la taille d'un `long` Java).
+/// Bits per bit layer word (the size of a Java `long`).
 pub const WORD_BITS: usize = 64;
 
-/// Mots d'une couche `DataSize.BIT` : 16 384 bits / 64 = 256 mots.
+/// Words of a `DataSize.BIT` layer: 16,384 bits / 64 = 256 words.
 pub const BIT_LAYER_WORDS: usize = TILE_PIXELS / WORD_BITS;
 
-/// Cellules d'une couche `DataSize.BIT_PER_CHUNK` : 8 × 8 chunks de 16 × 16.
+/// Cells of a `DataSize.BIT_PER_CHUNK` layer: 8 × 8 chunks of 16 × 16.
 pub const BIT_PER_CHUNK_LAYER_CELLS: usize = (TILE_SIZE / 16) * (TILE_SIZE / 16);
 
-/// Mots d'une couche `DataSize.BIT_PER_CHUNK` : 64 bits / 64 = 1 mot.
+/// Words of a `DataSize.BIT_PER_CHUNK` layer: 64 bits / 64 = 1 word.
 pub const BIT_PER_CHUNK_LAYER_WORDS: usize = BIT_PER_CHUNK_LAYER_CELLS / WORD_BITS;
 
-/// Octets d'une couche `DataSize.NIBBLE` : 16 384 pixels / 2 = 8 192 octets.
+/// Bytes of a `DataSize.NIBBLE` layer: 16,384 pixels / 2 = 8,192 bytes.
 pub const NIBBLE_LAYER_BYTES: usize = TILE_PIXELS / 2;
 
-/// Version du contrat de layout `WpTileView` (incrémenter à TOUTE évolution).
+/// Version of the `WpTileView` layout contract (increment on ANY change).
 pub const WP_TILE_VIEW_ABI_VERSION: u32 = 1;
 
-/// Ordinaux de `org.pepsoft.worldpainter.layers.Layer.DataSize` — ne pas renuméroter.
+/// Ordinals of `org.pepsoft.worldpainter.layers.Layer.DataSize`; do not renumber.
 pub mod data_size {
-    /// `Layer.DataSize.BIT.ordinal()` : un bit par pixel.
+    /// `Layer.DataSize.BIT.ordinal()`: one bit per pixel.
     pub const BIT: u32 = 0;
-    /// `Layer.DataSize.NIBBLE.ordinal()` : 4 bits par pixel, 2 pixels par octet.
+    /// `Layer.DataSize.NIBBLE.ordinal()`: 4 bits per pixel, 2 pixels per byte.
     pub const NIBBLE: u32 = 1;
-    /// `Layer.DataSize.BYTE.ordinal()` : un octet par pixel (intensité 0-255).
+    /// `Layer.DataSize.BYTE.ordinal()`: one byte per pixel (intensity 0-255).
     pub const BYTE: u32 = 2;
-    /// `Layer.DataSize.BIT_PER_CHUNK.ordinal()` : un bit par chunk 16×16.
+    /// `Layer.DataSize.BIT_PER_CHUNK.ordinal()`: one bit per 16×16 chunk.
     pub const BIT_PER_CHUNK: u32 = 3;
 }
 
-// ===== Indexation =====
+// ===== Indexing =====
 
-/// Index intra-tuile du pixel `(x, y)`, identique à `Tile` :
+/// Index of pixel `(x, y)` within a tile, as in `Tile`:
 /// `x | (y << TILE_SIZE_BITS)`.
 #[inline]
 pub const fn tile_index(x: usize, y: usize) -> usize {
     x | (y << TILE_SIZE_BITS)
 }
 
-/// Index du chunk `(x >> 4, y >> 4)` dans une couche `BIT_PER_CHUNK`,
-/// identique à `Tile.getBitPerChunkLayerValue` :
-/// `(x >> 4) + (y >> 4) * (TILE_SIZE >> 4)`.
+/// Index of chunk `(x >> 4, y >> 4)` in a `BIT_PER_CHUNK` layer, as in
+/// `Tile.getBitPerChunkLayerValue`: `(x >> 4) + (y >> 4) * (TILE_SIZE >> 4)`.
 #[inline]
 pub const fn bit_per_chunk_index(x: usize, y: usize) -> usize {
     (x >> 4) + ((y >> 4) * (TILE_SIZE >> 4))
 }
 
-// ===== Validation des longueurs =====
+// ===== Length validation =====
 
-/// Longueur de buffer brute valide pour le contrat : `0` (donnée absente) ou un
-/// multiple **positif** de [`TILE_PIXELS`] — une tuile, ou plusieurs tuiles
-/// pour un buffer plat de zone. C'est la règle vérifiée par l'export JNI
-/// `nativeTileViewCheck` (miroir Java : `TileView.isValidLength`).
+/// Whether a raw buffer length is valid for the contract: `0` (data absent)
+/// or a **positive** multiple of [`TILE_PIXELS`], i.e. one tile, or several
+/// tiles for a flat area buffer. This is the rule checked by the JNI export
+/// `nativeTileViewCheck` (Java counterpart: `TileView.isValidLength`).
 pub const fn is_valid_buffer_len(len: i32) -> bool {
     len >= 0 && (len as i64) % (TILE_PIXELS as i64) == 0
 }
 
-/// Vérifie les trois longueurs de buffers principales d'une vue (règle
-/// « multiples de `TILE_SIZE * TILE_SIZE` ou 0 » du ). Utilisé par
-/// l'export JNI `nativeTileViewCheck` ; les fonctions Rust internes préfèrent
-/// [`WpTileView::validate`], plus stricte.
+/// Check the three main buffer lengths of a view (multiples of
+/// `TILE_SIZE * TILE_SIZE`, or 0). Used by the JNI export
+/// `nativeTileViewCheck`; internal Rust functions prefer the stricter
+/// [`WpTileView::validate`].
 pub const fn check_lengths(heights_len: i32, terrain_len: i32, water_len: i32) -> WeltError {
     if !is_valid_buffer_len(heights_len)
         || !is_valid_buffer_len(terrain_len)
@@ -167,98 +161,98 @@ pub const fn check_lengths(heights_len: i32, terrain_len: i32, water_len: i32) -
     }
 }
 
-// ===== Vues =====
+// ===== Views =====
 
-/// Vue d'UNE couche bit d'une tuile.
+/// A view of ONE bit layer of a tile.
 ///
-/// `words` suit la layout de `java.util.BitSet` : le bit logique *n* est le bit
-/// `(n % 64)` du mot `(n / 64)` (LSB d'abord). La facade Java convertit via
-/// `BitSet.toLongArray()` **puis paddue au nombre exact de mots** (le tableau
-/// d'un `BitSet` Java peut être plus court).
+/// `words` follows the layout of `java.util.BitSet`: logical bit *n* is bit
+/// `(n % 64)` of word `(n / 64)` (least significant first). The Java facade
+/// converts with `BitSet.toLongArray()` **and then pads to the exact number of
+/// words** (the array of a Java `BitSet` may be shorter).
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct WpBitLayerView {
-    /// Identifiant de couche opaque (cf. module doc : interprété par export).
+    /// Opaque layer identifier (see the module documentation: interpreted by each export).
     pub layer_id: u32,
-    /// [`data_size::BIT`] ou [`data_size::BIT_PER_CHUNK`].
+    /// [`data_size::BIT`] or [`data_size::BIT_PER_CHUNK`].
     pub data_size: u32,
-    /// Mots 64 bits (boutisme natif), ou pointeur quelconque si `words_len == 0`.
+    /// 64-bit words (native byte order), or any pointer if `words_len == 0`.
     pub words: *const u64,
-    /// Nombre de mots : exactement [`BIT_LAYER_WORDS`] (BIT) ou
+    /// Number of words: exactly [`BIT_LAYER_WORDS`] (BIT) or
     /// [`BIT_PER_CHUNK_LAYER_WORDS`] (BIT_PER_CHUNK).
     pub words_len: usize,
 }
 
-/// Vue d'UNE couche byte d'une tuile (`DataSize.BYTE` ou `DataSize.NIBBLE`).
+/// A view of ONE byte layer of a tile (`DataSize.BYTE` or `DataSize.NIBBLE`).
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct WpByteLayerView {
-    /// Identifiant de couche opaque (cf. module doc : interprété par export).
+    /// Opaque layer identifier (see the module documentation: interpreted by each export).
     pub layer_id: u32,
-    /// [`data_size::BYTE`] ou [`data_size::NIBBLE`].
+    /// [`data_size::BYTE`] or [`data_size::NIBBLE`].
     pub data_size: u32,
-    /// Données, ou pointeur quelconque si `data_len == 0`.
+    /// The data, or any pointer if `data_len == 0`.
     pub data: *const u8,
-    /// [`TILE_PIXELS`] (BYTE) ou [`NIBBLE_LAYER_BYTES`] (NIBBLE).
+    /// [`TILE_PIXELS`] (BYTE) or [`NIBBLE_LAYER_BYTES`] (NIBBLE).
     pub data_len: usize,
 }
 
-/// Vue read-only d'une tuile 128×128, C-compatible (pointeurs + longueurs).
+/// A read only, C-compatible view of a 128×128 tile (pointers and lengths).
 ///
-/// Une zone rectangulaire multi-tuiles = un tableau (`*const WpTileView` +
-/// nombre). Les tuiles « tall » (`max_height - min_height > 256`, buffers `int[]`
-/// / `short[]` Java) ne sont PAS représentables en v1 : la facade Java les
-/// rejette ; une extension (buffers 32 bits dédiés + flag) passerait par
+/// A rectangular area of several tiles is an array (`*const WpTileView` plus a
+/// count). Tall tiles (`max_height - min_height > 256`, with Java `int[]` or
+/// `short[]` buffers) cannot be represented in v1 and the Java facade rejects
+/// them; an extension (dedicated 32-bit buffers and a flag) would require
 /// `WP_TILE_VIEW_ABI_VERSION + 1`.
 ///
-/// Type valeur peu profond (pointeurs + longueurs, aucune ownership) :
-/// [`Copy`] effectue une copie de bits sans dupliquer les buffers pointés.
+/// A shallow value type (pointers and lengths, no ownership): [`Copy`] copies
+/// the bits without duplicating the buffers pointed to.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct WpTileView {
-    /// Version du contrat de layout : [`WP_TILE_VIEW_ABI_VERSION`].
+    /// Version of the layout contract: [`WP_TILE_VIEW_ABI_VERSION`].
     pub abi_version: u32,
-    /// Réservé — doit être 0 en v1.
+    /// Reserved; must be 0 in v1.
     pub flags: u32,
-    /// Coordonnées de la tuile dans la grille (`Tile.getX()`).
+    /// Tile coordinates in the grid (`Tile.getX()`).
     pub x: i32,
-    /// Coordonnées de la tuile dans la grille (`Tile.getY()`).
+    /// Tile coordinates in the grid (`Tile.getY()`).
     pub y: i32,
-    /// Hauteur minimale (`Tile.getMinHeight()`).
+    /// Minimum height (`Tile.getMinHeight()`).
     pub min_height: i32,
-    /// Hauteur maximale (`Tile.getMaxHeight()`).
+    /// Maximum height (`Tile.getMaxHeight()`).
     pub max_height: i32,
-    /// Hauteurs brutes en point fixe /256, zéro-based — `TILE_PIXELS` entrées,
-    /// ou absentes (longueur 0).
+    /// Raw zero based fixed point heights in 1/256ths: `TILE_PIXELS` entries,
+    /// or absent (length 0).
     pub heights: *const u16,
-    /// Nombre d'entrées de `heights` (en éléments, pas en octets).
+    /// Number of entries in `heights` (in elements, not bytes).
     pub heights_len: usize,
-    /// Ordinaux `Terrain.values()` — `TILE_PIXELS` entrées, ou absent.
+    /// `Terrain.values()` ordinals: `TILE_PIXELS` entries, or absent.
     pub terrain: *const u8,
-    /// Nombre d'entrées de `terrain`.
+    /// Number of entries in `terrain`.
     pub terrain_len: usize,
-    /// Niveaux d'eau bruts, zéro-based — `TILE_PIXELS` entrées, ou absent.
+    /// Raw zero based water levels: `TILE_PIXELS` entries, or absent.
     pub water: *const u8,
-    /// Nombre d'entrées de `water`.
+    /// Number of entries in `water`.
     pub water_len: usize,
-    /// Couches bit de la tuile (`WpBitLayerView[n]`), ou absent si 0.
+    /// The bit layers of the tile (`WpBitLayerView[n]`), or absent if 0.
     pub bit_layers: *const WpBitLayerView,
-    /// Nombre de vues dans `bit_layers`.
+    /// Number of views in `bit_layers`.
     pub bit_layers_len: usize,
-    /// Couches byte de la tuile (`WpByteLayerView[n]`), ou absent si 0.
+    /// The byte layers of the tile (`WpByteLayerView[n]`), or absent if 0.
     pub byte_layers: *const WpByteLayerView,
-    /// Nombre de vues dans `byte_layers`.
+    /// Number of views in `byte_layers`.
     pub byte_layers_len: usize,
 }
 
 impl WpBitLayerView {
-    /// Vérifie les invariants de cette vue (data_size connu, nombre de mots
-    /// exact, pointeur non nul si données présentes).
+    /// Check the invariants of this view (known data size, exact number of
+    /// words, non null pointer if data is present).
     ///
     /// # Safety
-    /// La vue doit être en mémoire valide (construite par l'appelant ou la
-    /// facade Java via un export JNI) ; cette méthode ne déréférence PAS les
-    /// pointeurs de données, seulement la vue elle-même.
+    /// The view must be in valid memory (built by the caller or by the Java
+    /// facade through a JNI export); this method does NOT dereference the data
+    /// pointers, only the view itself.
     pub unsafe fn validate(&self) -> WeltError {
         let expected = match self.data_size {
             data_size::BIT => BIT_LAYER_WORDS,
@@ -276,11 +270,11 @@ impl WpBitLayerView {
 }
 
 impl WpByteLayerView {
-    /// Vérifie les invariants de cette vue (data_size connu, longueur exacte,
-    /// pointeur non nul si données présentes).
+    /// Check the invariants of this view (known data size, exact length, non
+    /// null pointer if data is present).
     ///
     /// # Safety
-    /// Cf. [`WpBitLayerView::validate`] : seule la vue elle-même est lue.
+    /// See [`WpBitLayerView::validate`]: only the view itself is read.
     pub unsafe fn validate(&self) -> WeltError {
         let expected = match self.data_size {
             data_size::BYTE => TILE_PIXELS,
@@ -298,18 +292,18 @@ impl WpByteLayerView {
 }
 
 impl WpTileView {
-    /// Vérifie tous les invariants d'une vue complète : version, flags,
-    /// longueurs exactes par tuile, cohérence pointeur/longueur, validité de
-    /// chaque couche.
+    /// Check all invariants of a complete view: version, flags, exact lengths
+    /// per tile, consistent pointers and lengths, and the validity of each
+    /// layer.
     ///
-    /// Plus stricte que [`check_lengths`] (qui valide des longueurs brutes au
-    /// sens « zone ») : ici chaque buffer est celui d'UNE tuile — 0 ou
-    /// exactement [`TILE_PIXELS`] entrées.
+    /// Stricter than [`check_lengths`] (which validates raw area lengths):
+    /// here each buffer belongs to ONE tile, with 0 or exactly
+    /// [`TILE_PIXELS`] entries.
     ///
     /// # Safety
-    /// La vue et ses tableaux `bit_layers`/`byte_layers` doivent être en
-    /// mémoire valide ; les pointeurs de données ne sont pas déréférencés
-    /// (uniquement testés contre null).
+    /// The view and its `bit_layers`/`byte_layers` arrays must be in valid
+    /// memory; the data pointers are not dereferenced (only tested against
+    /// null).
     pub unsafe fn validate(&self) -> WeltError {
         if self.abi_version != WP_TILE_VIEW_ABI_VERSION {
             return WeltError::IllegalArgument;
@@ -335,11 +329,11 @@ impl WpTileView {
         if (self.bit_layers_len > 0) && self.bit_layers.is_null() {
             return WeltError::NullPointer;
         }
-        // SAFETY: le contrat de l'appelant garantit que le tableau de vues est
-        // valide sur `bit_layers_len` entrées ; `validate` ne lit que ces vues.
+        // SAFETY: the caller guarantees that the array of views is valid for
+        // `bit_layers_len` entries; `validate` only reads those views.
         for index in 0..self.bit_layers_len {
             let view = unsafe { self.bit_layers.add(index) };
-            // SAFETY: `view` pointe dans le tableau valide ci-dessus.
+            // SAFETY: `view` points into the valid array above.
             if unsafe { (*view).validate() } != WeltError::Ok {
                 return WeltError::IllegalArgument;
             }
@@ -347,10 +341,10 @@ impl WpTileView {
         if (self.byte_layers_len > 0) && self.byte_layers.is_null() {
             return WeltError::NullPointer;
         }
-        // SAFETY: cf. `bit_layers` ci-dessus.
+        // SAFETY: as for `bit_layers` above.
         for index in 0..self.byte_layers_len {
             let view = unsafe { self.byte_layers.add(index) };
-            // SAFETY: `view` pointe dans le tableau valide ci-dessus.
+            // SAFETY: `view` points into the valid array above.
             if unsafe { (*view).validate() } != WeltError::Ok {
                 return WeltError::IllegalArgument;
             }
@@ -359,10 +353,10 @@ impl WpTileView {
     }
 }
 
-// ===== Gel du layout v1 (contrat d'ABI) =====
-// Toute modification du layout doit passer par une incrément de
-// WP_TILE_VIEW_ABI_VERSION ; ces assertions détectent un glissement accidentel
-// sur les cibles 64 bits (Windows/Linux/macOS x64 et ARM).
+// ===== Frozen v1 layout (ABI contract) =====
+// Any change to the layout requires incrementing WP_TILE_VIEW_ABI_VERSION;
+// these assertions catch accidental drift on 64-bit targets (Windows, Linux
+// and macOS on x64 and ARM).
 
 #[cfg(target_pointer_width = "64")]
 const _: () = {
@@ -403,12 +397,12 @@ mod tests {
 
     #[test]
     fn indexes_match_tile_semantics() {
-        // Référence : Tile.getBitPerBlockLayerValue / Tile.setBitLayerValue.
+        // Reference: Tile.getBitPerBlockLayerValue / Tile.setBitLayerValue.
         assert_eq!(tile_index(0, 0), 0);
         assert_eq!(tile_index(127, 0), 127);
         assert_eq!(tile_index(0, 1), 128);
         assert_eq!(tile_index(127, 127), 127 | (127 << 7));
-        // Référence : Tile.getBitPerChunkLayerValue.
+        // Reference: Tile.getBitPerChunkLayerValue.
         assert_eq!(bit_per_chunk_index(0, 0), 0);
         assert_eq!(bit_per_chunk_index(16, 0), 1);
         assert_eq!(bit_per_chunk_index(0, 16), 8);
@@ -417,12 +411,12 @@ mod tests {
 
     #[test]
     fn buffer_len_rules() {
-        // Règle « multiples de TILE_SIZE*TILE_SIZE ou 0 » (nativeTileViewCheck).
+        // Multiples of TILE_SIZE * TILE_SIZE, or 0 (nativeTileViewCheck).
         for len in [0, 16384, 32768, 16384 * 17] {
-            assert!(is_valid_buffer_len(len), "len {len} devrait être valide");
+            assert!(is_valid_buffer_len(len), "len {len} should be valid");
         }
         for len in [-1, -16384, 1, 16383, 16385] {
-            assert!(!is_valid_buffer_len(len), "len {len} devrait être invalide");
+            assert!(!is_valid_buffer_len(len), "len {len} should be invalid");
         }
         assert_eq!(check_lengths(16384, 16384, 16384), WeltError::Ok);
         assert_eq!(check_lengths(0, 0, 0), WeltError::Ok);
@@ -457,34 +451,34 @@ mod tests {
             byte_layers: std::ptr::null(),
             byte_layers_len: 0,
         };
-        // SAFETY: vue construite sur des tableaux locaux valides.
+        // SAFETY: the view is built on valid local arrays.
         assert_eq!(unsafe { view.validate() }, WeltError::Ok);
 
-        // Version inconnue → IllegalArgument.
+        // Unknown version: IllegalArgument.
         let mut bad = view;
         bad.abi_version = 99;
-        // SAFETY: cf. ci-dessus.
+        // SAFETY: as above.
         assert_eq!(unsafe { bad.validate() }, WeltError::IllegalArgument);
 
-        // Longueur ni 0 ni TILE_PIXELS → IllegalArgument.
+        // Length neither 0 nor TILE_PIXELS: IllegalArgument.
         let mut bad = view;
         bad.terrain_len = 32768;
-        // SAFETY: cf. ci-dessus.
+        // SAFETY: as above.
         assert_eq!(unsafe { bad.validate() }, WeltError::IllegalArgument);
 
-        // Données annoncées mais pointeur nul → NullPointer.
+        // Data announced but null pointer: NullPointer.
         let mut bad = view;
         bad.water = std::ptr::null();
-        // SAFETY: cf. ci-dessus.
+        // SAFETY: as above.
         assert_eq!(unsafe { bad.validate() }, WeltError::NullPointer);
 
-        // Absent (longueur 0, pointeur nul) → Ok.
+        // Absent (length 0, null pointer): Ok.
         let mut partial = view;
         partial.heights = std::ptr::null();
         partial.heights_len = 0;
         partial.water = std::ptr::null();
         partial.water_len = 0;
-        // SAFETY: cf. ci-dessus.
+        // SAFETY: as above.
         assert_eq!(unsafe { partial.validate() }, WeltError::Ok);
     }
 
@@ -497,7 +491,7 @@ mod tests {
             words: words.as_ptr(),
             words_len: words.len(),
         };
-        // SAFETY: vue sur un tableau local valide.
+        // SAFETY: the view is built on a valid local array.
         assert_eq!(unsafe { bit.validate() }, WeltError::Ok);
 
         let chunk = WpBitLayerView {
@@ -506,17 +500,17 @@ mod tests {
             words: words.as_ptr(),
             words_len: BIT_PER_CHUNK_LAYER_WORDS,
         };
-        // SAFETY: cf. ci-dessus.
+        // SAFETY: as above.
         assert_eq!(unsafe { chunk.validate() }, WeltError::Ok);
 
         let mut bad = bit;
-        bad.words_len = 255; // pas le nombre exact de mots
-                             // SAFETY: cf. ci-dessus.
+        bad.words_len = 255; // Not the exact number of words
+        // SAFETY: as above.
         assert_eq!(unsafe { bad.validate() }, WeltError::IllegalArgument);
 
         let mut bad = bit;
         bad.words = std::ptr::null();
-        // SAFETY: cf. ci-dessus.
+        // SAFETY: as above.
         assert_eq!(unsafe { bad.validate() }, WeltError::NullPointer);
 
         let data = [0u8; NIBBLE_LAYER_BYTES];
@@ -526,7 +520,7 @@ mod tests {
             data: data.as_ptr(),
             data_len: data.len(),
         };
-        // SAFETY: vue sur un tableau local valide.
+        // SAFETY: the view is built on a valid local array.
         assert_eq!(unsafe { nibble.validate() }, WeltError::Ok);
 
         let byte_data = [0u8; TILE_PIXELS];
@@ -536,20 +530,19 @@ mod tests {
             data: byte_data.as_ptr(),
             data_len: byte_data.len(),
         };
-        // SAFETY: vue sur un tableau local valide.
+        // SAFETY: the view is built on a valid local array.
         assert_eq!(unsafe { byte.validate() }, WeltError::Ok);
 
-        // Une vue de couche ne peut PAS être « absente » : une couche sans
-        // données n'est tout simplement pas dans le tableau de vues. Longueur
-        // invalide → IllegalArgument (et pas NullPointer, la donnée est nulle
-        // mais la longueur fautive est testée d'abord).
+        // A layer view cannot be "absent": a layer without data is simply not
+        // in the array of views. An invalid length gives IllegalArgument (not
+        // NullPointer: the data is null, but the wrong length is tested first).
         let absent = WpByteLayerView {
             layer_id: 11,
             data_size: data_size::BYTE,
             data: std::ptr::null(),
             data_len: 0,
         };
-        // SAFETY: vue locale, aucun pointeur déréférencé.
+        // SAFETY: local view, no pointer dereferenced.
         assert_eq!(unsafe { absent.validate() }, WeltError::IllegalArgument);
     }
 }

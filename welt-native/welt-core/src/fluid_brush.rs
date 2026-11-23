@@ -48,7 +48,7 @@ pub fn edit(data: &mut [u8]) -> Result<(), WeltError> {
         for dy in 0..height {
             let s = 64 + (dx * height + dy) * 4;
             let strength = f32::from_le_bytes(data[s..s + 4].try_into().unwrap());
-            // Java considère NaN comme différent de zéro, mais pas les deux zéros signés.
+            // Java treats NaN as non zero, but neither of the signed zeros
             if strength == 0.0 {
                 continue;
             }

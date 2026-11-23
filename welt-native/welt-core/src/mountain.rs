@@ -128,7 +128,7 @@ fn java_min(left: f32, right: f32) -> f32 {
     }
 }
 
-// Les deux adaptateurs partagent exactement les opérations flottantes et leur ordre.
+// Both adapters perform exactly the same floating point operations in the same order
 #[allow(clippy::too_many_arguments)]
 fn target_height(
     perlin: &PerlinNoise,
@@ -158,7 +158,7 @@ fn target_height(
     }
 }
 
-// WHED v3 : plan brut de tuile, forces X-major et coordonnées mondiales explicites.
+// WHED v3: the raw tile plane, X-major strengths and explicit world coordinates
 pub fn edit_compact_tile(data: &mut [u8]) -> Result<(), crate::error::WeltError> {
     use crate::error::WeltError::IllegalArgument;
     fn int(data: &[u8], offset: usize) -> i32 {
@@ -271,7 +271,7 @@ mod compact_tests {
         data[72..76].copy_from_slice(&32.771f32.to_le_bytes());
         data[80..82].copy_from_slice(&100u16.to_le_bytes());
         data[24..28].copy_from_slice(&1i32.to_le_bytes());
-        // À force nulle, la descente vise le plafond : ici aucune écriture ne doit être faite.
+        // At zero strength the descent aims at the ceiling, so nothing must be written here
         super::edit_compact_tile(&mut data).unwrap();
         assert_eq!(&data[80..82], &100u16.to_le_bytes());
         assert_eq!(&data[32..36], &0u32.to_le_bytes());

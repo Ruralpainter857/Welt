@@ -96,7 +96,7 @@ final class SelectionTileAccess {
         }
     }
 
-    // WSEL v2 : le masque indique les tirages retenus ; Rust classe et modifie les deux plans ensemble.
+    // WSEL v2: the mask marks the draws that were kept; Rust classifies and changes both planes together
     static ByteBuffer editMask(boolean add, BitSet chunks, BitSet blocks, byte[] mask) {
         ByteBuffer buffer = BUFFERS.get(); buffer.clear();
         for (int i = 0; i < buffer.capacity(); i += 8) buffer.putLong(i, 0);

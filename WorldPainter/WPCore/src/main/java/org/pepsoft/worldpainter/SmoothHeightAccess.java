@@ -10,7 +10,7 @@ import static org.pepsoft.worldpainter.Constants.*;
  * One JNI call handles the complete footprint; grouped tile updates retain undo and notifications.
  */
 public final class SmoothHeightAccess {
-    // Activation explicite tant que les mesures de bout en bout ne montrent pas un gain reproductible.
+    // Opt-in until end to end measurements show a reproducible gain
     public static final String ENABLE_KEY = "wp.native.gen.smoothCompact";
     public static boolean isEnabled() { return Boolean.parseBoolean(System.getProperty(ENABLE_KEY, "false")); }
     private SmoothHeightAccess() { }

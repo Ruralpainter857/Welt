@@ -1,4 +1,4 @@
-//! WLPF v1 : valeurs et présence des cellules, puis exploration et modification sur les mêmes plans.
+//! WLPF v1: the values and presence of the cells, explored and changed in the same planes.
 use crate::error::WeltError;
 use crate::flood_frontier::{collect, collect_many, Frontier};
 pub const MAX_BYTES: usize = 64 + 65_536 * 2;
@@ -6,7 +6,7 @@ fn word(d: &[u8], o: usize) -> u32 {
     u32::from_le_bytes(d[o..o + 4].try_into().unwrap())
 }
 
-/// Modes : valeur égale, augmentation jusqu'au niveau, suppression des valeurs non nulles.
+/// Modes: equal value, raise up to the level, and clear non zero values.
 pub fn edit(d: &mut [u8], queue: &mut Vec<usize>) -> Result<(), WeltError> {
     if d.len() >= 64 && word(d, 4) == 2 {
         return edit_paged(d, queue);
@@ -82,7 +82,7 @@ pub fn edit(d: &mut [u8], queue: &mut Vec<usize>) -> Result<(), WeltError> {
     Ok(())
 }
 
-/// WLPF v2 : une tuile, plusieurs graines, valeur source globale et sorties de frontière réutilisables.
+/// WLPF v2: one tile, several seeds, a global source value and reusable frontier outputs.
 fn edit_paged(d: &mut [u8], queue: &mut Vec<usize>) -> Result<(), WeltError> {
     const AREA: usize = 128 * 128;
     if d.len() != 64 + AREA * 2 + AREA / 8

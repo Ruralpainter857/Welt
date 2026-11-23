@@ -1,4 +1,4 @@
-//! WLFD v1 : hauteurs, fluides et masque d'une zone bornée, traités ensemble.
+//! WLFD v1: the heights, fluids and mask of a bounded area, processed together.
 use crate::error::WeltError;
 use crate::flood_frontier::{collect, collect_many, Frontier};
 
@@ -8,7 +8,7 @@ fn word(data: &[u8], offset: usize) -> i32 {
     i32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
 }
 
-/// Les validations précèdent toute mutation ; la file appartient au worker.
+/// All validation happens before any change; the queue belongs to the worker.
 pub fn edit(data: &mut [u8], queue: &mut Vec<usize>) -> Result<(), WeltError> {
     if data.len() >= 64 && word(data, 4) == 2 {
         return edit_tile(data, queue);
@@ -74,7 +74,7 @@ pub fn edit(data: &mut [u8], queue: &mut Vec<usize>) -> Result<(), WeltError> {
                 }
         },
     );
-    // La graine est remplie même si elle est une frontière, comme le parcours Java.
+    // The seed is filled even if it is on the boundary, as the Java fill does
     for &cell in queue.iter() {
         if mode != 2 {
             payload[area * 4 + cell * 4..area * 4 + cell * 4 + 4]
@@ -86,7 +86,7 @@ pub fn edit(data: &mut [u8], queue: &mut Vec<usize>) -> Result<(), WeltError> {
     Ok(())
 }
 
-/// WLFD v2 : une tuile et ses entrées multiples, sans bitmap du monde entier.
+/// WLFD v2: one tile and its entry points, without a bitmap of the whole world.
 fn edit_tile(data: &mut [u8], queue: &mut Vec<usize>) -> Result<(), WeltError> {
     const AREA: usize = 16_384;
     const MASK: usize = 64 + AREA * 9;

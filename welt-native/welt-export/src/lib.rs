@@ -1,4 +1,4 @@
-//! Welt - partie export Minecraft (wp-export) - squelette .
+//! Welt Minecraft export kernels.
 
 pub mod block_properties;
 pub mod edge_distance;

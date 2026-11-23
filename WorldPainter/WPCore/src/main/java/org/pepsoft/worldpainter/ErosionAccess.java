@@ -6,10 +6,10 @@ import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 import static org.pepsoft.worldpainter.Constants.*;
 
 /**
- * Transaction d'érosion sur une zone et sa bordure, avec un appel JNI et un tampon réutilisé par worker.
- * Le demandeur sérialise les éditions de la dimension et inhibe les événements pendant l'appel.
- * Les contrôles suivent le parcours X puis Y : sélection, inversion X, inversion Y par cellule.
- * Les filtres qui observent les mutations intermédiaires doivent conserver le parcours Java.
+ * An erosion transaction on an area and its border, in one JNI call with a buffer reused per worker.
+ * The caller serialises edits to the dimension and inhibits events during the call.
+ * The controls follow the X then Y order: selection, X inversion and Y inversion for each cell.
+ * Filters that observe the intermediate changes must keep the Java implementation.
  */
 public final class ErosionAccess {
     private ErosionAccess() { }
@@ -20,7 +20,7 @@ public final class ErosionAccess {
                 cx - radius - 1, cy - radius - 1, radius * 2 + 3, radius * 2 + 3);
     }
 
-    // WLER v1 : toute la zone et sa bordure restent dans un seul tampon pendant la propagation.
+    // WLER v1: the whole area and its border stay in a single buffer while the erosion spreads
     public static boolean apply(Dimension dimension, int cx, int cy, int radius, byte[] controls) {
         if (!canApply(dimension, cx, cy, radius)) return false;
         int side = radius * 2 + 1, width = side + 2, area = width * width;

@@ -5,7 +5,7 @@ import org.pepsoft.worldpainter.layers.*;
 import org.pepsoft.worldpainter.brushes.SymmetricBrush;
 import org.pepsoft.worldpainter.nativeapi.Native;
 
-/** Mesure le vrai remplissage DimensionPainter, avec les copies et les écritures. */
+/** Measures the real DimensionPainter fill, including the copies and writes. */
 public final class PaintFloodBenchmark {
     static Dimension fixture() { return fixture(2); }
     static Dimension fixture(int side) {

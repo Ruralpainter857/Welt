@@ -9,7 +9,7 @@ final class TileRegionAccess {
     static boolean canBatch(Dimension dimension, int ox, int oy, int width, int height) {
         if (dimension.getClass() != Dimension.class || !dimension.isEventsInhibited()
                 || !Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()) return false;
-        // Les sous-classes peuvent observer l'ordre global des setters ; les détecter avant toute écriture.
+        // Subclasses may observe the overall order of the setters; detect them before writing anything
         for (int x = 0; x < width;) {
             int wx = ox + x, rw = Math.min(width - x, TILE_SIZE - (wx & TILE_SIZE_MASK));
             for (int y = 0; y < height;) {

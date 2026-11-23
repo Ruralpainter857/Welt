@@ -1,4 +1,4 @@
-//! WLFH v1/v2 : relief et peinture traités ensemble sur une tuile et ses entrées.
+//! WLFH v1/v2: the relief and paint of a tile and its entry points, processed together.
 use crate::error::WeltError;
 use crate::flood_frontier::{collect_many, Frontier};
 
@@ -9,7 +9,7 @@ fn word(d: &[u8], at: usize) -> i32 {
     i32::from_le_bytes(d[at..at + 4].try_into().unwrap())
 }
 
-/// Le niveau est global ; les tuiles manquantes restent traversables comme les getters Java.
+/// The level is global; missing tiles can be crossed, as with the Java getters.
 pub fn edit(d: &mut [u8], queue: &mut Vec<usize>) -> Result<(), WeltError> {
     if d.len() < 64 {
         return Err(WeltError::IllegalArgument);

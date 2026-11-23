@@ -1,7 +1,7 @@
-//! Portage de `FastPerlin` et `PerlinNoise` de Utils 2.2.0.
+//! A port of `FastPerlin` and `PerlinNoise` from Utils 2.2.0.
 //!
-//! Les opérations flottantes et les `Math.fma` Java sont reproduits en `f32`
-//! avec `mul_add`; les échantillons d'or Java sont comparés sur leurs bits.
+//! The floating point operations and the Java `Math.fma` calls are reproduced in
+//! `f32` with `mul_add`; the golden Java samples are compared bit for bit.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -12,7 +12,7 @@ const FACTOR_3D: f64 = 0.482_460_714_276_095_2;
 /// sample in it can reach a threshold.
 const CELL_BOUND_MARGIN: f64 = 1.0e-3;
 
-/// Perlin Noise Java-compatible (période 256), pour 1D, 2D et 3D.
+/// Java compatible Perlin noise (period 256) in 1D, 2D and 3D.
 #[derive(Clone, Debug)]
 pub struct PerlinNoise {
     seed: i64,

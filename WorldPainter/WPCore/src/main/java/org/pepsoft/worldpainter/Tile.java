@@ -220,7 +220,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         else for (short value : heightMap) destination.put(value & 0xffff);
     }
 
-    /** Copie les hauteurs arrondies dans l'ordre de stockage, sous un seul verrou. */
+    /** Copies the rounded heights in storage order, under a single lock. */
     public synchronized void copyQuantisedHeights(int[] destination) {
         if (destination.length != TILE_SIZE * TILE_SIZE) throw new IllegalArgumentException("Expected one height per cell");
         ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
@@ -229,12 +229,12 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
     }
 
-    /** Applique un thème préparé sans contourner les buffers d'annulation ni les événements différés. */
+    /** Applies a prepared theme without bypassing the undo buffers or the deferred events. */
     public synchronized void applyPreparedTheme(int[] terrains, Layer[] layers, byte[][] values) {
         applyThemePlanes(terrains, layers, values, null, null);
     }
 
-    /** Le relief et son thème utilisent le même masque, sans setters individuels. */
+    /** The relief and its theme use the same mask, without individual setters. */
     public synchronized void applyHeightThemeFlood(ByteBuffer data, Layer[] layers, byte[] values) {
         applyThemePlanes(null, layers, null, values, data);
     }
@@ -273,7 +273,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             BitSet bits = bit ? bitLayerData.get(layer) : null;
             byte[] layerBytes = bit ? null : layerData.get(layer);
             changed = false;
-            // L'ordre X/Y conserve les mutations successives des couches par chunk.
+            // The X/Y order preserves successive changes to bit per chunk layers
             for (int x = 0; x < TILE_SIZE; x++) for (int y = 0; y < TILE_SIZE; y++) {
                 int index = x | y << TILE_SIZE_BITS;
                 if (data != null && (data.get(64 + area * 5 + index) & 1) == 0) continue;
@@ -493,7 +493,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
             return;
         }
-        // Le repli utilise les mêmes paramètres et les setters habituels, sans reprendre le geste.
+        // The fallback uses the same parameters and the usual setters, without restarting the stroke
         for (int dx = 0; dx < width; dx++) for (int dy = 0; dy < height; dy++) {
             float strength = strengths[offset + dx * stride + dy];
             if (!(strength > 0f)) continue;
@@ -550,7 +550,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
     }
 
-    /** Snapshot compact des valeurs de peinture et de la présence des cellules. */
+    /** A compact snapshot of the paint values and the presence of the cells. */
     synchronized void copyFloodPaint(ByteBuffer buffer, int offset, int stride, int area, Layer layer) {
         copyFloodPaintPlanes(buffer, offset, stride, 64, 64 + area, layer);
     }
@@ -570,7 +570,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
     }
 
-    /** Applique le même plan muté en Rust sans répéter les setters ni les recherches de couches. */
+    /** Applies the plane changed in Rust without repeating the setters or the layer lookups. */
     synchronized void applyFloodPaint(ByteBuffer buffer, int offset, int stride, int area, Layer layer) {
         applyFloodPaintPlanes(buffer, offset, stride, 64, 64 + area, layer, false);
     }
@@ -612,14 +612,14 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (changed) { if (layer == null) terrainChanged(); else layerDataChanged(layer); }
     }
 
-    /** Copie les hauteurs quantifiées sous un seul verrou, sans exposer le stockage interne. */
+    /** Copies the quantised heights under a single lock, without exposing the internal storage. */
     synchronized void copyHeightFlood(ByteBuffer data) {
         ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++)
             data.putInt(64 + i * 4, Math.round((tall ? tallHeightMap[i] : heightMap[i] & 65535) / 256f + minHeight));
     }
 
-    /** Écriture groupée du niveau constant, avec les mêmes conversions que setHeight. */
+    /** Writes a constant level in bulk, with the same conversions as setHeight. */
     synchronized void applyHeightFlood(ByteBuffer data, int level) {
         applyHeightFlood(data, level, 64 + TILE_SIZE * TILE_SIZE * 4);
     }
@@ -636,19 +636,19 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (changed) heightMapChanged();
     }
 
-    /** Relief et peinture utilisent les mêmes buffers et un seul verrou par tuile. */
+    /** Relief and paint use the same buffers and a single lock per tile. */
     synchronized void copyHeightPaintFlood(ByteBuffer data, Layer layer) {
         copyHeightFlood(data);
         copyFloodPaintPlanes(data, 0, TILE_SIZE, 64 + 16384 * 4, 64 + 16384 * 5, layer);
     }
 
-    /** Applique les deux plans avec leurs masques, en conservant le COW et les événements. */
+    /** Applies both planes with their masks, preserving copy-on-write and events. */
     synchronized void applyHeightPaintFlood(ByteBuffer data, int level, Layer layer) {
         applyHeightFlood(data, level, 64 + 16384 * 5);
         applyFloodPaintPlanes(data, 0, TILE_SIZE, 64 + 16384 * 4, 64 + 16384 * 5, layer, true);
     }
 
-    /** Copie les trois plans nécessaires à l'inondation sous un seul verrou. */
+    /** Copies the three planes the flood fill needs under a single lock. */
     synchronized void copyFluidFlood(ByteBuffer data, int offset, int stride, int area) {
         ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP); ensureReadable(tall ? TALL_WATERLEVEL : WATERLEVEL); ensureReadable(BIT_LAYER_DATA);
         BitSet lava = bitLayerData.get(FloodWithLava.INSTANCE);
@@ -660,7 +660,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
     }
 
-    /** Applique le masque calculé en Rust en conservant les valeurs brutes, le COW et les notifications. */
+    /** Applies the mask computed in Rust, preserving the raw values, copy-on-write and notifications. */
     synchronized void applyFluidFlood(ByteBuffer data, int offset, int stride, int area, int mode) {
         if (eventInhibitionCounter == 0) throw new IllegalStateException("Fluid flood requires inhibited events");
         ensureReadable(BIT_LAYER_DATA);
@@ -749,7 +749,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         applyRawHeightRegion(x, y, width, height, buffer, offset, stride, 32, mask, area);
     }
 
-    // Masque : bit 0 pour la hauteur, bit 1 pour le terrain. Une seule transaction COW par tuile.
+    // Mask: bit 0 for the height, bit 1 for the terrain. A single copy-on-write transaction per tile
     void applyShapingRegion(int x, int y, int width, int height, ByteBuffer data, int offset, int stride,
                             int mask, int area, Terrain material) {
         checkHeightRegion(x, y, width, height, area, offset, stride);
@@ -783,7 +783,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
     }
 
-    // Application commune aux traitements avec voisins ; aucune lecture d'objet par cellule après le JNI.
+    // Shared by the operations that use neighbours; no object is read per cell after the JNI call
     void applyRawHeightRegion(int x, int y, int width, int height, ByteBuffer buffer, int offset, int stride,
                               int dataOffset, int mask, int area) {
         checkHeightRegion(x, y, width, height, area, offset, stride);
@@ -1924,7 +1924,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         return (chunks == null || chunks.length() <= 64) && (blocks == null || blocks.length() <= 16384);
     }
 
-    /** Masque de 2 048 octets, bit x + y * 128 ; aucun tirage aléatoire n'est refait lors du repli. */
+    /** A 2,048 byte mask, bit x + y * 128; no random draw is repeated by the fallback. */
     public boolean editSelectionMask(byte[] mask, boolean add) {
         final int flags;
         synchronized (this) {
@@ -3344,7 +3344,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         boolean bit = size == DataSize.BIT || size == DataSize.BIT_PER_CHUNK;
         if ((!bit && size != NIBBLE && size != BYTE) || value < 0 || value > size.maxValue) return false;
         ensureReadable(bit ? BIT_LAYER_DATA : LAYER_DATA);
-        // Les setters ne créent pas de couche absente quand la valeur est celle par défaut.
+        // The setters do not create an absent layer when the value is the default
         if (bit ? !bitLayerData.containsKey(layer) && value == 0
                 : !layerData.containsKey(layer) && value == layer.getDefaultValue()) return true;
         ByteBuffer buffer = LayerEditAccess.constant(size == DataSize.BIT_PER_CHUNK ? 8 : 128,

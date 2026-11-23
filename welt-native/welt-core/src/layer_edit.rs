@@ -60,7 +60,7 @@ pub fn edit_masked(data: &mut [u8]) -> Result<(), WeltError> {
             writes += 1;
         }
     }
-    // Compter les setters demandés, même si la valeur stockée ne change pas.
+    // Count the setters called, even when the stored value does not change
     data[36..40].copy_from_slice(&writes.to_le_bytes());
     Ok(())
 }

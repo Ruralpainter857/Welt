@@ -1,99 +1,96 @@
 package org.pepsoft.worldpainter.nativeapi;
 
 /**
- * Déclarations natives du pont Welt vers le cœur Rust {@code welt_core}
- * ({@code welt-native/welt-core/src/jni.rs}, —, ).
+ * Native declarations of the bridge to the Rust core library {@code welt_core}
+ * (implemented in {@code welt-native/welt-core/src/jni.rs}).
  *
- * <p><strong>Convention de retour</strong> :</p>
+ * <p><strong>Return conventions</strong>:</p>
  * <ul>
- *     <li>Les fonctions natives sont <em>pures, synchrones et bulk par
- *     tuile/zone</em> — jamais d'appel pixel par pixel à travers JNI.</li>
- *     <li>Sur panic interne du Rust : {@code java.lang.RuntimeException} levée
- *     côté JVM et retour {@link #JNI_ERROR} ({@code -1}).</li>
- *     <li>Sinon, les « checks » retournent un code {@link #WELT_ERROR_OK}…
- *     {@code WELT_ERROR_INTERNAL} (sans exception) : l'appelant décide.</li>
+ *     <li>Native functions are <em>pure, synchronous and work on whole tiles or
+ *     areas</em>; nothing crosses JNI pixel by pixel.</li>
+ *     <li>If Rust panics, a {@code java.lang.RuntimeException} is thrown in the
+ *     JVM and {@link #JNI_ERROR} ({@code -1}) is returned.</li>
+ *     <li>Otherwise checks return a code from {@link #WELT_ERROR_OK} to
+ *     {@code WELT_ERROR_INTERNAL}, without an exception, and the caller
+ *     decides what to do.</li>
  * </ul>
  *
- * <p><strong>Chargement</strong> : le bloc statique délègue à
- * {@code NativeLoader.ensureLoaded()} (extraction depuis le classpath
- * {@code natives/<os>-<arch>/} vers un répertoire temporaire, puis
- * {@code System.load}) — l'unique point de {@code System.load} autorisé
- * . Ne toucher à cette classe QUE si le flag correspondant de
- * {@code Native} ({@code wp.native.gen}/{@code wp.native.render}/
- * {@code wp.native.export}) a confirmé que la lib est disponible : l'échec du
- * chargement déclenche {@code NoClassDefFoundError} à l'initialisation.</p>
+ * <p><strong>Loading</strong>: the static initialiser calls
+ * {@code NativeLoader.ensureLoaded()}, which extracts the library from
+ * {@code natives/<os>-<arch>/} on the classpath to a temporary directory and
+ * loads it. Only use this class once the matching switch of {@code Native}
+ * ({@code wp.native.gen}, {@code wp.native.render} or {@code wp.native.export})
+ * has confirmed that the library is available: if loading fails, initialising
+ * the class throws {@code NoClassDefFoundError}.</p>
  *
- * <p>: les méthodes sont {@code static} — l'ABI JNI reçoit
- * {@code jclass} comme second paramètre, conformément aux signatures Rust
- * {@code (env, jclass, ...)} de {@code jni.rs}.</p>
+ * <p>The methods are {@code static}, so the JNI functions receive a
+ * {@code jclass} as second parameter, matching the {@code (env, jclass, ...)}
+ * signatures in {@code jni.rs}.</p>
  */
 public final class WpNative {
     /**
-     * Version attendue du pont natif. Doit correspondre à la valeur retournée
-     * par {@link #nativeVersion()} (miroir Rust : {@code jni::NATIVE_VERSION}).
+     * The expected version of the native bridge, which {@link #nativeVersion()}
+     * must return (Rust counterpart: {@code jni::NATIVE_VERSION}).
      */
     public static final int EXPECTED_NATIVE_VERSION = 1;
 
     /**
-     * Version du contrat de layout {@code WpTileView}
-     * (miroir Rust : {@code abi::WP_TILE_VIEW_ABI_VERSION}).
+     * The version of the {@code WpTileView} layout contract (Rust counterpart:
+     * {@code abi::WP_TILE_VIEW_ABI_VERSION}).
      */
     public static final int WP_TILE_VIEW_ABI_VERSION = 1;
 
     /**
-     * Code {@code WeltError::Ok} (miroir Rust : {@code welt-core/src/error.rs}).
-     * Aucune erreur.
+     * Code {@code WeltError::Ok} (Rust counterpart: {@code welt-core/src/error.rs}):
+     * no error.
      */
     public static final int WELT_ERROR_OK = 0;
 
-    /** Code {@code WeltError::NullPointer} : un pointeur obligatoire était {@code null}. */
+    /** Code {@code WeltError::NullPointer}: a required pointer was {@code null}. */
     public static final int WELT_ERROR_NULL_POINTER = 1;
 
-    /** Code {@code WeltError::IllegalArgument} : un argument viole un invariant documenté. */
+    /** Code {@code WeltError::IllegalArgument}: an argument violates a documented invariant. */
     public static final int WELT_ERROR_ILLEGAL_ARGUMENT = 2;
 
-    /** Code {@code WeltError::Internal} : erreur interne inattendue. */
+    /** Code {@code WeltError::Internal}: an unexpected internal error. */
     public static final int WELT_ERROR_INTERNAL = 3;
 
     /**
-     * Retour d'un export après qu'une exception a été levée vers la JVM
-     * (: panic Rust → {@code RuntimeException}, retour {@code -1}).
+     * Returned by an export after it has thrown an exception in the JVM (a Rust
+     * panic becomes a {@code RuntimeException}).
      */
     public static final int JNI_ERROR = -1;
 
     static {
-        // NativeLoader (livré par l'intégration) charge « welt_core »:
-        // c'est l'unique point de System.load du fork .
         NativeLoader.ensureLoaded();
     }
 
     /**
-     * Version du pont natif Welt ({@code 1} en ).
+     * The version of the native bridge.
      *
-     * @return La version du pont natif, ≥ 1.
-     * @throws java.lang.RuntimeException Sur panic interne du Rust (retour
+     * @return The version of the native bridge, at least 1.
+     * @throws java.lang.RuntimeException If Rust panics (returning
      *     {@link #JNI_ERROR}).
      */
     public static native int nativeVersion();
 
     /**
-     * Valide les invariants de tailles du contrat {@code WpTileView}
-     *: chaque longueur doit être {@code 0} (donnée absente) ou un
-     * multiple positif de {@code TILE_SIZE * TILE_SIZE} (16 384 — une tuile,
-     * ou plusieurs tuiles pour un buffer plat de zone). Les longueurs
-     * négatives sont rejetées.
+     * Check the length invariants of the {@code WpTileView} contract: each
+     * length must be {@code 0} (data absent) or a positive multiple of
+     * {@code TILE_SIZE * TILE_SIZE} (16,384: one tile, or several tiles for a
+     * flat area buffer). Negative lengths are rejected.
      *
-     * @param heightsLen Longueur du buffer de hauteurs (en entrées).
-     * @param terrainLen Longueur du buffer de terrains (en entrées).
-     * @param waterLen Longueur du buffer de niveaux d'eau (en entrées).
-     * @return {@link #WELT_ERROR_OK} si les invariants tiennent, sinon
-     *     {@link #WELT_ERROR_ILLEGAL_ARGUMENT} — sans exception.
-     * @throws java.lang.RuntimeException Sur panic interne du Rust (retour
+     * @param heightsLen The length of the height buffer, in entries.
+     * @param terrainLen The length of the terrain buffer, in entries.
+     * @param waterLen The length of the water level buffer, in entries.
+     * @return {@link #WELT_ERROR_OK} if the invariants hold, and
+     *     {@link #WELT_ERROR_ILLEGAL_ARGUMENT} otherwise, without an exception.
+     * @throws java.lang.RuntimeException If Rust panics (returning
      *     {@link #JNI_ERROR}).
      */
     public static native int nativeTileViewCheck(int heightsLen, int terrainLen, int waterLen);
 
     private WpNative() {
-        // Classe utilitaire, non instanciable.
+        // Utility class
     }
 }

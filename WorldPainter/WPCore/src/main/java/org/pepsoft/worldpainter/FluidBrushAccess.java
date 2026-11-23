@@ -90,7 +90,7 @@ public final class FluidBrushAccess {
         }
     }
 
-    // ABI WLFB v1 : en-tête 64 octets, forces X-major, eau row-major, lave de la tuile entière.
+    // ABI WLFB v1: a 64 byte header, X-major strengths, row-major water, and the lava of the whole tile
     static Scratch edit(int x, int y, int width, int height, float[] strengths, int offset, int stride,
                         int rawLevel, boolean reset, byte[] water, short[] tallWater, BitSet lava) {
         Scratch scratch = BUFFER.get(); ByteBuffer buffer = scratch.buffer;

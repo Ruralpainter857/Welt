@@ -244,7 +244,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct doit rester accessible en écriture et exclusif pendant cet appel.
+/// The direct buffer must remain writable and exclusive for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeSmoothCompactRegion(
     env: *mut JNIEnv,
@@ -278,7 +278,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct doit rester accessible en écriture et exclusif pendant cet appel.
+/// The direct buffer must remain writable and exclusive for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeErodeCompactRegion(
     env: *mut JNIEnv,
@@ -312,7 +312,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit rester accessible en écriture et exclusif pendant l'appel.
+/// The direct Java buffer must remain writable and exclusive for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeEditMaskedPlane(
     env: *mut JNIEnv,
@@ -346,7 +346,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit rester accessible en écriture et exclusif pendant l'appel.
+/// The direct Java buffer must remain writable and exclusive for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeEditNibbleBrush(
     env: *mut JNIEnv,
@@ -380,7 +380,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit rester accessible en écriture et exclusif pendant l'appel.
+/// The direct Java buffer must remain writable and exclusive for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeEditFluidBrush(
     env: *mut JNIEnv,
@@ -414,7 +414,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit être accessible en écriture et exclusif pendant cet appel.
+/// The direct Java buffer must be writable and exclusive for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeEditHeightPlane(
     env: *mut JNIEnv,
@@ -448,7 +448,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit rester accessible en écriture et exclusif pendant l'appel.
+/// The direct Java buffer must remain writable and exclusive for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeEditLayerPlanes(
     env: *mut JNIEnv,
@@ -480,7 +480,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit être accessible en écriture et exclusif pendant cet appel.
+/// The direct Java buffer must be writable and exclusive for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeBakeAutoBiomes(
     env: *mut JNIEnv,
@@ -511,7 +511,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit rester accessible en écriture et exclusif pendant cet appel.
+/// The direct Java buffer must remain writable and exclusive for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeResizeVerticalTile(
     env: *mut JNIEnv,
@@ -4707,7 +4707,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct doit rester exclusif et accessible pendant cet appel.
+/// The direct buffer must remain exclusive and accessible for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeShapePyramidRegion(
     env: *mut JNIEnv,
@@ -4741,7 +4741,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit rester exclusif et accessible pendant cet appel.
+/// The direct Java buffer must remain exclusive and accessible for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeEditRiverRegion(
     env: *mut JNIEnv,
@@ -4779,7 +4779,7 @@ thread_local! {
 }
 
 /// # Safety
-/// Le tampon Java direct doit rester exclusif et accessible pendant cet appel.
+/// The direct Java buffer must remain exclusive and accessible for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeFloodFluidRegion(
     env: *mut JNIEnv,
@@ -4849,7 +4849,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit rester exclusif et accessible pendant cet appel.
+/// The direct Java buffer must remain exclusive and accessible for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeFloodHeightRegion(
     env: *mut JNIEnv,
@@ -4885,7 +4885,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// # Safety
-/// Le tampon direct Java doit rester exclusif et accessible pendant cet appel.
+/// The direct Java buffer must remain exclusive and accessible for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeFloodPaintRegion(
     env: *mut JNIEnv,

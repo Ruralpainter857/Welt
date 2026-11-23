@@ -9,7 +9,7 @@ import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
-/** Mesure le copier-coller complet, notifications comprises, sans le rafraîchissement graphique. */
+/** Measures a complete copy and paste, including notifications but not repainting. */
 public final class SelectionCopyBenchmark {
     static final Layer CHUNK = new Layer("welt.test.copy.chunk", "Chunk", "", Layer.DataSize.BIT_PER_CHUNK, false, 30) {};
     static final Layer DEFAULT = new Layer("welt.test.copy.default", "Default", "", Layer.DataSize.NIBBLE, false, 31) {

@@ -1,4 +1,4 @@
-//! Bulk kernel for `NoiseHeightMap.getValue(x, y)` .
+//! Bulk kernel for `NoiseHeightMap.getValue(x, y)`.
 //!
 //! The caller supplies the effective Perlin seed (`NoiseHeightMap.seed +
 //! seedOffset` after Java's `setSeed`); the native kernel owns one noise

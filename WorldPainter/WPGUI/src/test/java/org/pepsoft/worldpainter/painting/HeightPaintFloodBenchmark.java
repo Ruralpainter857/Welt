@@ -4,7 +4,7 @@ import org.pepsoft.worldpainter.Dimension;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 
-/** Mesure le relief et la peinture dans la même action utilisateur, notifications incluses. */
+/** Measures relief and paint in the same user action, including notifications. */
 public final class HeightPaintFloodBenchmark {
     static void fill(Dimension d, int x, int y, boolean rust, Paint paint) {
         System.setProperty(Native.GEN_KEY, Boolean.toString(rust)); d.setEventsInhibited(true);

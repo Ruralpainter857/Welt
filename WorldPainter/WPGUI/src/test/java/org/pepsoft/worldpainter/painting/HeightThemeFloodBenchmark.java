@@ -5,7 +5,7 @@ import org.pepsoft.worldpainter.themes.SimpleTheme;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 
-/** Mesure le remplissage et son thème complet sur des tuiles existantes. */
+/** Measures the fill and its complete theme on existing tiles. */
 public final class HeightThemeFloodBenchmark {
     static Dimension fixture() {
         Dimension d = FluidFloodBenchmark.fixture(4);

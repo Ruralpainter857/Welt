@@ -4,7 +4,7 @@ import java.nio.*;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
-/** WLPF v1 : valeurs et présence réutilisées pour l'exploration et l'application groupées. */
+/** WLPF v1: values and presence, reused to explore and then apply in bulk. */
 public final class PaintFloodAccess {
     private PaintFloodAccess() { }
     public static final int EQUAL = 0, RAISE = 1, ERASE = 2;
@@ -29,7 +29,7 @@ public final class PaintFloodAccess {
         for (int i = 0; i < 64; i += 8) data.putLong(i, 0);
         data.putInt(0, 0x46504c57).putInt(4, 1).putInt(8, width).putInt(12, (int) h).putInt(16, sx - (int) ox)
                 .putInt(20, sy - (int) oy).putInt(24, mode).putInt(28, target).putInt(32, bits);
-        // Les couches traversent aussi les trous à leur valeur par défaut, comme Dimension.getLayerValueAt.
+        // Layers also cross holes at their default value, as Dimension.getLayerValueAt does
         int defaults = layer == null || bits == 1 ? 0 : layer.getDefaultValue();
         for (int i = 0; i < area; i++) data.put(64 + i, (byte) defaults).put(64 + area + i, (byte) (layer == null ? 0 : 1));
         for (Tile tile : dimension.getTiles()) tile.copyFloodPaint(data, (tile.getX() * 128 - (int) ox) + (tile.getY() * 128 - (int) oy) * width, width, area, layer);

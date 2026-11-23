@@ -1,6 +1,6 @@
-//! Welt core : bruit bit-exact (PerlinNoise/FastPerlin/UnsafeRandom/RandomField),
-//! LCG java.util.Random, ABI WpTileView, mapping d'erreurs et exports JNI du fork Welt.
-//! Voir et .
+//! The Welt core library: bit exact noise (PerlinNoise, FastPerlin, UnsafeRandom,
+//! RandomField), the java.util.Random generator, the WpTileView ABI, error
+//! mapping, the JNI exports, and the editing kernels shared by the other crates.
 
 pub mod abi;
 pub mod auto_biome;
@@ -16,8 +16,6 @@ pub mod fluid_flood;
 pub mod height_edit;
 pub mod height_flood;
 pub mod jni;
-pub mod jni_export;
-pub mod jni_gen;
 pub mod layer_edit;
 pub mod line_raster;
 pub mod material_field;

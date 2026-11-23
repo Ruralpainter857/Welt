@@ -1,4 +1,4 @@
-//! WLPY v1 : hauteurs X-major et masque hauteur/terrain, traités sans copie JNI.
+//! WLPY v1: X-major heights and a height and terrain mask, processed without JNI copies.
 
 pub const MAX_BYTES: usize = 32 + 1023 * 1023 * 5;
 fn int(data: &[u8], offset: usize) -> i32 {

@@ -123,7 +123,7 @@ pub fn edit(data: &mut [u8]) -> Result<(), &'static str> {
             } else if add {
                 old | mask
             } else if whole {
-                // Au pinceau, Java conserve les bits déjà présents sous une sélection de chunk.
+                // When painting, Java keeps the bits already set under a chunk selection
                 if brush {
                     old | !mask
                 } else {

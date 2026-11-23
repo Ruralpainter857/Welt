@@ -1,4 +1,4 @@
-//! Bulk column kernel for the `FrostExporter` ADD_FEATURES pass .
+//! Bulk column kernel for the `FrostExporter` ADD_FEATURES pass.
 //!
 //! Java adapts `Material` and `Dimension` snapshots to compact flags, supplies
 //! its already-drawn random snow thickness for MODE_RANDOM, then applies the

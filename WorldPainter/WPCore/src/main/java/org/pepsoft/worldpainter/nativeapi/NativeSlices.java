@@ -1,6 +1,6 @@
 /*
- * WorldPainter - une application de peinture de cartes pour Minecraft.
- * Copyright (C) 2025 le projet Welt et contributeurs de WorldPainter.
+ * WorldPainter - a map painting application for Minecraft.
+ * Copyright (C) 2025 the Welt project and the WorldPainter contributors.
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -433,7 +433,7 @@ public final class NativeSlices {
 
     private static native int nativeEditLayerPlanes(ByteBuffer buffer, int length);
 
-    /** WLPY v1 : accès direct exclusif pendant une transaction de modelage. */
+    /** WLPY v1: exclusive direct access for the duration of a sculpting transaction. */
     public static boolean shapePyramidRegion(ByteBuffer buffer) {
         if (!Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()
                 || buffer == null || !buffer.isDirect() || buffer.isReadOnly()
@@ -444,7 +444,7 @@ public final class NativeSlices {
 
     private static native int nativeShapePyramidRegion(ByteBuffer buffer, int length);
 
-    /** Exploration et mutation de la peinture dans un même tampon de zone. */
+    /** Explores and changes the paint in a single area buffer. */
     public static boolean floodPaintRegion(ByteBuffer buffer) {
         if (!Native.isGenEnabled() || !NativeLoader.areSlicesAvailable() || buffer == null || !buffer.isDirect()
                 || buffer.isReadOnly() || buffer.position() != 0 || buffer.limit() < 66 || buffer.limit() > 64 + 65536 * 2) return false;
@@ -497,7 +497,7 @@ public final class NativeSlices {
     }
     private static native int nativeCopySelectionPlanes(ByteBuffer buffer, int length);
 
-    /** WLFH v1/v2 : relief, peinture et frontière d'une tuile dans un tampon exclusif. */
+    /** WLFH v1/v2: the relief, paint and boundary of a tile in an exclusive buffer. */
     public static boolean floodHeightRegion(ByteBuffer buffer) {
         if (!Native.isGenEnabled() || !NativeLoader.areSlicesAvailable() || buffer == null || !buffer.isDirect()
                 || buffer.isReadOnly() || buffer.position() != 0 || (buffer.limit() != 84032 && buffer.limit() != 100416)) return false;
@@ -505,7 +505,7 @@ public final class NativeSlices {
     }
     private static native int nativeFloodHeightRegion(ByteBuffer buffer, int length);
 
-    /** Une seule transition JNI pour l'exploration et les mutations fluides d'une zone. */
+    /** A single JNI transition to explore an area and change its fluids. */
     public static boolean floodFluidRegion(ByteBuffer buffer) {
         if (!Native.isGenEnabled() || !NativeLoader.areSlicesAvailable() || buffer == null || !buffer.isDirect()
                 || buffer.isReadOnly() || buffer.position() != 0 || buffer.limit() < 74 || buffer.limit() > 64 + 65536 * 10) return false;

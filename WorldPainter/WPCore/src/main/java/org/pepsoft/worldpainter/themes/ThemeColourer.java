@@ -13,77 +13,33 @@ import java.util.Map;
 import java.util.SortedMap;
 
 /**
- * Seam "couleurs" de {@link SimpleTheme} — le côté « apparence » (partie 2, rendu)
- * du thème, extrait en (plan {@code } §3,
- * seam « Blocs par thème »; {@code } §3/§4.5).
+ * The appearance side of {@link SimpleTheme}: what a theme contributes to how a tile looks.
  *
- * <p><strong>Rôle de la seam.</strong> {@link SimpleTheme} est le seul vrai point de
- * contention inter-parties du portage Welt: le partie 2 (rendu / peinture interactive,
- * crate {@code welt-render}) et le partie 3 (export blocs, crate {@code welt-export})
- * portent chacun un côté de la classe. Cette interface fige le contrat « côté couleurs »
- * que le partie 2 consomme et remplace derrière son bridge natif, sans que le partie 3
- * n'ait à toucher au même fichier. Elle est purement additive : aucun consommateur
- * existant n'est modifié, {@link SimpleTheme} continue d'implémenter {@link Theme} et
- * d'être utilisé concrètement partout où il l'était.
- *
- * <p><strong>Réalité de ce codebase.</strong> Contrairement à une idée répandue,
- * {@link SimpleTheme} ne possède pas de surcharges {@code getColour(...)} : ce sont
- * {@code Terrain.getColour(long, int, int, float, int, Platform, ColourScheme)} et les
- * {@code LayerRenderer}s de {@code layers.renderers} qui calculent les couleurs RGB,
- * <em>à partir de l'état que le thème a peint dans la tuile</em>. La contribution du
- * thème au flux « couleurs » est donc :
+ * <p>A theme does not compute colours itself. {@code Terrain.getColour(...)} and the layer renderers compute them from
+ * the state the theme paints into the tile. What the theme contributes is:
  * <ol>
- * <li>la sélection du terrain par coordonnée — {@link #getTerrain(int, int, int)},
- * randomisée au {@code PerlinNoise} (c'est le calcul à haut trafic visé par le:
- * « SimpleTheme calcule les couleurs avec du PerlinNoise !») ;</li>
- * <li>la peinture de cet état dans la tuile — {@link #apply(Tile, int, int)} écrit le
- * terrain (→ couleur du pixel via {@code TileRenderer.getPixelColour},
- * TileRenderer.java:374-384) et les niveaux de couches (→ rendu des
- * {@code LayerRenderer}s, TileRenderer.java:390 sqq.) ;</li>
- * <li>la configuration en lecture seule qui alimente ce calcul (plages de terrains,
- * drapeaux d'apparence, cartes de couches, valeurs discrètes, cadre de hauteurs,
- * graine).</li>
+ * <li>the choice of terrain for each coordinate, {@link #getTerrain(int, int, int)}, randomised with Perlin noise;</li>
+ * <li>painting that state into the tile, {@link #apply(Tile, int, int)}, which sets the terrain (which determines the
+ * pixel colour) and the layer values (which the layer renderers draw);</li>
+ * <li>the read only configuration that drives both: terrain ranges, appearance flags, layer maps, discrete values,
+ * height bounds and seed.</li>
  * </ol>
  *
- * <p><strong>Consommateurs (partie 2).</strong> La population de tuiles
- * ({@code HeightMapTileFactory.createTile}:127 et {@code applyTheme}:151-152), le
- * re-apply interactif après chaque coup de pinceau/opération
- * ({@code Dimension.applyTheme}:817-820, consommé par {@code painting.DimensionPainter}:434,
- * {@code painting.TerrainPaint}:129/138/152, {@code operations.*}: CreateMountain:137,
- * Flatten:62/78/95, Height:67, RaiseMountain:62, Smooth:75), l'aperçu d'import
- * ({@code importing.HeightMapImporter}:180-191) et les éditeurs de thèmes WPGUI
- * ({@code themes.impl.simple.SimpleThemeEditor}:93/107/110/112 en lecture). Le partie 3
- * consomme le <em>même</em> état peint à l'export ({@code WorldPainterChunkFactory}:180/252
- * → {@code Terrain.getMaterial}:287/292/297/331) — d'où le partage documenté ci-dessous.
+ * <p>Tile creation, the theme being reapplied after each brush stroke or operation, the height map import preview and
+ * the theme editors use this side. Exports use the same painted state to choose blocks, which is why
+ * {@link ThemeBlockMapper} extends this interface rather than repeating these methods.
  *
- * <p><strong>Arbitrage des méthodes partagées.</strong> {@link #apply}, {@link #getTerrain},
- * les bornes de hauteurs, {@link #getSeed()}, {@link #getWaterHeight()} et la lecture de
- * configuration servent les deux flux (le terrain peint devient couleur côté partie 2 et
- * blocs/matériaux côté partie 3). Elles vivent dans cette interface — le seam principal —
- * car le consommateur majoritaire et le propriétaire du package {@code themes} est le
- * partie 2 (: « themes + themes.impl.fancy — côté couleur seulement
- * ({@code ThemeColourer}) ») ; {@link ThemeBlockMapper} <em>étend</em> la présente
- * interface pour en hériter, ce qui reste additif et évite toute duplication de
- * signature.
- *
- * <p><strong>Contrat immuable (critique pour la parité bit-exact).</strong>
+ * <p>Contract, which native implementations must follow exactly:
  * <ul>
- * <li>Les accesseurs de configuration ({@code get*}/{@code is*}) sont des lectures pures :
- * ils ne modifient jamais l'état de l'objet ni ne le remplacent ; les collections
- * retournées appartiennent à l'implémentation et ne doivent pas être mutées par
- * l'appelant sans passer par les mutateurs dédiés ;</li>
- * <li>{@link #getTerrain(int, int, int)} est une fonction de décision pure : mêmes
- * entrées (coordonnées, hauteur, graine, configuration) ⇒ même terrain, sans effet de
- * bord ni dépendance à un ordre d'appel. Le portage natif du partie 2 doit la reproduire
- * bit-exact (déterminisme du {@code PerlinNoise}, LCG {@code java.util.Random}) ;</li>
- * <li>{@link #apply(Tile, int, int)} est le point d'entrée « bulk-compatible » de la
- * peinture : il ne lit que la tuile et l'état du thème, et n'écrit que dans la tuile,
- * aux coordonnées demandées ;</li>
- * <li>les implémentations ne sont pas tenues d'être thread-safe (comme
- * {@link SimpleTheme}) : la coordination reste celle du modèle de threads existant ;</li>
- * <li>cette interface n'est PAS {@code Serializable}, par design : la forme sérialisée
- * de {@link SimpleTheme} reste gouvernée par {@link Theme} + son
- * {@code serialVersionUID} déclaré (1L) et n'est pas modifiée par l'extraction.</li>
+ * <li>The configuration accessors are pure reads. The collections they return belong to the implementation and must
+ * only be changed through the dedicated mutators.</li>
+ * <li>{@link #getTerrain(int, int, int)} is a pure function: the same coordinates, height, seed and configuration give
+ * the same terrain, regardless of the order of calls.</li>
+ * <li>{@link #apply(Tile, int, int)} only reads the tile and the theme, and only writes the tile at the requested
+ * coordinates.</li>
+ * <li>Implementations need not be thread safe, like {@link SimpleTheme}.</li>
+ * <li>This interface is deliberately not {@code Serializable}: the serialised form of {@link SimpleTheme} is governed
+ * by {@link Theme} and its declared {@code serialVersionUID}.</li>
  * </ul>
  *
  * @see ThemeBlockMapper
@@ -91,130 +47,95 @@ import java.util.SortedMap;
  */
 public interface ThemeColourer {
     /**
-     * Peint l'état du thème aux coordonnées données de la tuile : le terrain sélectionné
-     * (celui que le rendu convertira en couleur via {@code Terrain.getColour}) et les
-     * niveaux des couches dérivés des filtres (celui que les {@code LayerRenderer}s
-     * rendront). Les coordonnées sont relatives à la tuile, pas absolues.
+     * Paint the state of the theme at the specified coordinates of a tile: the selected terrain and the layer values
+     * derived from the filters. The coordinates are relative to the tile. The same contract as
+     * {@link Theme#apply(Tile, int, int)}.
      *
-     * <p>Contrat identique à {@link Theme#apply(Tile, int, int)} (même méthode, seam
-     * partie 2). Consommateurs: {@code HeightMapTileFactory}:127/152,
-     * {@code HeightMapImporter}:181/191, {@code Dimension.applyTheme} (opérations
-     * interactives du partie 2).
-     *
-     * @param tile la tuile à peindre
-     * @param x l'abscisse relative à la tuile
-     * @param y l'ordonnée relative à la tuile
+     * @param tile The tile to paint.
+     * @param x The X coordinate relative to the tile.
+     * @param y The Y coordinate relative to the tile.
      */
     void apply(Tile tile, int x, int y);
 
     /**
-     * Sélectionne le terrain pour une coordonnée et une hauteur — la fonction de
-     * décision « couleur/bloc » du thème : bandes de plages ({@code terrainRangesTable}),
-     * plages ({@link #isBeaches()}) autour de {@link #getWaterHeight()}, et
-     * randomisation {@code PerlinNoise} ({@link #isRandomise()}) quand elle est
-     * active. C'est le seul calcul à bruit du thème; le portage Rust du partie 2 doit
-     * le reproduire bit-exact.
+     * Select the terrain for a coordinate and height: the terrain ranges, beaches ({@link #isBeaches()}) around
+     * {@link #getWaterHeight()}, and Perlin noise randomisation ({@link #isRandomise()}) when enabled.
      *
-     * <p>L'appelant doit fournir une hauteur déjà ramenée dans
-     * [{@link #getMinHeight()}, {@link #getMaxHeight()} - 1], comme le fait
-     * {@link #apply(Tile, int, int)} (clamp avant l'appel). Historiquement
-     * {@code protected} dans {@link SimpleTheme} ; élargie à {@code public} pour
-     * implémenter cette seam (changement purement additif, sans effet sur le
-     * comportement ni la sérialisation).
+     * <p>The caller must pass a height already clamped to [{@link #getMinHeight()}, {@link #getMaxHeight()} - 1], as
+     * {@link #apply(Tile, int, int)} does.
      *
-     * @param x abscisse absolue du monde
-     * @param y ordonnée absolue du monde
-     * @param height la hauteur, déjà ramenée dans [{@link #getMinHeight()}, {@link #getMaxHeight()} - 1]
-     * @return le terrain sélectionné (jamais {@code null} si les plages sont intactes ;
-     *         {@link #apply} vérifie ce retour comme il le faisait avant)
+     * @param x The absolute X coordinate in the world.
+     * @param y The absolute Y coordinate in the world.
+     * @param height The height, already clamped to [{@link #getMinHeight()}, {@link #getMaxHeight()} - 1].
+     * @return The selected terrain; never {@code null} as long as the terrain ranges are intact.
      */
     Terrain getTerrain(int x, int y, int height);
 
     /**
-     * La graine du bruit {@code PerlinNoise} qui randomise la sélection de terrain.
-     * Déterminisme des deux flux (couleurs et blocs). Même signature que
-     * {@link Theme#getSeed()}.
+     * The seed of the Perlin noise that randomises the terrain selection. The same as {@link Theme#getSeed()}.
      *
-     * @return la graine du thème
+     * @return The seed of the theme.
      */
     long getSeed();
 
     /**
-     * Le niveau de l'eau : ancre des bandes de plage dans {@link #getTerrain} et
-     * repère des couleurs d'eau/ressaut de blocs dans les deux flux. Même signature
-     * que {@link Theme#getWaterHeight()}.
+     * The water level, around which {@link #getTerrain} places beaches. The same as {@link Theme#getWaterHeight()}.
      *
-     * @return la hauteur d'eau du thème
+     * @return The water height of the theme.
      */
     int getWaterHeight();
 
     /**
-     * La borne inférieure valide du cadre de hauteurs du thème. Même signature que
-     * {@link Theme#getMinHeight()}.
+     * The lowest valid height of the theme. The same as {@link Theme#getMinHeight()}.
      *
-     * @return la hauteur minimale
+     * @return The minimum height.
      */
     int getMinHeight();
 
     /**
-     * La borne supérieure (exclusive) valide du cadre de hauteurs du thème. Même
-     * signature que {@link Theme#getMaxHeight()}.
+     * The highest valid height of the theme, exclusive. The same as {@link Theme#getMaxHeight()}.
      *
-     * @return la hauteur maximale
+     * @return The maximum height.
      */
     int getMaxHeight();
 
     /**
-     * Indique si la sélection de terrain est randomisée au {@code PerlinNoise}
-     * (drapeau d'apparence lu par {@link #getTerrain} et les éditeurs de thèmes du
-     * partie 2).
+     * Whether the terrain selection is randomised with Perlin noise.
      *
-     * @return {@code true} si la randomisation est active
+     * @return {@code true} if the terrain selection is randomised.
      */
     boolean isRandomise();
 
     /**
-     * Indique si les plages de sable sont peintes autour du niveau de l'eau (drapeau
-     * d'apparence lu par {@link #getTerrain} et les éditeurs de thèmes du partie 2).
+     * Whether sand beaches are painted around the water level.
      *
-     * @return {@code true} si les plages sont actives
+     * @return {@code true} if beaches are painted.
      */
     boolean isBeaches();
 
     /**
-     * Les plages de terrains par hauteur : la configuration d'apparence qui décide
-     * quel terrain — donc quelle couleur côté rendu, quels blocs côté export — reçoit
-     * chaque coordonnée. Consommée en lecture par les éditeurs de thèmes (partie 2:
-     * {@code SimpleThemeEditor}:93) et par l'importeur d'export (partie 3:
-     * {@code JavaMapImporter}:133/162).
+     * The terrain for each height range, which decides the terrain, and therefore the colour and the exported blocks,
+     * of each coordinate.
      *
-     * @return la carte triée hauteur→terrain (propriété de l'implémentation ; ne pas
-     *         muter sans passer par {@link ThemeBlockMapper#setTerrainRanges(SortedMap)})
+     * @return The sorted map of heights to terrains. It belongs to the implementation; change it only through
+     *     {@link ThemeBlockMapper#setTerrainRanges(SortedMap)}.
      */
     SortedMap<Integer, Terrain> getTerrainRanges();
 
     /**
-     * La carte filtre→couche : chaque filtre sélectionné par hauteur fournit le niveau
-     * de couche peint par {@link #apply} — niveau ensuite rendu par les
-     * {@code LayerRenderer}s (partie 2) et transformé en blocs par les
-     * {@code LayerExporter}s (partie 3, p.ex. Frost→glace). Lue par les éditeurs de
-     * thèmes ({@code SimpleThemeEditor}:112).
+     * The layer for each filter: each filter selected by height provides the layer value painted by {@link #apply},
+     * which the layer renderers draw and the layer exporters turn into blocks.
      *
-     * @return la carte filtre→couche (peut être {@code null} ou vide ; propriété de
-     *         l'implémentation)
+     * @return The map of filters to layers. May be {@code null} or empty; it belongs to the implementation.
      */
     Map<Filter, Layer> getLayerMap();
 
     /**
-     * Les valeurs discrètes par couche : quand une couche y figure, son niveau peint
-     * devient la valeur discrète si le filtre passe le seuil (sinon la valeur par
-     * défaut de la couche) — calculé dans les caches de {@link SimpleTheme}
-     * (initCaches). Ex.: la valeur {@code Biome} saisie dans les dialogues du partie 2
-     * ({@code FloatingLayerDialog}:348, {@code TunnelLayerDialog}:640) devient le biome
-     * écrit à l'export.
+     * The discrete value for each layer: for a layer listed here, the painted value is the discrete value when the
+     * filter passes the threshold, and the default value of the layer otherwise. For instance a biome chosen in a
+     * layer dialog becomes the biome written by the export.
      *
-     * @return la carte couche→valeur discrète (peut être {@code null} ; propriété de
-     *         l'implémentation)
+     * @return The map of layers to discrete values. May be {@code null}; it belongs to the implementation.
      */
     Map<Layer, Integer> getDiscreteValues();
 }

@@ -124,16 +124,16 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                     } else {
                         lastBaseline = run.result.output;
                     }
-                    System.out.printf("Chunk capture %-8s round %d: %.3f s mural%n",
-                            capture ? "actif" : "inactif", round,
+                    System.out.printf("Chunk capture %-8s round %d: %.3f s wall clock%n",
+                            capture ? "on" : "off", round,
                             run.result.wallNanos / 1_000_000_000.0);
                 }
             }
             assertRegionsEqual("Java/capture", readRegions(lastBaseline), readRegions(lastCaptured));
             final long baselineMedian = median(baseline), capturedMedian = median(captured);
-            System.out.printf("Capture ABI sur export complet: Java %.3f s, capture %.3f s, "
-                            + "surcoût %.1f%%; préparation worker-cumulée %.3f s/run, "
-                            + "%d chunks, %d cellules, %d octets, %d replis; parité NBT vérifiée. Sorties: %s%n",
+            System.out.printf("ABI capture on a full export: Java %.3f s, capture %.3f s, "
+                            + "overhead %.1f%%; preparation summed over workers %.3f s/run, "
+                            + "%d chunks, %d cells, %d bytes, %d fallbacks; NBT parity verified. Output: %s%n",
                     baselineMedian / 1_000_000_000.0, capturedMedian / 1_000_000_000.0,
                     100.0 * ((double) capturedMedian / baselineMedian - 1.0),
                     preparationNanos / 5_000_000_000.0, chunks, cells, bytes, fallbacks, root);
@@ -181,10 +181,10 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                     readRegions(legacyOutput), readRegions(indexedOutput));
             final long legacyCaptureMedian = median(legacyCapture);
             final long indexedCaptureMedian = median(indexedCapture);
-            System.out.printf("Stockage palette compact A/B export complet: sans compact %.3f s, compact %.3f s, "
-                            + "ratio %.3fx; heap départ/pic/hausse %.1f/%.1f/%.1f vs %.1f/%.1f/%.1f MiB; "
-                            + "RSS départ/pic/hausse %s/%s/%s vs %s/%s/%s; "
-                            + "préparation %.3f / %.3f s cumulées; parité NBT sur %d chunks.%n",
+            System.out.printf("Compact palette storage A/B on a full export: plain %.3f s, compact %.3f s, "
+                            + "ratio %.3fx; heap start/peak/growth %.1f/%.1f/%.1f vs %.1f/%.1f/%.1f MiB; "
+                            + "RSS start/peak/growth %s/%s/%s vs %s/%s/%s; "
+                            + "preparation %.3f / %.3f s summed; NBT parity on %d chunks.%n",
                     legacyCaptureMedian / 1_000_000_000.0, indexedCaptureMedian / 1_000_000_000.0,
                     (double) legacyCaptureMedian / indexedCaptureMedian,
                     median(legacyHeapStarts) / 1048576.0, median(legacyHeapPeaks) / 1048576.0,
@@ -547,9 +547,9 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                 }
                 assertRegionsEqual("initial-height-cache", readRegions(uncachedOutput), readRegions(cachedOutput));
                 final long cachedMedian = median(cachedNanos), uncachedMedian = median(uncachedNanos);
-                System.out.printf("Cache de hauteur export complet: sans cache %.3f s, cache %.3f s, ratio %.3fx; "
-                                + "heap pic/hausse %.1f/%.1f vs %.1f/%.1f MiB; RSS pic/hausse %s/%s vs %s/%s; "
-                                + "essais sans cache %s, cache %s; parité NBT sur %d chunks.%n",
+                System.out.printf("Height cache on a full export: uncached %.3f s, cached %.3f s, ratio %.3fx; "
+                                + "heap peak/growth %.1f/%.1f vs %.1f/%.1f MiB; RSS peak/growth %s/%s vs %s/%s; "
+                                + "runs uncached %s, cached %s; NBT parity on %d chunks.%n",
                         uncachedMedian / 1_000_000_000.0, cachedMedian / 1_000_000_000.0,
                         (double) uncachedMedian / cachedMedian,
                         median(uncachedHeapPeaks) / 1048576.0, median(uncachedHeapGrowth) / 1048576.0,
@@ -597,10 +597,10 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
             assertRegionsEqual("rectangle/changed-frontier",
                     readRegions(rectangleOutput), readRegions(frontierOutput));
             final long rectangleMedian = median(rectangleNanos), frontierMedian = median(frontierNanos);
-            System.out.printf("Frontière de blocs export complet: rectangle %.3f s, frontière %.3f s, "
-                            + "ratio %.3fx; heap pic/hausse %.1f/%.1f vs %.1f/%.1f MiB; "
-                            + "RSS pic/hausse %s/%s vs %s/%s; mesures rectangle %s, frontière %s; "
-                            + "parité NBT sur %d chunks.%n",
+            System.out.printf("Block frontier on a full export: rectangle %.3f s, frontier %.3f s, "
+                            + "ratio %.3fx; heap peak/growth %.1f/%.1f vs %.1f/%.1f MiB; "
+                            + "RSS peak/growth %s/%s vs %s/%s; runs rectangle %s, frontier %s; "
+                            + "NBT parity on %d chunks.%n",
                     rectangleMedian / 1_000_000_000.0, frontierMedian / 1_000_000_000.0,
                     (double) rectangleMedian / frontierMedian,
                     median(rectangleHeapPeaks) / 1048576.0, median(rectangleHeapGrowth) / 1048576.0,
@@ -617,9 +617,9 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                 BlockPropertiesCalculator.resetFrontierProfile();
                 runExport(world, root, javaOnly, "frontier-profile-" + frontier, false);
                 final long[] profile = BlockPropertiesCalculator.frontierProfileSnapshot();
-                System.out.printf("Profil frontières %s: %d passes, %,d cellules rectangle, "
-                                + "%,d évaluées (%.1f%%), %,d modifications%n",
-                        frontier ? "actives" : "rectangle", profile[0], profile[1], profile[2],
+                System.out.printf("Frontier profile %s: %d passes, %,d rectangle cells, "
+                                + "%,d evaluated (%.1f%%), %,d changes%n",
+                        frontier ? "frontier" : "rectangle", profile[0], profile[1], profile[2],
                         profile[1] == 0 ? 0.0 : 100.0 * profile[2] / profile[1], profile[3]);
             }
             if (oldBlockPropertiesFrontierProfile == null) {
@@ -733,9 +733,9 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                             "profile-fluid-flow", false);
                     printTimings("fluid-flow-profile", -1, fluidProfile);
                     final long[] fluidProfileStats = NativeFluidFlow.profileSnapshot();
-                    System.out.printf("Passe fluide native: %d chunks natifs (%d snapshots, %d palettes live), "
-                                    + "%d replis Java; "
-                                    + "préparation %.3f s, JNI+Rust %.3f s, application %.3f s%n",
+                    System.out.printf("Native fluid pass: %d native chunks (%d snapshots, %d live palettes), "
+                                    + "%d Java fallbacks; "
+                                    + "preparation %.3f s, JNI and Rust %.3f s, applying %.3f s%n",
                             fluidProfileStats[0], fluidProfileStats[5], fluidProfileStats[6],
                             fluidProfileStats[1], fluidProfileStats[2] / 1_000_000_000.0,
                             fluidProfileStats[3] / 1_000_000_000.0, fluidProfileStats[4] / 1_000_000_000.0);
@@ -748,8 +748,8 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                             "profile-resources-fluid", false);
                     printTimings("resources-fluid-profile", -1, combinedProfile);
                     final long[] combinedFluidStats = NativeFluidFlow.profileSnapshot();
-                    System.out.printf("Passe fluide combinée: %d chunks natifs (%d snapshots, %d palettes live), "
-                                    + "%d replis Java; préparation %.3f s, JNI+Rust %.3f s, application %.3f s%n",
+                    System.out.printf("Combined fluid pass: %d native chunks (%d snapshots, %d live palettes), "
+                                    + "%d Java fallbacks; preparation %.3f s, JNI and Rust %.3f s, applying %.3f s%n",
                             combinedFluidStats[0], combinedFluidStats[5], combinedFluidStats[6],
                             combinedFluidStats[1], combinedFluidStats[2] / 1_000_000_000.0,
                             combinedFluidStats[3] / 1_000_000_000.0,
@@ -794,7 +794,7 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                 final Map<String, Map<Integer, byte[]>> candidate = readRegions(parityOutputs.get(mode.name));
                 assertRegionsEqual(comparisonBase + "/" + mode.name, baselineChunks, candidate);
                 System.out.println("Parity " + comparisonBase + "/" + mode.name + ": " + countChunks(candidate)
-                        + " chunks NBT décompressés identiques.");
+                        + " identical decompressed NBT chunks.");
             }
 
             if (Boolean.getBoolean("welt.export.captureCampaign")) {
@@ -825,19 +825,19 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                         } else {
                             lastBaseline = run.result.output;
                         }
-                        System.out.printf("Capture profiling %-8s round %d: %.3f s mural%s%n",
-                                capture ? "actif" : "inactif", round,
+                        System.out.printf("Capture profiling %-8s round %d: %.3f s wall clock%s%n",
+                                capture ? "on" : "off", round,
                                 run.result.wallNanos / 1_000_000_000.0,
-                                capture ? String.format("; préparation %.3f s, %d chunks, %d cellules, %d octets, %d replis Java",
+                                capture ? String.format("; preparation %.3f s, %d chunks, %d cells, %d bytes, %d Java fallbacks",
                                         run.profile.nanos / 1_000_000_000.0, run.profile.chunks,
                                         run.profile.cells, run.profile.encodedBytes, run.profile.fallbacks) : "");
                     }
                 }
                 assertRegionsEqual("Java/capture", readRegions(lastBaseline), readRegions(lastCaptured));
                 final long baseMedian = median(baselineNanos), captureMedian = median(capturedNanos);
-                System.out.printf("Capture buffer sur export complet: médiane Java %.3f s, capture %.3f s, "
-                                + "surcoût %.1f%%; préparation interne moyenne %.3f s sur 5 runs "
-                                + "(%d chunks, %d cellules, %d octets, %d replis). Parité NBT vérifiée.%n",
+                System.out.printf("Buffer capture on a full export: Java median %.3f s, capture %.3f s, "
+                                + "overhead %.1f%%; mean internal preparation %.3f s over 5 runs "
+                                + "(%d chunks, %d cells, %d bytes, %d fallbacks). NBT parity verified.%n",
                         baseMedian / 1_000_000_000.0, captureMedian / 1_000_000_000.0,
                         100.0 * ((double) captureMedian / baseMedian - 1.0),
                         profiledCaptureNanos / 5_000_000_000.0, profiledChunks, profiledCells,
@@ -845,11 +845,11 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
             }
 
             final long javaMedian = median(measuredWallNanos.get(comparisonBase));
-            System.out.printf("Résultats exports complets (5 mesures, %d worker(s) fixes) :%n", workerCount);
+            System.out.printf("Full export results (5 runs, %d fixed worker(s)):%n", workerCount);
             for (Mode mode : modes) {
                 final long modeMedian = median(measuredWallNanos.get(mode.name));
-                System.out.printf("  %-16s médiane %.3f s; ratio %s/Welt %.3fx; "
-                                + "heap pic/hausse %.1f/%.1f MiB; RSS pic/hausse %s/%s; essais %s%n",
+                System.out.printf("  %-16s median %.3f s; ratio %s/Welt %.3fx; "
+                                + "heap peak/growth %.1f/%.1f MiB; RSS peak/growth %s/%s; runs %s%n",
                         mode.name, modeMedian / 1_000_000_000.0,
                         comparisonBase, (double) javaMedian / modeMedian,
                         median(measuredHeapPeaks.get(mode.name)) / 1048576.0,
@@ -858,7 +858,7 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                         formatMiB(medianAvailable(measuredRssGrowth.get(mode.name))),
                         seconds(measuredWallNanos.get(mode.name)));
             }
-            System.out.println("Fichiers, sorties et éventuel JFR conservés sous " + root);
+            System.out.println("Files, output and any JFR recording kept in " + root);
         } finally {
             restore("user.home", oldHome);
             restore("org.pepsoft.worldpainter.threads", oldThreads);
@@ -1215,14 +1215,14 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
         final Map<String, Long> stages = new HashMap<>();
         result.stats.values().forEach(dimension -> dimension.timings.forEach((stage, duration) ->
                 stages.merge(String.valueOf(stage), duration.get(), Long::sum)));
-        System.out.printf("Export %-16s round %d: %.3f s mural", mode, round,
+        System.out.printf("Export %-16s round %d: %.3f s wall clock", mode, round,
                 result.wallNanos / 1_000_000_000.0);
-        System.out.printf("; heap pic %.1f MiB (+%.1f MiB)",
+        System.out.printf("; heap peak %.1f MiB (+%.1f MiB)",
                 result.peakHeapBytes / 1048576.0, result.peakHeapGrowthBytes() / 1048576.0);
-        System.out.printf("; RSS pic %s (+%s)", formatMiB(result.peakRssBytes),
+        System.out.printf("; RSS peak %s (+%s)", formatMiB(result.peakRssBytes),
                 formatMiB(result.peakRssGrowthBytes()));
         stages.entrySet().stream().sorted(Map.Entry.comparingByValue(Comparator.reverseOrder()))
-                .forEach(entry -> System.out.printf("; %s %.3f s CPU cumulé",
+                .forEach(entry -> System.out.printf("; %s %.3f s CPU summed",
                         entry.getKey(), entry.getValue() / 1_000_000_000.0));
         if (result.jfr != null) System.out.print("; JFR=" + result.jfr);
         System.out.println();

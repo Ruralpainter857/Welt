@@ -6,7 +6,7 @@ import java.nio.ByteOrder;
 import static org.pepsoft.worldpainter.biomeschemes.Minecraft1_21Biomes.*;
 
 final class AutoBiomeAccess {
-    // ABI v1 : en-tête de 64 octets, puis profondeur, flags, biome courant et biome du terrain par cellule.
+    // ABI v1: a 64 byte header, followed by the depth, flags, current biome and terrain biome of each cell
     static final int BYTES = 64 + 16384 * 8;
     private static final Terrain[] TERRAINS = Terrain.values();
     private static final int[] BIOMES = {BIOME_FROZEN_RIVER, BIOME_COLD_TAIGA, BIOME_FROZEN_OCEAN,

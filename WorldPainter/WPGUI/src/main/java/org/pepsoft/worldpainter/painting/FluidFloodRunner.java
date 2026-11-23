@@ -8,10 +8,10 @@ import org.pepsoft.util.ProgressReceiver;
 import org.pepsoft.util.swing.ProgressDialog;
 import org.pepsoft.util.swing.ProgressTask;
 
-/** Pilotage du remplissage fluide et reprise du parcours dans le dialogue de progression. */
+/** Drives the fluid flood fill and continues it in the progress dialog. */
 public final class FluidFloodRunner {
     private FluidFloodRunner() { }
-    /** null signifie repli Java ; false déclenche l'annulation des modifications existante. */
+    /** null means fall back to Java; false triggers the existing undo of the changes. */
     public static Boolean tryFill(Dimension dimension, int x, int y, boolean inverse, boolean floodWithLava, String description, Window parent) {
         long started = System.nanoTime();
         if (FluidFloodAccess.tryFill(dimension, x, y, inverse, floodWithLava)) return true;

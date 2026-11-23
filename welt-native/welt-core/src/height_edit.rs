@@ -63,7 +63,7 @@ pub fn edit_compact_tile(data: &mut [u8]) -> Result<(), crate::error::WeltError>
     Ok(())
 }
 
-// WHED v2 : même plan compact que v1, suivi des forces X-major de la sous-zone.
+// WHED v2: the same compact plane as v1, followed by the X-major strengths of the sub-area
 fn edit_compact_brush(data: &mut [u8]) -> Result<(), crate::error::WeltError> {
     use crate::error::WeltError::IllegalArgument;
     fn get(data: &[u8], offset: usize) -> i32 {

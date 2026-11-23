@@ -1,4 +1,4 @@
-//! Bruit bit-exact partagé entre les parties Welt (sources Java Utils 2.2.0).
+//! Bit exact noise, ported from the Java Utils 2.2.0 library.
 
 pub mod perlin;
 pub mod random_field;

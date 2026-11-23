@@ -5,9 +5,9 @@ import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 import static org.pepsoft.worldpainter.Constants.*;
 
 /**
- * Transaction de modelage avec hauteurs et terrain cohérents, tampon réutilisé par worker.
- * Un appel JNI par groupe ; un petit groupe d'abord, puis un groupe complet seulement si nécessaire.
- * Le demandeur sérialise les éditions de la dimension pendant cette transaction.
+ * A sculpting transaction that keeps heights and terrain consistent, with a buffer reused per worker.
+ * One JNI call per group: a small group first, and a complete group only when needed.
+ * The caller serialises edits to the dimension for the duration of the transaction.
  */
 public final class PyramidAccess {
     private PyramidAccess() { }
@@ -40,9 +40,9 @@ public final class PyramidAccess {
                 }
                 x += rw;
             }
-            // Si le JNI manque, aucune édition n'a eu lieu : le demandeur peut conserver son parcours Java.
+            // If the JNI call is unavailable nothing has been edited, so the caller can use its Java implementation
             if (!NativeSlices.shapePyramidRegion(data)) return false;
-            // Une zone atteinte est élargie avant toute édition Java ; le second groupe reprend la source intacte.
+            // An area that is reached is enlarged before any Java edit; the second group starts from the intact source
             if (data.getInt(28) != 0) { radius = rings - 1; continue; }
             for (int x = 0; x < side;) {
                 int wx = ox + x, lx = wx & TILE_SIZE_MASK, rw = Math.min(side - x, TILE_SIZE - lx);

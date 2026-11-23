@@ -1,4 +1,4 @@
-//! Welt - partie generation (wp-gen) - squelette .
+//! Welt terrain generation kernels.
 
 mod bitmap_import;
 pub mod bitmap_preview;

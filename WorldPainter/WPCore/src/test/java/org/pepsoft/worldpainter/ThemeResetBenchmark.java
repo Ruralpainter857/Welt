@@ -2,7 +2,7 @@ package org.pepsoft.worldpainter;
 
 import org.pepsoft.worldpainter.themes.SimpleTheme;
 
-/** Mesure la réapplication complète, lectures et écritures comprises. */
+/** Measures reapplying the theme completely, including reads and writes. */
 public final class ThemeResetBenchmark {
     static Tile fixture(int index) {
         Tile tile = new Tile(index - 8, -3, -64, 320);

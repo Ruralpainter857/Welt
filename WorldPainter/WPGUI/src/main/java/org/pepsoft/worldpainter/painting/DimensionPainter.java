@@ -761,7 +761,7 @@ public final class DimensionPainter {
 
     private static final Brush MY_CONSTANT_CIRCLE = SymmetricBrush.CONSTANT_CIRCLE.clone();
 
-    /** Le parcours progressif conserve le comportement d'annulation de Fill. */
+    /** The progressive fill keeps the cancellation behaviour of Fill. */
     private boolean tryNativeHeightFill(Dimension dimension, int x, int y, Window parent, AdditionalFillAction action, String description) {
         long started = System.nanoTime();
         HeightFloodSession session;
@@ -795,7 +795,7 @@ public final class DimensionPainter {
         return true;
     }
 
-    /** Les peintures personnalisées et le thème retiré conservent leur ordre historique. */
+    /** Custom paints and removing the theme keep their original order. */
     private boolean tryNativePaintFill(Dimension dimension, int x, int y, Window parent, String description) {
         Layer layer = null; Terrain terrain = null; int target, mode = PaintFloodAccess.EQUAL;
         if (paint.getClass() == TerrainPaint.class && !undo) {
@@ -816,7 +816,7 @@ public final class DimensionPainter {
         while (!session.isComplete()) {
             session.advance();
             if (!session.isComplete() && System.nanoTime() - started > 2_000_000_000L) {
-                // Le même parcours reprend dans le worker du dialogue, avec annulation entre les tuiles.
+                // The same fill continues on the worker of the progress dialog, with cancellation between tiles
                 ProgressDialog.executeTask(parent, new ProgressTask<Boolean>() {
                     @Override public String getName() { return description; }
                     @Override public Boolean execute(ProgressReceiver progress) throws ProgressReceiver.OperationCancelled {
@@ -845,7 +845,7 @@ public final class DimensionPainter {
 
         @Override
         public final boolean isNativeSnapshotSafe() {
-            // Les thèmes, peintures personnalisées et couches par chunk peuvent modifier les frontières voisines.
+            // Themes, custom paints and bit per chunk layers may change neighbouring frontiers
             if (paint == null) return true;
             if (paint.getClass() == TerrainPaint.class) return !(this instanceof UndoDimensionPaintFillMethod);
             if (paint.getClass() == DiscreteLayerPaint.class) return true;

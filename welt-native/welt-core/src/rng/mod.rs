@@ -1,9 +1,9 @@
-//! RNG bit-exact du fork Welt : portage du LCG `java.util.Random` (48 bits).
+//! A bit exact port of the 48-bit `java.util.Random` generator.
 //!
-//! L'implémentation est dans [`java_random`] ; [`JavaRandom`] est réexporté pour
-//! l'ergonomie (`welt_core::rng::JavaRandom`). Les tests d'or bit-à-bit rejouent les
-//! fichiers `welt-native/golden/java-random-golden.txt` (+ `-edge.txt`) produits par
-//! `docs/welt/golden-tools/DumpGoldenRandom.java` (,: parité bit-exact).
+//! The implementation is in [`java_random`]; [`JavaRandom`] is re-exported for
+//! convenience (`welt_core::rng::JavaRandom`). The golden tests replay
+//! `welt-native/golden/java-random-golden.txt` (and `-edge.txt`), produced by
+//! `docs/welt/golden-tools/DumpGoldenRandom.java`, and compare every bit.
 
 pub mod java_random;
 

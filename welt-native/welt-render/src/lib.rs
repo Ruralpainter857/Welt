@@ -1,4 +1,4 @@
-//! Kernels du partie rendu/peinture Welt.
+//! Welt rendering and painting kernels.
 
 pub mod shade;
 pub mod viewport;

@@ -1,40 +1,35 @@
-//! Benches criterion du bruit Perlin — harnais Welt .
+//! Criterion benchmarks of the Perlin noise.
 //!
-//! API ciblée (contrat imposé,):
+//! API under test:
 //! `welt_core::noise::perlin::PerlinNoise::new(seed: i64)`
 //!   → `get_perlin_noise_1d(f64) -> f32`, `get_perlin_noise_2d(f64, f64) -> f32`,
-//!     `get_perlin_noise_3d(f64, f64, f64) -> f32` ;
-//! `welt_core::noise::perlin::get_level_for_promillage(f32) -> f32` (fonction libre).
+//!     `get_perlin_noise_3d(f64, f64, f64) -> f32`;
+//! `welt_core::noise::perlin::get_level_for_promillage(f32) -> f32` (a free function).
 //!
-//! ⚠️ Tant que n'a pas livré `src/noise/perlin.rs`, ce bench ne compile pas — c'est
-//! attendu (placeholders pendant le portage parallèle) ; voir
-//! `` (« activation après intégration »).
-//!
-//! Lancement :
+//! Run with:
 //! `cargo bench --manifest-path welt-native/Cargo.toml -p welt-core --bench perlin`
 //!
-//! Les tailles 128 et 1024 correspondent volontairement aux tuiles du protocole de
-//! surcoût JNI (``) afin de comparer Java/Rust sur
-//! les mêmes volumes. Le bench 1024×1024 (~10⁶ échantillons/itération) est long :
-//! criterion ajuste automatiquement le nombre d'échantillons mesurés.
+//! The sizes 128 and 1024 match the tile sizes of the JNI overhead benchmark, so that
+//! Java and Rust can be compared on the same volumes. The 1024×1024 benchmark
+//! (~10⁶ samples per iteration) is slow; criterion adjusts the number of samples.
 
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use welt_core::noise::perlin::{get_level_for_promillage, PerlinNoise};
 
-/// Seed commun aux goldens (`perlin-golden.txt`) : bench et parité partagent les mêmes
-/// entrées, pour pouvoir croiser vitesse et exactitude sur un jeu de données connu.
+/// The seed of the golden samples (`perlin-golden.txt`): the benchmarks and the parity
+/// tests share their inputs, so that speed and accuracy refer to the same data.
 const SEED: i64 = 0;
 
-/// Coût de construction : en Java la table `LEVEL_FOR_PROMILLAGE` (10001 floats) est
-/// chargée une fois (initialiseur statique) ; ce bench situe le coût côté Rust et
-/// valide qu'il n'est PAS payé à chaque échantillon.
+/// Construction cost: in Java the `LEVEL_FOR_PROMILLAGE` table (10001 floats) is
+/// loaded once (static initialiser); this measures the cost in Rust and confirms
+/// that it is NOT paid for every sample.
 fn bench_perlin_new(c: &mut Criterion) {
     c.bench_function("perlin_new", |b| {
         b.iter(|| black_box(PerlinNoise::new(black_box(SEED))));
     });
 }
 
-/// 256 échantillons 1D — le bruit se répète au-delà de [0, 256) (doc PerlinNoise Java).
+/// 256 1D samples; the noise repeats beyond [0, 256) (see the Java PerlinNoise documentation).
 fn bench_perlin_1d(c: &mut Criterion) {
     let noise = PerlinNoise::new(SEED);
     let coords: Vec<f64> = (0..256).map(|i| i as f64).collect();
@@ -52,7 +47,7 @@ fn bench_perlin_1d(c: &mut Criterion) {
     group.finish();
 }
 
-/// Grille n×n couvrant [0, 256)² (période utile du bruit).
+/// An n×n grid covering [0, 256)² (the period of the noise).
 fn grid_2d(n: usize) -> Vec<(f64, f64)> {
     let step = 256.0 / n as f64;
     let mut coords = Vec::with_capacity(n * n);
@@ -64,7 +59,7 @@ fn grid_2d(n: usize) -> Vec<(f64, f64)> {
     coords
 }
 
-/// Échantillonnage 2D par tuile — le flux chaud des parties 1/2 (une valeur par cellule).
+/// 2D sampling of a tile, the hot path of generation and rendering (one value per cell).
 fn bench_perlin_2d_tile(c: &mut Criterion) {
     let noise = PerlinNoise::new(SEED);
     let mut group = c.benchmark_group("perlin_2d_tile");
@@ -88,8 +83,8 @@ fn bench_perlin_2d_tile(c: &mut Criterion) {
     group.finish();
 }
 
-/// Échantillonnage 3D : 128×128 positions × 4 couches z (représentatif d'un
-/// échantillonnage volumique par tuile, ex. cavernes).
+/// 3D sampling: 128×128 positions × 4 z levels (representative of volumetric
+/// sampling of a tile, such as caves).
 fn bench_perlin_3d(c: &mut Criterion) {
     let noise = PerlinNoise::new(SEED);
     let base = grid_2d(128);
@@ -113,8 +108,8 @@ fn bench_perlin_3d(c: &mut Criterion) {
     group.finish();
 }
 
-/// `get_level_for_promillage` : les deux chemins de la table LEVEL_FOR_PROMILLAGE —
-/// index entier exact (1001 valeurs 0..=1000) et interpolation linéaire (pas 0,5).
+/// `get_level_for_promillage`: both paths through the LEVEL_FOR_PROMILLAGE table,
+/// exact integer indices (1001 values 0..=1000) and linear interpolation (steps of 0.5).
 fn bench_promillage(c: &mut Criterion) {
     let integers: Vec<f32> = (0..=1000).map(|p| p as f32).collect();
     let fractional: Vec<f32> = (0..=2000).map(|i| i as f32 * 0.5).collect();

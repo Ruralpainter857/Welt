@@ -647,7 +647,7 @@ outer:  for (int dx = -1; dx <= 1; dx++) {
         if (!Boolean.getBoolean("wp.native.gen.selectionCompact")
                 || dimension.getClass() != Dimension.class || brush == null || !tile.canEditSelectionMask()) return false;
         int worldX = tile.getX() << TILE_SIZE_BITS, worldY = tile.getY() << TILE_SIZE_BITS;
-        // Ces pinceaux lisent leur cache ; une implémentation personnalisée peut observer les mutations précédentes.
+        // These brushes read their cache; a custom implementation may observe earlier changes
         if (!(brush instanceof RotatedBrush)) {
             if (!(brush instanceof SymmetricBrush) || Math.abs((long) x - worldX) > brush.getRadius()
                     || Math.abs((long) x - (worldX + 127L)) > brush.getRadius()
@@ -657,7 +657,7 @@ outer:  for (int dx = -1; dx <= 1; dx++) {
         if (selectionMask == null) selectionMask = new byte[2048];
         Arrays.fill(selectionMask, (byte) 0);
         boolean chunksPresent = tile.hasLayer(SelectionChunk.INSTANCE);
-        // Le parcours historique saute le reste de la colonne de chunks dès qu’un chunk est sélectionné.
+        // The original loop skips the rest of the column of chunks as soon as a chunk is selected
         chunks: for (int cx = 0; cx < 128; cx += 16) for (int cy = 0; cy < 128; cy += 16) {
             if (add && chunksPresent && tile.getBitLayerValue(SelectionChunk.INSTANCE, cx, cy)) continue chunks;
             for (int dx = 0; dx < 16; dx++) for (int dy = 0; dy < 16; dy++) {

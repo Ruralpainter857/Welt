@@ -5,7 +5,7 @@ import org.pepsoft.worldpainter.*;
 import org.pepsoft.worldpainter.layers.FloodWithLava;
 import org.pepsoft.worldpainter.nativeapi.Native;
 
-/** Mesure l'outil complet : exploration, données des tuiles et application des fluides. */
+/** Measures the complete tool: exploring, tile data and applying the fluids. */
 public final class FluidFloodBenchmark {
     static World2 world() {
         Platform platform = DefaultPlugin.JAVA_ANVIL_1_19;

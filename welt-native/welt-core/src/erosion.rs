@@ -5,8 +5,8 @@ const ERODE_AMOUNT: i32 = 64;
 
 pub const COMPACT_MAX_BYTES: usize = 32 + 6 * 513 * 513 + 3 * 511 * 511;
 
-// WLER v1 : en-tête LE de 32 octets, hauteurs i32, formats u8, masque u8 et contrôles u8.
-// Les formats 0/1/2 représentent une tuile absente, une hauteur u16 et une hauteur i32.
+// WLER v1: a 32 byte little endian header, i32 heights, u8 formats, a u8 mask and u8 controls.
+// Formats 0, 1 and 2 stand for an absent tile, u16 heights and i32 heights.
 pub fn erode_compact(data: &mut [u8]) -> Result<(), crate::error::WeltError> {
     use crate::error::WeltError::IllegalArgument;
     fn get(data: &[u8], offset: usize) -> i32 {
@@ -82,7 +82,7 @@ pub fn erode_compact(data: &mut [u8]) -> Result<(), crate::error::WeltError> {
             let fraction = amount as f32 / 64.0;
             let amount = (fraction * fraction * 64.0) as i32;
             if amount > 0 {
-                // Chaque mutation respecte immédiatement le stockage Java ; les lectures suivantes la voient.
+                // Each change is stored as Java would store it right away, and later reads see it
                 for (index, value) in [
                     (centre, current.wrapping_sub(amount)),
                     (lowest, low.wrapping_add(amount)),

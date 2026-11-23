@@ -1,4 +1,4 @@
-//! Frontière compacte partagée par les remplissages de fluides et de peintures.
+//! A compact frontier shared by the fluid and paint flood fills.
 pub(crate) struct Frontier {
     pub width: usize,
     pub seed: usize,
@@ -6,7 +6,7 @@ pub(crate) struct Frontier {
     pub present_bit: u8,
 }
 
-/// Les dimensions et la graine ont été validées par le propriétaire du format.
+/// The dimensions and the seed have been validated by the owner of the format.
 pub(crate) fn collect(
     spec: Frontier,
     flags: &mut [u8],
@@ -17,7 +17,7 @@ pub(crate) fn collect(
     collect_many(spec, flags, queue, [seed], true, accept);
 }
 
-/// Regroupe les points d'entrée d'une tuile avant de parcourir sa frontière.
+/// Groups the entry points of a tile before its frontier is explored.
 pub(crate) fn collect_many(
     spec: Frontier,
     flags: &mut [u8],

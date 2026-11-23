@@ -129,7 +129,7 @@ public final class NibbleBrushAccess {
                 ? 14 - Math.round(strength * 14) : 14 - (int) (strength * 14 + 0f);
     }
 
-    // ABI WLBP v1 : en-tête 48 octets, plan compacté de 8192 octets, forces row-major.
+    // ABI WLBP v1: a 48 byte header, an 8192 byte compact plane and row-major strengths
     static ByteBuffer edit(int x, int y, int width, int height, float[] strengths, int offset, int stride,
                            int mode, byte[] values, int defaultValue) {
         Scratch scratch = BUFFER.get(); ByteBuffer buffer = scratch.buffer;
@@ -146,7 +146,7 @@ public final class NibbleBrushAccess {
         return accepted(buffer);
     }
 
-    // ABI WLBP v2 : intensité, terrain et biome facultatifs, forces et masque dans le même tampon.
+    // ABI WLBP v2: optional intensity, terrain and biome, with strengths and mask in the same buffer
     static ByteBuffer editCombined(int x, int y, int width, int height, float[] strengths, byte[] mask, int offset, int stride,
                                    int mode, byte[] values, int defaultValue, byte[] terrain, byte[] biomes, int terrainValue, int biomeValue) {
         Scratch scratch = BUFFER.get(); ByteBuffer buffer = scratch.buffer;

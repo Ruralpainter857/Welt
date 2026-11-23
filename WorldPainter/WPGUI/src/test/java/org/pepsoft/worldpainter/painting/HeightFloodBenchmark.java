@@ -4,7 +4,7 @@ import org.pepsoft.worldpainter.Dimension;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 
-/** Mesure le vrai remplissage de relief, préparation et notifications comprises. */
+/** Measures the real relief fill, including preparation and notifications. */
 public final class HeightFloodBenchmark {
     static void fill(Dimension d, int x, int y, boolean rust) {
         System.setProperty(Native.GEN_KEY, Boolean.toString(rust)); d.setEventsInhibited(true);
