@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.lang.reflect.Field;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPInputStream;
@@ -92,7 +93,7 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
             if (paletteIndexCampaign) {
                 // Use the first palette-based writer and a single worker. The
                 // static Plants RNG otherwise changes kelp ages by schedule.
-                world.setPlatform(DefaultPlugin.JAVA_ANVIL_1_15);
+                world.setPlatform(modernPlatform());
             }
             for (int i = 0; i < Terrain.CUSTOM_TERRAIN_COUNT; i++) {
                 Terrain.setCustomMaterial(i, world.getMixedMaterial(i));
@@ -245,7 +246,7 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                             MODES[2]}
                     : MODES;
             if (modernChunkCampaign) {
-                world.setPlatform(DefaultPlugin.JAVA_ANVIL_1_15);
+                world.setPlatform(modernPlatform());
                 // The saved fixture has no Frost bits, which would make the
                 // Frost benchmark a no-op. Give every existing tile active
                 // Frost columns so Java and native paths exercise real work.
@@ -1377,6 +1378,10 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                         compareNbtTags(readNbtTag(expectedNbt), readNbtTag(actualNbt), "", differences);
                         differences.stream().limit(12).forEach(difference ->
                                 System.err.println("NBT field difference: " + difference));
+                        if (IGNORE_SCHEDULED_TICKS && differences.isEmpty()) {
+                            // Only the randomly delayed scheduled ticks differ
+                            continue;
+                        }
                     } catch (IOException | ReflectiveOperationException diagnosticFailure) {
                         System.err.println("Could not decode NBT difference: " + diagnosticFailure.getClass().getSimpleName());
                     }
@@ -1402,6 +1407,9 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                     actualTag.getClass().getMethod("getValue").invoke(actualTag), tagPath, differences);
         } else if (expected instanceof Map<?, ?> expectedMap && actual instanceof Map<?, ?> actualMap) {
             for (Object key : expectedMap.keySet()) {
+                if (IGNORE_SCHEDULED_TICKS && SCHEDULED_TICKS.contains(key)) {
+                    continue;
+                }
                 if (!actualMap.containsKey(key)) {
                     differences.add(path + "/" + key + " missing from actual NBT");
                 } else {
@@ -1604,5 +1612,17 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
             this.result = result;
             this.profile = profile;
         }
+    }
+
+    /**
+     * Whether comparisons skip the lists of scheduled fluid and block ticks, whose delays are random in some
+     * platforms, so that two exports of the same world never match exactly.
+     */
+    private static final boolean IGNORE_SCHEDULED_TICKS = Boolean.getBoolean("welt.export.ignoreScheduledTicks");
+    private static final Set<String> SCHEDULED_TICKS = Set.of("fluid_ticks", "block_ticks");
+
+    /** The platform of modern chunk campaigns, by the name of its DefaultPlugin field; 1.15 unless chosen. */
+    private static Platform modernPlatform() throws ReflectiveOperationException {
+        return (Platform) DefaultPlugin.class.getField(System.getProperty("welt.export.platform", "JAVA_ANVIL_1_15")).get(null);
     }
 }

@@ -201,6 +201,30 @@ public class PackedArrayCube<T> {
         System.arraycopy(paletteIndexes, 0, target, targetOffset, paletteIndexes.length);
     }
 
+    /** The number of values in the compact palette, or {@code -1} if this cube does not keep its values that way. */
+    public int getCompactPaletteSize() {
+        return (compactIndexes != null) ? compactPalette.length : -1;
+    }
+
+    /** A value of the compact palette, which may be {@code null}; see {@link #getCompactPaletteSize()}. */
+    public T getCompactPaletteValue(int index) {
+        if ((compactIndexes == null) || (index < 0) || (index >= compactPalette.length)) {
+            throw new IndexOutOfBoundsException("compact palette index " + index);
+        }
+        return compactPalette[index];
+    }
+
+    /**
+     * Copies the one-byte compact palette indexes, in x-fast storage order, to {@code target} at {@code offset}; see
+     * {@link #getCompactPaletteSize()}.
+     */
+    public void copyCompactIndexesTo(java.nio.ByteBuffer target, int offset) {
+        if (compactIndexes == null) {
+            throw new IllegalStateException("This cube does not keep its values in compact form");
+        }
+        target.put(offset, compactIndexes);
+    }
+
     public int getPaletteIndexCount() {
         return (indexedPalette != null) ? indexedPalette.length : 0;
     }

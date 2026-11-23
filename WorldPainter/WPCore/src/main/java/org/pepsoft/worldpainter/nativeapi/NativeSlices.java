@@ -170,6 +170,22 @@ public final class NativeSlices {
     }
     private static native int nativeAnalyzeLegacySchematic(byte[] blocks, byte[] data, byte[] add, ByteBuffer buffer);
 
+    private static volatile boolean lightPassSymbolUnavailable;
+    /** Whether {@link #firstLightPass(ByteBuffer, int)} may be used. */
+    public static boolean isLightPassAvailable() {
+        return !lightPassSymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.LIGHT_PASS)
+                && NativeLoader.areSlicesAvailable();
+    }
+    /** Runs the first export light pass described by the frame; false requests the Java pass. */
+    public static boolean firstLightPass(ByteBuffer frame, int length) {
+        if (!isLightPassAvailable() || frame == null || !frame.isDirect() || frame.isReadOnly() || length > frame.capacity()) {
+            return false;
+        }
+        try { return nativeFirstLightPass(frame, length) == 0; }
+        catch (UnsatisfiedLinkError e) { lightPassSymbolUnavailable = true; return false; }
+    }
+    private static native int nativeFirstLightPass(ByteBuffer frame, int length);
+
     private static volatile boolean bo3SymbolUnavailable;
     public static boolean isBo3LoadingAvailable() {
         return !bo3SymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.BO3)

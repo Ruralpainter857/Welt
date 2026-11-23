@@ -42,6 +42,39 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 /// # Safety
 /// The writable direct frame is borrowed exclusively for this call.
 #[no_mangle]
+pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeFirstLightPass(
+    env: *mut JNIEnv,
+    _class: jclass,
+    buffer: jobject,
+    length: jint,
+) -> jint {
+    unsafe {
+        jni_catch(env, || {
+            let maximum = welt_export::light_pass::HEADER
+                + welt_export::light_pass::MAX_SECTIONS * welt_export::light_pass::SECTION;
+            if buffer.is_null() || length < welt_export::light_pass::HEADER as jint || length as usize > maximum {
+                return WeltError::IllegalArgument as jint;
+            }
+            type Address = unsafe extern "system" fn(*mut JNIEnv, jobject) -> *mut c_void;
+            type Capacity = unsafe extern "system" fn(*mut JNIEnv, jobject) -> jlong;
+            let address: Address = std::mem::transmute(function(env, GET_DIRECT_BUFFER_ADDRESS));
+            let capacity: Capacity = std::mem::transmute(function(env, GET_DIRECT_BUFFER_CAPACITY));
+            let pointer = address(env, buffer);
+            if pointer.is_null() || capacity(env, buffer) < length as jlong {
+                return WeltError::IllegalArgument as jint;
+            }
+            let data = slice::from_raw_parts_mut(pointer.cast::<u8>(), length as usize);
+            match welt_export::light_pass::first_light_pass(data) {
+                Ok(()) => WeltError::Ok as jint,
+                Err(_) => WeltError::IllegalArgument as jint,
+            }
+        })
+    }
+}
+
+/// # Safety
+/// The writable direct frame is borrowed exclusively for this call.
+#[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeFillBitmapPreview(
     env: *mut JNIEnv,
     _class: jclass,

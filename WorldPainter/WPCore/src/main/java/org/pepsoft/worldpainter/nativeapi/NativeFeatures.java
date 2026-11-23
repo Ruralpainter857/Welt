@@ -64,6 +64,8 @@ public final class NativeFeatures {
     public static final String FILTERED_LAYERS = "welt.native.filteredLayers";
     /** Filtered terrain brushes; by default only for large strokes (see {@link #LARGE_FILTERED_STROKE}). */
     public static final String FILTERED_TERRAIN = "welt.native.filteredTerrain";
+    /** The first light pass of exported chunks in the 1.18+ format. */
+    public static final String LIGHT_PASS = "welt.native.lightPass";
 
     /**
      * The smallest stroke area, in cells, for which filtered paint uses the native path by default. Below it the cost of

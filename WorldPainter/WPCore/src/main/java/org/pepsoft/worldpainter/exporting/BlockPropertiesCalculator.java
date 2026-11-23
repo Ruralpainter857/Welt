@@ -6,7 +6,9 @@
 package org.pepsoft.worldpainter.exporting;
 
 import org.pepsoft.minecraft.Chunk;
+import org.pepsoft.minecraft.MC118AnvilChunk;
 import org.pepsoft.minecraft.Material;
+import org.pepsoft.minecraft.SectionLightPass;
 import org.pepsoft.util.Box;
 import org.pepsoft.worldpainter.Platform;
 
@@ -365,6 +367,13 @@ public class BlockPropertiesCalculator {
                 initialChunkHeightCache = new IdentityHashMap<>();
             }
             initialChunkHeightCache.put(chunk, highestNonAirBlock);
+        }
+        if (chunk.getClass() == MC118AnvilChunk.class) {
+            final int[] marks = SectionLightPass.firstPass((MC118AnvilChunk) chunk, highestNonAirBlock, minHeight,
+                    maxHeight, skyLight, blockLight, leafDistance, waterOpacity);
+            if (marks != null) {
+                return marks;
+            }
         }
         for (int x = 0; x < 16; x++) {
             Arrays.fill(DAYLIGHT[x], true);
