@@ -287,6 +287,14 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                 return;
             }
 
+            final String selectedMode = System.getProperty("welt.export.modeCampaign");
+            if (selectedMode != null) {
+                final Mode mode = Arrays.stream(modes).filter(candidate -> candidate.name.equals(selectedMode))
+                        .findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown export mode " + selectedMode));
+                runNativeModeCampaign(world, root, modes[0], mode, workerCount, mode.name);
+                return;
+            }
+
             if (Boolean.getBoolean("welt.export.javaRepeatOnly")) {
                 final Mode javaMode = modes[0];
                 runExport(world, root, javaMode, "java-repeat-warmup-0", false);

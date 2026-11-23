@@ -66,9 +66,11 @@ public final class Native {
      */
     public static final String EXPORT_KEY = "wp.native.export";
 
-    /** Slower export slices require explicit opt-in even when export acceleration is enabled. */
+    /** Native Frost export, which is not faster and requires explicit opt-in alongside {@link #EXPORT_KEY}. */
     public static final String FROST_EXPORT_KEY = "wp.native.export.frost";
+    /** Native Resources export, which is on by default; see {@link #isResourcesExportEnabled()}. */
     public static final String RESOURCES_EXPORT_KEY = "wp.native.export.resources";
+    /** Native fluid flow export, which is not faster and requires explicit opt-in alongside {@link #EXPORT_KEY}. */
     public static final String FLUID_FLOW_EXPORT_KEY = "wp.native.export.fluidFlow";
 
     private static final String DEFAULT_VALUE = "false";
@@ -134,9 +136,14 @@ public final class Native {
                 && Boolean.parseBoolean(System.getProperty(FROST_EXPORT_KEY, DEFAULT_VALUE));
     }
 
+    /**
+     * Whether the Resources exporter may use its native path. It reproduces the Java result exactly and exports
+     * faster, so unlike the other export paths it is on unless {@link #EXPORT_KEY} or {@link #RESOURCES_EXPORT_KEY}
+     * is set to {@code false}.
+     */
     public static boolean isResourcesExportEnabled() {
-        return isExportEnabled()
-                && Boolean.parseBoolean(System.getProperty(RESOURCES_EXPORT_KEY, DEFAULT_VALUE));
+        return ! "false".equalsIgnoreCase(System.getProperty(EXPORT_KEY))
+                && ! "false".equalsIgnoreCase(System.getProperty(RESOURCES_EXPORT_KEY));
     }
 
     public static boolean isFluidFlowExportEnabled() {
