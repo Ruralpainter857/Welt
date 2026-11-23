@@ -207,7 +207,7 @@ public final class MC118AnvilChunk extends MCNamedBlocksChunk implements Section
                 .put(TAG_Z_, new IntTag(TAG_Z_, z))
                 .put(TAG_I_, new StringTag(TAG_I_, id))
                 .put(TAG_P_, new IntTag(TAG_P_, 0)) // TODO: what does this do?
-                .put(TAG_T_, new IntTag(TAG_T_, RANDOM.nextInt(30) + 1)).build()));
+                .put(TAG_T_, new IntTag(TAG_T_, ScheduledTicks.fluidTickDelay(x, y, z))).build()));
     }
 
     // Chunk
@@ -796,7 +796,6 @@ public final class MC118AnvilChunk extends MCNamedBlocksChunk implements Section
     String status;
 
     public static final int LIGHT_ARRAY_SIZE = 2048;
-    private static final Random RANDOM = new Random();
     private static final Map<DataType, Set<String>> KNOWN_TAGS = ImmutableMap.of(
             REGION, ImmutableSet.of(TAG_DATA_VERSION, TAG_SECTIONS_, TAG_HEIGHT_MAPS, TAG_BLOCK_ENTITIES_, TAG_LAST_UPDATE, TAG_X_POS_, TAG_Z_POS_, TAG_STATUS, TAG_IS_LIGHT_ON_, TAG_INHABITED_TIME, TAG_FLUID_TICKS_),
             ENTITIES, ImmutableSet.of(TAG_DATA_VERSION, TAG_ENTITIES, TAG_POSITION));

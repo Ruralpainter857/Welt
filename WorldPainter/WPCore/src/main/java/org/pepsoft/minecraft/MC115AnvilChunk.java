@@ -236,7 +236,7 @@ public final class MC115AnvilChunk extends MCNamedBlocksChunk implements Section
                 .put(TAG_Z_, new IntTag(TAG_Z_, z))
                 .put(TAG_I_, new StringTag(TAG_I_, id))
                 .put(TAG_P_, new IntTag(TAG_P_, 0)) // TODO: what does this do?
-                .put(TAG_T_, new IntTag(TAG_T_, RANDOM.nextInt(30) + 1)).build()));
+                .put(TAG_T_, new IntTag(TAG_T_, ScheduledTicks.fluidTickDelay(x, y, z))).build()));
     }
 
 //    public static void setDebugColumn(int worldX, int worldZ) {
@@ -789,7 +789,6 @@ public final class MC115AnvilChunk extends MCNamedBlocksChunk implements Section
 
 //    private static long debugWorldX, debugWorldZ, debugXInChunk, debugZInChunk;
 
-    private static final Random RANDOM = new Random();
     private static final ThreadLocal<int[]> BIOME_BUCKETS_HOLDER = ThreadLocal.withInitial(() -> new int[256]);
     private static final Logger logger = LoggerFactory.getLogger(MC115AnvilChunk.class);
 
