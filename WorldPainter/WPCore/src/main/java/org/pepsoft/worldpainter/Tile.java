@@ -3099,7 +3099,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             case TERRAIN -> TERRAIN_BUFFER_KEY;
             case WATERLEVEL -> WATERLEVEL_BUFFER_KEY;
             case TALL_WATERLEVEL -> TALL_WATERLEVEL_BUFFER_KEY;
-            default -> throw new IllegalArgumentException("Not a grid buffer: " + buffer);
+            case LAYER_DATA -> LAYER_DATA_BUFFER_KEY;
+            default -> throw new IllegalArgumentException("Not a parkable buffer: " + buffer);
         };
     }
 

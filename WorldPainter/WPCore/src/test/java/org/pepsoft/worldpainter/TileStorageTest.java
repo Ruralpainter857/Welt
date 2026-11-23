@@ -193,6 +193,27 @@ public class TileStorageTest {
     }
 
     @Test
+    public void tilesWithHistoryAndLayersArePickedUpAgainAfterReading() throws Exception {
+        final Tile tile = paintedTile(6, 320), reference = paintedTile(6, 320);
+        final UndoManager undo = new UndoManager(8);
+        tile.register(undo);
+        undo.armSavePoint();
+        assertTrue(tile.parkPlanes(0) > 0);
+        // Reading brings clean copies back into the current history versions, including the layer map
+        assertEquals(reference.getLayerValue(Biome.INSTANCE, 9, 9), tile.getLayerValue(Biome.INSTANCE, 9, 9));
+        assertEquals(reference.getHeight(9, 9), tile.getHeight(9, 9), 0f);
+        assertFalse(tile.isParked());
+        // After a short idle period a tile holding only clean copies is parked again, which must not fail on the
+        // layer map
+        final java.lang.reflect.Field lastAccess = Tile.class.getDeclaredField("lastAccess");
+        lastAccess.setAccessible(true);
+        lastAccess.setInt(tile, TileStorage.now() - Tile.CLEAN_IDLE_TICKS);
+        assertTrue(tile.parkPlanes(Integer.MAX_VALUE) > 0);
+        assertTrue(tile.isParked());
+        assertSameContent(reference, tile);
+    }
+
+    @Test
     public void bitLayerAndSeedReadsLeaveTheTileParked() {
         final Tile tile = paintedTile(5, 320);
         tile.parkPlanes(0);
