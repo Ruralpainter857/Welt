@@ -1482,7 +1482,7 @@ public final class NativeSlices {
                                           final byte[] dirtMaterials, final float[] chances,
                                           final byte[] output, final long[] profileNanos) {
         final long height = (long) maxZ - minZ + 1L;
-        if (!Native.isExportEnabled() || !NativeLoader.areSlicesAvailable()
+        if (!Native.isResourcesExportEnabled() || !NativeLoader.areSlicesAvailable()
                 || tinyX == null || tinyY == null || dirtX == null || dirtY == null
                 || columnMinZ == null || columnMaxZ == null || resourceValues == null
                 || seeds == null || materialMinZ == null || materialMaxZ == null

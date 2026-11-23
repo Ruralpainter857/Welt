@@ -4,6 +4,7 @@ import org.junit.Test;
 import org.pepsoft.util.TextProgressReceiver;
 import org.pepsoft.worldpainter.exporting.WorldExportSettings;
 import org.pepsoft.worldpainter.exporting.WorldExporter;
+import org.pepsoft.worldpainter.layers.exporters.ResourcesExporter;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.plugins.PlatformManager;
@@ -24,6 +25,7 @@ import java.util.zip.InflaterInputStream;
 import static java.util.Collections.singleton;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 import static org.pepsoft.worldpainter.Constants.DIM_NORMAL;
 
@@ -37,6 +39,7 @@ public final class ResourceExporterChunkParityTest extends AbstractTool {
         final String oldThreads = System.getProperty("org.pepsoft.worldpainter.threads");
         final String oldFlag = System.getProperty(Native.EXPORT_KEY);
         final String oldResourcesFlag = System.getProperty(Native.RESOURCES_EXPORT_KEY);
+        final String oldProfileFlag = System.getProperty("welt.export.profileResourcesNative");
         final Path root = Files.createTempDirectory("welt-resource-chunk-parity-");
         try {
             System.setProperty("user.home", root.resolve("home").toString());
@@ -56,11 +59,15 @@ public final class ResourceExporterChunkParityTest extends AbstractTool {
             final Path nativeRoot = root.resolve("native");
             Files.createDirectories(javaRoot);
             Files.createDirectories(nativeRoot);
-            Native.setExportEnabled(false);
+            System.setProperty(Native.RESOURCES_EXPORT_KEY, "false");
             export(world, javaRoot.toFile());
-            Native.setExportEnabled(true);
-            System.setProperty(Native.RESOURCES_EXPORT_KEY, "true");
+            // The default configuration, which uses the native Resources exporter
+            System.clearProperty(Native.EXPORT_KEY);
+            System.clearProperty(Native.RESOURCES_EXPORT_KEY);
+            System.setProperty("welt.export.profileResourcesNative", "true");
+            ResourcesExporter.resetNativeProfile();
             export(world, nativeRoot.toFile());
+            assertTrue("the native Resources exporter did not run", ResourcesExporter.nativeProfileSnapshot()[3] > 0);
 
             final Map<String, Map<Integer, byte[]>> javaRegions = readRegions(javaRoot);
             final Map<String, Map<Integer, byte[]>> nativeRegions = readRegions(nativeRoot);
@@ -76,6 +83,7 @@ public final class ResourceExporterChunkParityTest extends AbstractTool {
             restore("org.pepsoft.worldpainter.threads", oldThreads);
             restore(Native.EXPORT_KEY, oldFlag);
             restore(Native.RESOURCES_EXPORT_KEY, oldResourcesFlag);
+            restore("welt.export.profileResourcesNative", oldProfileFlag);
         }
     }
 
