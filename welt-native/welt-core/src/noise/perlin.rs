@@ -269,6 +269,67 @@ fn unique_lattices(axes: &[PerlinAxis2D]) -> (Vec<i32>, Vec<usize>) {
     (unique, cells)
 }
 
+/// Upper bounds of the noise in the lattice cells of one column.
+///
+/// For fixed x and y a sample is `(1 - fz) * A(lz) + fz * B(lz)`, where `A` and `B`
+/// are the x/y-weighted sums of the gradients of the lower and upper corners. Both
+/// are linear in `lz`, and the fade `fz` lies in [0, 1], so no sample in a cell
+/// exceeds the largest of `A` and `B` at `lz = 0` and `lz = 1`. The weighted
+/// horizontal part and the vertical slope of every corner pair are tabulated per
+/// gradient, which reduces each bound to sixteen lookups.
+struct CellBounds {
+    terms: [[f32; 16]; 4],
+    slopes: [[f32; 16]; 4],
+}
+
+impl CellBounds {
+    fn new(column: &PerlinColumn3D) -> Self {
+        let (lx, ly) = (column.x.fraction, column.y.fraction);
+        let (fx, fy) = (column.x.fade, column.y.fade);
+        // Corner pairs in the scalar order: x0y0, x0y1, x1y0, x1y1
+        let weights = [
+            (1.0 - fx) * (1.0 - fy),
+            (1.0 - fx) * fy,
+            fx * (1.0 - fy),
+            fx * fy,
+        ];
+        let x_offsets = [lx, lx, lx - 1.0, lx - 1.0];
+        let y_offsets = [ly, ly - 1.0, ly, ly - 1.0];
+        let mut bounds = Self {
+            terms: [[0.0; 16]; 4],
+            slopes: [[0.0; 16]; 4],
+        };
+        for pair in 0..4 {
+            for gradient in 0..16 {
+                let components = &GRADIENTS[gradient * 3..gradient * 3 + 3];
+                bounds.terms[pair][gradient] = weights[pair]
+                    * (x_offsets[pair] * components[0] + y_offsets[pair] * components[1]);
+                bounds.slopes[pair][gradient] = weights[pair] * components[2];
+            }
+        }
+        bounds
+    }
+
+    /// The bound for the cell with the given corner gradient indices.
+    fn upper_bound(&self, gradients: [u8; 8]) -> f32 {
+        let (mut lower, mut lower_slope, mut upper, mut upper_slope) = (0.0, 0.0, 0.0, 0.0);
+        for pair in 0..4 {
+            let (bottom, top) = (
+                gradients[pair * 2] as usize,
+                gradients[pair * 2 + 1] as usize,
+            );
+            lower += self.terms[pair][bottom];
+            lower_slope += self.slopes[pair][bottom];
+            upper += self.terms[pair][top];
+            upper_slope += self.slopes[pair][top];
+        }
+        // The upper corners see lz - 1, so their sum runs from upper - slope to upper
+        let lower_bound = f32::max(lower, lower + lower_slope);
+        let upper_bound = f32::max(upper - upper_slope, upper);
+        lower_bound.max(upper_bound)
+    }
+}
+
 #[derive(Clone, Debug)]
 struct FastPerlin {
     pairs: [u16; 256],
@@ -403,6 +464,8 @@ impl FastPerlin {
         accept: impl Fn(f32) -> bool,
         below_threshold: impl Fn(f32) -> bool,
     ) -> u64 {
+        // Built on the first cell that needs a bound
+        let mut bounds = None;
         // Whether the current cell can reach the threshold, once known
         let mut reachable = None;
         let mut samples = 0;
@@ -417,7 +480,11 @@ impl FastPerlin {
                 column.has_z = true;
                 reachable = None;
             }
-            if !*reachable.get_or_insert_with(|| !below_threshold(Self::cell_upper_bound(column))) {
+            let reachable = *reachable.get_or_insert_with(|| {
+                let bounds = bounds.get_or_insert_with(|| CellBounds::new(column));
+                !below_threshold(bounds.upper_bound(column.gradients))
+            });
+            if !reachable {
                 continue;
             }
             samples += 1;
@@ -426,41 +493,6 @@ impl FastPerlin {
             }
         }
         samples
-    }
-
-    /// An upper bound of the noise anywhere in the column's current lattice cell.
-    ///
-    /// For fixed x and y a sample is `(1 - fz) * A(lz) + fz * B(lz)`, where `A` and
-    /// `B` are the x/y-weighted sums of the gradients of the lower and upper corners.
-    /// Both are linear in `lz`, and the fade `fz` lies in [0, 1], so no sample in
-    /// the cell exceeds the largest of `A` and `B` at `lz = 0` and `lz = 1`.
-    fn cell_upper_bound(column: &PerlinColumn3D) -> f32 {
-        let (lx, ly) = (column.x.fraction, column.y.fraction);
-        let (fx, fy) = (column.x.fade, column.y.fade);
-        // Corner pairs in the scalar order: x0y0, x0y1, x1y0, x1y1
-        let weights = [
-            (1.0 - fx) * (1.0 - fy),
-            (1.0 - fx) * fy,
-            fx * (1.0 - fy),
-            fx * fy,
-        ];
-        let x_offsets = [lx, lx, lx - 1.0, lx - 1.0];
-        let y_offsets = [ly, ly - 1.0, ly, ly - 1.0];
-        let mut bound = f32::NEG_INFINITY;
-        for layer in 0..2 {
-            let (mut at_bottom, mut slope) = (0.0_f32, 0.0_f32);
-            for pair in 0..4 {
-                let gradient = column.gradients[pair * 2 + layer] as usize * 3;
-                let z_slope = GRADIENTS[gradient + 2];
-                at_bottom += weights[pair]
-                    * (x_offsets[pair] * GRADIENTS[gradient]
-                        + y_offsets[pair] * GRADIENTS[gradient + 1]
-                        - layer as f32 * z_slope);
-                slope += weights[pair] * z_slope;
-            }
-            bound = bound.max(at_bottom).max(at_bottom + slope);
-        }
-        bound
     }
 
     #[inline]
