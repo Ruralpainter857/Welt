@@ -76,7 +76,12 @@ public final class ThreadUtils {
         return mostRecentThreadCount;
     }
 
-    public static final long REQUIRED_MEMORY_PER_REGION_EXPORT = 250000000L;
+    /**
+     * Since chunk sections keep their blocks as one byte each, a single-threaded export of a simple four region world
+     * needs 112-128 MB of heap instead of 228-256 MB. Objects, entities and other per-region structures did not shrink,
+     * so this keeps a margin above half of the former 250 MB.
+     */
+    public static final long REQUIRED_MEMORY_PER_REGION_EXPORT = 150_000_000L;
 
     private static final Logger logger = getLogger(ThreadUtils.class);
     private static volatile Integer mostRecentThreadCount;
