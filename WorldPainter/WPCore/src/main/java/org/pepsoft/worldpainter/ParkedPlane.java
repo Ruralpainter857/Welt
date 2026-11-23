@@ -100,6 +100,70 @@ final class ParkedPlane {
         return array;
     }
 
+    /**
+     * The cells of the plane for reading only, decoded into an array that belongs to the current thread. The thread
+     * keeps the last {@value #PEEK_CACHE} planes it decoded, so peeking at the same plane again costs nothing, and the
+     * arrays are reused for later planes. The result must therefore not be modified, nor used after peeking at more
+     * than {@value #PEEK_CACHE} other planes.
+     *
+     * @throws IllegalStateException If the plane was already released or could not be decoded.
+     */
+    Object peek() {
+        final Peeked[] cache = PEEKED.get();
+        for (int i = 0; i < cache.length; i++) {
+            final Peeked entry = cache[i];
+            if ((entry != null) && (entry.plane == this)) {
+                if (i > 0) {
+                    // Move it to the front, so that the least recently used entry is the one replaced
+                    System.arraycopy(cache, 0, cache, 1, i);
+                    cache[0] = entry;
+                }
+                return entry.cells;
+            }
+        }
+        final long address = handle.address;
+        if (address == 0) {
+            throw new IllegalStateException("Plane already released");
+        }
+        final Peeked oldest = cache[cache.length - 1];
+        Object cells = ((oldest != null) && (oldest.kind == kind)) ? oldest.cells : null;
+        Object decoded = (kind == Kind.NIBBLES) ? ((oldest != null) ? oldest.unpacked : null) : cells;
+        final boolean loaded;
+        switch (kind) {
+            case BYTES, NIBBLES -> {
+                if (decoded == null) {
+                    decoded = new byte[NativeTileStore.CELLS];
+                }
+                loaded = NativeTileStore.load(address, (byte[]) decoded);
+                if (kind == Kind.NIBBLES) {
+                    cells = packNibbles((byte[]) decoded, (byte[]) cells);
+                } else {
+                    cells = decoded;
+                }
+            }
+            case SHORTS -> {
+                cells = (cells != null) ? cells : new short[NativeTileStore.CELLS];
+                loaded = NativeTileStore.load(address, (short[]) cells);
+            }
+            default -> {
+                cells = (cells != null) ? cells : new int[NativeTileStore.CELLS];
+                loaded = NativeTileStore.load(address, (int[]) cells);
+            }
+        }
+        if (! loaded) {
+            throw new IllegalStateException("Parked tile plane could not be decoded");
+        }
+        System.arraycopy(cache, 0, cache, 1, cache.length - 1);
+        cache[0] = new Peeked(this, kind, cells, (kind == Kind.NIBBLES) ? decoded : null);
+        PEEKS.increment();
+        return cells;
+    }
+
+    /** The number of planes decoded by {@link #peek()}, for tests and diagnostics. */
+    static long peekCount() {
+        return PEEKS.sum();
+    }
+
     /** Free the native storage. Further calls have no effect. */
     void release() {
         cleanable.clean();
@@ -126,7 +190,11 @@ final class ParkedPlane {
     }
 
     private static byte[] packNibbles(byte[] cells) {
-        final byte[] packed = new byte[cells.length / 2];
+        return packNibbles(cells, null);
+    }
+
+    private static byte[] packNibbles(byte[] cells, byte[] reuse) {
+        final byte[] packed = ((reuse != null) && (reuse.length == cells.length / 2)) ? reuse : new byte[cells.length / 2];
         for (int i = 0; i < packed.length; i++) {
             packed[i] = (byte) ((cells[i * 2] & 0x0f) | (cells[i * 2 + 1] << 4));
         }
@@ -138,6 +206,12 @@ final class ParkedPlane {
     private final Cleaner.Cleanable cleanable;
 
     private static final Cleaner CLEANER = Cleaner.create();
+    private static final int PEEK_CACHE = 8;
+    private static final ThreadLocal<Peeked[]> PEEKED = ThreadLocal.withInitial(() -> new Peeked[PEEK_CACHE]);
+    private static final java.util.concurrent.atomic.LongAdder PEEKS = new java.util.concurrent.atomic.LongAdder();
+
+    /** A plane decoded by {@link #peek()}, with the unpacked cells of a nibble plane for reuse. */
+    private record Peeked(ParkedPlane plane, Kind kind, Object cells, Object unpacked) {}
     private static final LongAdder ENCODED = new LongAdder();
 
     private enum Kind { BYTES, NIBBLES, SHORTS, INTS }

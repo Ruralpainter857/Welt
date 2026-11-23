@@ -10,6 +10,8 @@ import org.pepsoft.worldpainter.nativeapi.NativeTileStore;
 import java.awt.Point;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -83,6 +85,77 @@ public class TileStorageTest {
             assertEquals(0, tile.parkPlanes(0));
             assertSameContent(reference, tile);
             assertFalse(tile.isParked());
+        }
+    }
+
+    @Test
+    public void renderingParkedTilesLeavesThemParked() throws Exception {
+        for (int maxHeight: new int[] {256, 320}) {
+            for (boolean history: new boolean[] {false, true}) {
+                final String context = "maxHeight " + maxHeight + (history ? " with undo" : "");
+                final Tile tile = paintedTile(0, maxHeight), reference = paintedTile(0, maxHeight);
+                if (history) {
+                    final UndoManager undo = new UndoManager(8);
+                    tile.register(undo);
+                    undo.armSavePoint();
+                }
+                assertTrue(context, tile.parkPlanes(0) > 0);
+                assertTrue(context, tile.isParked());
+                final long peeksBefore = ParkedPlane.peekCount();
+                for (int shift: new int[] {1, 3, 7}) {
+                    final int width = 128 >> shift, area = width * width;
+                    final byte[] expectedTerrain = new byte[area], actualTerrain = new byte[area];
+                    reference.copySampledTerrainOrdinals(shift, expectedTerrain);
+                    tile.copySampledTerrainOrdinals(shift, actualTerrain);
+                    assertArrayEquals(context, expectedTerrain, actualTerrain);
+
+                    final FloatBuffer expectedHeights = FloatBuffer.allocate(area), actualHeights = FloatBuffer.allocate(area);
+                    reference.copySampledRenderHeights(shift, expectedHeights);
+                    tile.copySampledRenderHeights(shift, actualHeights);
+                    assertArrayEquals(context, expectedHeights.array(), actualHeights.array(), 0f);
+
+                    final ByteBuffer expectedPoints = ByteBuffer.allocate(area * 41), actualPoints = ByteBuffer.allocate(area * 41);
+                    reference.copySampledRenderPoints(shift, expectedPoints, 0, area, area * 21);
+                    tile.copySampledRenderPoints(shift, actualPoints, 0, area, area * 21);
+                    assertArrayEquals(context, expectedPoints.array(), actualPoints.array());
+
+                    final ByteBuffer expectedLayer = ByteBuffer.allocate(area), actualLayer = ByteBuffer.allocate(area);
+                    reference.copySampledLayerPlane(Biome.INSTANCE, 8, shift, expectedLayer, 0);
+                    tile.copySampledLayerPlane(Biome.INSTANCE, 8, shift, actualLayer, 0);
+                    assertArrayEquals(context, expectedLayer.array(), actualLayer.array());
+                }
+                // Full resolution
+                final int cells = 128 * 128;
+                final float[] expectedFloats = new float[cells], actualFloats = new float[cells];
+                final int[] expectedInts = new int[cells], actualInts = new int[cells];
+                final int[] expectedWater = new int[cells], actualWater = new int[cells];
+                final byte[] expectedOrdinals = new byte[cells], actualOrdinals = new byte[cells];
+                reference.copyRenderDataTo(expectedFloats, expectedInts, expectedWater, expectedOrdinals);
+                tile.copyRenderDataTo(actualFloats, actualInts, actualWater, actualOrdinals);
+                assertArrayEquals(context, expectedFloats, actualFloats, 0f);
+                assertArrayEquals(context, expectedInts, actualInts);
+                assertArrayEquals(context, expectedWater, actualWater);
+                assertArrayEquals(context, expectedOrdinals, actualOrdinals);
+                final ByteBuffer expectedPlane = ByteBuffer.allocate(cells), actualPlane = ByteBuffer.allocate(cells);
+                reference.copyCombinedLayerPlane(null, 8, expectedPlane, 0);
+                tile.copyCombinedLayerPlane(null, 8, actualPlane, 0);
+                assertArrayEquals(context, expectedPlane.array(), actualPlane.array());
+                reference.copyCombinedLayerPlane(Biome.INSTANCE, 8, expectedPlane, 0);
+                tile.copyCombinedLayerPlane(Biome.INSTANCE, 8, actualPlane, 0);
+                assertArrayEquals(context, expectedPlane.array(), actualPlane.array());
+                final byte[] expectedValues = new byte[cells], actualValues = new byte[cells];
+                assertTrue(reference.copyLayerValues(Biome.INSTANCE, 0, 0, 128, 128, expectedValues, 0));
+                assertTrue(tile.copyLayerValues(Biome.INSTANCE, 0, 0, 128, 128, actualValues, 0));
+                assertArrayEquals(context, expectedValues, actualValues);
+                for (int i = 0; i < 128; i++) {
+                    final long point = tile.getRenderPoint(i, 127 - i);
+                    assertEquals(context, reference.getIntHeight(i, 127 - i), (int) (point >> 32));
+                    assertEquals(context, reference.getWaterLevel(i, 127 - i), (int) point);
+                }
+                assertTrue(context + ": rendering restored the tile", tile.isParked());
+                assertTrue(context + ": parked planes were not read natively", ParkedPlane.peekCount() > peeksBefore);
+                assertSameContent(reference, tile);
+            }
         }
     }
 

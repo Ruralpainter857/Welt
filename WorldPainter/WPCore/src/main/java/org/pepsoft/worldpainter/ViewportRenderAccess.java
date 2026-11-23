@@ -342,8 +342,9 @@ final class ViewportRenderAccess {
         }
     }
     private void edge(Tile tile, int x, int y, int heightOffset, int wetOffset) {
-        int height = tile == null ? DEFAULT_WATER_LEVEL : tile.getIntHeight(x, y);
-        int water = tile == null ? Integer.MIN_VALUE : tile.getWaterLevel(x, y);
+        final long point = (tile == null) ? 0 : tile.getRenderPoint(x, y);
+        int height = tile == null ? DEFAULT_WATER_LEVEL : (int) (point >> 32);
+        int water = tile == null ? Integer.MIN_VALUE : (int) point;
         data.putInt(heightOffset, height).putInt(wetOffset, water > height ? water : Integer.MIN_VALUE);
     }
 }

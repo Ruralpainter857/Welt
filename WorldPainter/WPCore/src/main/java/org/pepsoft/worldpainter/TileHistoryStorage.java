@@ -185,6 +185,23 @@ final class TileHistoryStorage {
             return result;
         }
 
+        /**
+         * The current cells for reading only, without keeping a decoded copy of a parked version: its array, its
+         * parked plane decoded into a reusable buffer of the current thread (see {@link ParkedPlane#peek()}), or a
+         * cached assembly of its history.
+         *
+         * @return The cells, or {@code null} if they would have to be assembled from the history.
+         */
+        synchronized Object peek() {
+            if (array != null) {
+                return array;
+            } else if (parked != null) {
+                return parked.peek();
+            } else {
+                return (inflated != null) ? inflated.get() : null;
+            }
+        }
+
         synchronized Object edit() {
             discardParked();
             if (array == null) {
@@ -328,6 +345,26 @@ final class TileHistoryStorage {
         LayerDataVersion(Map<Layer, byte[]> map, LayerDataVersion parent) {
             this.map = map;
             this.parent = (parent != null) ? new WeakReference<>(parent) : null;
+        }
+
+        /** Whether {@link #peek(Layer)} can answer without assembling the history. */
+        synchronized boolean canPeek() {
+            return (map != null) || (parkedLayers != null) || ((inflated != null) && (inflated.get() != null));
+        }
+
+        /**
+         * The values of one layer for reading only, without keeping decoded copies of parked layers.
+         *
+         * @return The values, or {@code null} if the version does not hold the layer.
+         */
+        synchronized byte[] peek(Layer layer) {
+            if (map != null) {
+                return map.get(layer);
+            } else if (parkedLayers != null) {
+                return parkedLayers.peek(layer);
+            }
+            final Map<Layer, byte[]> cached = (inflated != null) ? inflated.get() : null;
+            return (cached != null) ? cached.get(layer) : read().get(layer);
         }
 
         synchronized Map<Layer, byte[]> read() {

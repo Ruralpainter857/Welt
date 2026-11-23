@@ -88,6 +88,20 @@ final class ParkedLayerMap {
         }
     }
 
+    /**
+     * The values of one layer, decoded into a reusable buffer of the current thread if it is parked (see
+     * {@link ParkedPlane#peek()}), without restoring the map.
+     *
+     * @return The values, or {@code null} if the map does not hold the layer.
+     */
+    byte[] peek(Layer layer) {
+        final byte[] values = map.get(layer);
+        if (values == PLACEHOLDER) {
+            return (byte[]) planes.get(layer).peek();
+        }
+        return values;
+    }
+
     /** Free the native storage. */
     void release() {
         for (ParkedPlane plane: planes.values()) {

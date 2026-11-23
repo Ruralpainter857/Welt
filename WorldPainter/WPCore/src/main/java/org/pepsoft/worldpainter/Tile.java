@@ -833,12 +833,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 || ((terrainOrdinals != null) && (terrainOrdinals.length != area))) {
             throw new IllegalArgumentException("Expected render data for every tile cell");
         }
-        if (terrainOrdinals != null) {
-            ensureReadable(TERRAIN);
-        }
+        final byte[] terrain = (terrainOrdinals != null) ? (byte[]) readGrid(TERRAIN) : null;
         if (tall) {
-            ensureReadable(TALL_HEIGHTMAP);
-            ensureReadable(TALL_WATERLEVEL);
+            final int[] tallHeightMap = (int[]) readGrid(TALL_HEIGHTMAP);
+            final short[] tallWaterLevel = (short[]) readGrid(TALL_WATERLEVEL);
             for (int index = 0; index < area; index++) {
                 final float height = tallHeightMap[index] / 256f + minHeight;
                 heights[index] = height;
@@ -846,8 +844,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 waterLevels[index] = (tallWaterLevel[index] & 0xFFFF) + minHeight;
             }
         } else {
-            ensureReadable(HEIGHTMAP);
-            ensureReadable(WATERLEVEL);
+            final short[] heightMap = (short[]) readGrid(HEIGHTMAP);
+            final byte[] waterLevel = (byte[]) readGrid(WATERLEVEL);
             for (int index = 0; index < area; index++) {
                 final float height = (heightMap[index] & 0xFFFF) / 256f + minHeight;
                 heights[index] = height;
@@ -1559,8 +1557,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             throw new IllegalArgumentException("Can't get bits using this method");
         }
         final int area = checkedLayerCopyArea(x, y, width, height, destination.length, offset);
-        ensureReadable(LAYER_DATA);
-        final byte[] layerValues = layerData.get(layer);
+        final byte[] layerValues = readLayer(layer);
         if (layerValues == null) {
             Arrays.fill(destination, offset, offset + area, (byte) 0);
             return false;
@@ -3070,6 +3067,96 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         };
     }
 
+    /**
+     * The cells of a grid buffer, for reading only, without bringing a parked tile back into Java: the tile's own array
+     * when it holds one, or else its parked plane decoded into a reusable buffer of the current thread (see
+     * {@link ParkedPlane#peek()}). Reading a parked plane this way does not count as an access, so the tile stays
+     * parked. Must be called while holding the lock of this tile, and the result must not be kept.
+     */
+    private Object readGrid(TileBuffer buffer) {
+        if (getClass() != Tile.class) {
+            // Subclasses such as snapshots supply their buffers through ensureReadable(); only stock tiles are parked
+            ensureReadable(buffer);
+            return gridArray(buffer);
+        } else if (undoManager == null) {
+            final Object array = gridArray(buffer);
+            if (array != null) {
+                if (! planesParked) {
+                    lastAccess = TileStorage.now();
+                }
+                return array;
+            }
+            final ParkedPlane plane = (parkedPlanes != null) ? parkedPlanes[buffer.ordinal()] : null;
+            if (plane != null) {
+                return plane.peek();
+            }
+        } else if (readableBuffers.contains(buffer)) {
+            lastAccess = TileStorage.now();
+            return gridArray(buffer);
+        } else {
+            final Object version = undoManager.getBuffer(undoBufferKey(buffer));
+            final Object array = (version instanceof TileHistoryStorage.GridVersion grid) ? grid.peek() : version;
+            if (array != null) {
+                return array;
+            }
+        }
+        ensureReadable(buffer);
+        return gridArray(buffer);
+    }
+
+    /**
+     * The values of a byte or nibble layer, for reading only, without bringing a parked tile back into Java, in the
+     * same way as {@link #readGrid(TileBuffer)}.
+     *
+     * @return The values, or {@code null} if the tile does not hold the layer.
+     */
+    private byte[] readLayer(Layer layer) {
+        if (getClass() != Tile.class) {
+            ensureReadable(LAYER_DATA);
+            return layerData.get(layer);
+        } else if (undoManager == null) {
+            if (layerData != null) {
+                if (! planesParked) {
+                    lastAccess = TileStorage.now();
+                }
+                return layerData.get(layer);
+            } else if (parkedLayerData != null) {
+                return parkedLayerData.peek(layer);
+            }
+        } else if (readableBuffers.contains(LAYER_DATA)) {
+            lastAccess = TileStorage.now();
+            return layerData.get(layer);
+        } else {
+            final Object version = undoManager.getBuffer(LAYER_DATA_BUFFER_KEY);
+            if ((version instanceof TileHistoryStorage.LayerDataVersion layers) && layers.canPeek()) {
+                return layers.peek(layer);
+            } else if (version instanceof Map<?, ?> map) {
+                return (byte[]) map.get(layer);
+            }
+        }
+        ensureReadable(LAYER_DATA);
+        return layerData.get(layer);
+    }
+
+    /**
+     * The rounded surface height and the water level of one cell, as {@link #getIntHeight(int, int)} and
+     * {@link #getWaterLevel(int, int)} report them, without bringing a parked tile back into Java.
+     *
+     * @return The height in the upper 32 bits and the water level in the lower 32 bits.
+     */
+    synchronized long getRenderPoint(int x, int y) {
+        final int cell = x | (y << TILE_SIZE_BITS);
+        final int height, water;
+        if (tall) {
+            height = Math.round(((int[]) readGrid(TALL_HEIGHTMAP))[cell] / 256f + minHeight);
+            water = (((short[]) readGrid(TALL_WATERLEVEL))[cell] & 0xFFFF) + minHeight;
+        } else {
+            height = Math.round((((short[]) readGrid(HEIGHTMAP))[cell] & 0xFFFF) / 256f + minHeight);
+            water = (((byte[]) readGrid(WATERLEVEL))[cell] & 0xFF) + minHeight;
+        }
+        return ((long) height << 32) | (water & 0xFFFFFFFFL);
+    }
+
     private Object gridArray(TileBuffer buffer) {
         return switch (buffer) {
             case HEIGHTMAP -> heightMap;
@@ -3696,7 +3783,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (shift < 1 || shift > 7) throw new IllegalArgumentException("Compact shift must be 1..7");
         int width = 128 >> shift;
         if (output.length < width * width) throw new IllegalArgumentException("Insufficient terrain space");
-        ensureReadable(TERRAIN);
+        final byte[] terrain = (byte[]) readGrid(TERRAIN);
         for (int row = 0; row < width; row++) for (int col = 0; col < width; col++)
             output[col + row * width] = terrain[(col << shift) + ((row << shift) << TILE_SIZE_BITS)];
     }
@@ -3705,7 +3792,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (shift < 0 || shift > 7) throw new IllegalArgumentException("Render shift must be 0..7");
         int width = 128 >> shift;
         if (output.remaining() < width * width) throw new IllegalArgumentException("Insufficient sampled height space");
-        ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int row = 0; row < width; row++) for (int column = 0; column < width; column++) {
             int index = (column << shift) + ((row << shift) << TILE_SIZE_BITS);
             output.put((tall ? tallHeightMap[index] : heightMap[index] & 0xffff) / 256f + minHeight);
@@ -3718,7 +3806,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (terrainOffset < 0 || heightsOffset < 0 || wetOffset < 0
                 || terrainOffset + (long) area > output.limit() || heightsOffset + area * 20L > output.limit()
                 || wetOffset + area * 20L > output.limit()) throw new IndexOutOfBoundsException("Invalid sampled viewport bounds");
-        ensureReadable(TERRAIN); ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP); ensureReadable(tall ? TALL_WATERLEVEL : WATERLEVEL);
+        final byte[] terrain = (byte[]) readGrid(TERRAIN);
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
+        final short[] tallWaterLevel = tall ? (short[]) readGrid(TALL_WATERLEVEL) : null;
+        final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
         for (int row = 0; row < width; row++) for (int col = 0; col < width; col++) {
             int x = col << shift, y = row << shift, point = col + row * width;
             output.put(terrainOffset + point, terrain[x | (y << 7)]);
@@ -3751,7 +3843,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         for (int i = 0; i < bytes; i++) output.put(offset + i, (byte) 0);
         BitSet bitValues = null; byte[] numericValues = null; int fallback = 0;
         if (bits == 1) { ensureReadable(BIT_LAYER_DATA); bitValues = bitLayerData.get(layer); }
-        else { ensureReadable(LAYER_DATA); numericValues = layerData.get(layer); fallback = layer.getDefaultValue(); }
+        else { numericValues = readLayer(layer); fallback = layer.getDefaultValue(); }
         for (int row = 0; row < width; row++) for (int col = 0; col < width; col++) {
             int cell = (col << shift) | ((row << shift) << 7), point = col + row * width;
             int value = bits == 1 ? (bitValues != null && bitValues.get(cell) ? 1 : 0)
@@ -3765,8 +3857,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     /** Snapshot a compact layer plane; null denotes terrain. */
     synchronized boolean copyCombinedLayerPlane(Layer layer, int bits, ByteBuffer buffer, int offset) {
         if (layer == null) {
-            ensureReadable(TERRAIN);
-            buffer.position(offset); buffer.put(terrain);
+            buffer.position(offset); buffer.put((byte[]) readGrid(TERRAIN));
             return true;
         }
         int bytes = bits == 0 ? 8 : 16384 * bits / 8;
@@ -3780,8 +3871,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
             return values != null;
         }
-        ensureReadable(LAYER_DATA);
-        byte[] values = layerData.get(layer);
+        byte[] values = readLayer(layer);
         if (values != null) { buffer.position(offset); buffer.put(values); }
         else {
             int value = layer.getDefaultValue();
