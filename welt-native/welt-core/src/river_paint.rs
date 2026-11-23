@@ -108,7 +108,7 @@ fn check_len(actual: usize, expected: usize) -> Result<(), RiverPaintError> {
     }
 }
 
-// WLRV v1 : cinq plans de quatre octets, puis un masque hauteur/eau/terrain.
+// WLRV v1: five planes of four bytes, followed by a height, water and terrain mask
 pub const MAX_BYTES: usize = 64 + 511 * 511 * 21;
 /// WLRV v2: up to 1023 x 1023 cells of thirteen bytes.
 pub const MAX_V2_SIDE: usize = 1023;

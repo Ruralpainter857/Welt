@@ -26,7 +26,7 @@ import java.util.Random;
  * <p>Contents, for seeds 0, 12345 and -987654321:
  * <ul>
  *   <li>1000× {@code nextInt()}</li>
- *   <li>{@code nextInt(bound)} ×100 pour bound ∈ {2, 3, 16, 256, 1000, 2147483647, 1073741824}</li>
+ *   <li>{@code nextInt(bound)} ×100 for bound ∈ {2, 3, 16, 256, 1000, 2147483647, 1073741824}</li>
  *   <li>500× {@code nextLong()}, 500× {@code nextDouble()}, 500× {@code nextGaussian()}</li>
  *   <li>200× {@code nextFloat()}, 200× {@code nextBoolean()}</li>
  *   <li>the WorldPainter pattern: 100 pairs (x,y) of the grid [0..9]²:
