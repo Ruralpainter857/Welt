@@ -198,6 +198,10 @@ public final class SectionLightSweep {
                 }
                 continue;
             }
+            if (direct != null) {
+                writeFace(frame, face, rows, direct, bottom, top, leafDistance);
+                continue;
+            }
             for (int y = bottom; y <= top; y++) {
                 final int row = y - bottom;
                 for (int i = 0; i < 16; i++) {
@@ -207,11 +211,7 @@ public final class SectionLightSweep {
                     final int entry = HEADER + ((face * rows + row) * 16 + i) * FACE_ENTRY;
                     final int sky, block;
                     final Material material;
-                    if (direct != null) {
-                        sky = direct.getSkyLightLevel(xInChunk, y, zInChunk);
-                        block = direct.getBlockLightLevel(xInChunk, y, zInChunk);
-                        material = leafDistance ? direct.getMaterial(xInChunk, y, zInChunk) : null;
-                    } else if (neighbour != null) {
+                    if (neighbour != null) {
                         sky = neighbour.getSkyLightLevel(xInChunk, y, zInChunk);
                         block = neighbour.getBlockLightLevel(xInChunk, y, zInChunk);
                         material = leafDistance ? neighbour.getMaterial(xInChunk, y, zInChunk) : null;
@@ -226,6 +226,54 @@ public final class SectionLightSweep {
                 }
             }
         }
+    }
+
+    /**
+     * One face read straight from the sections of a 1.18+ neighbour, with the same defaults as its getters: sky light
+     * above its highest section with sky light, and nothing but air and darkness where a section or array is missing.
+     */
+    private static void writeFace(ByteBuffer frame, int face, int rows, MC118AnvilChunk neighbour, int bottom, int top,
+                                  boolean leafDistance) {
+        Material lastMaterial = null;
+        int lastDistance = 7;
+        for (int y = bottom; y <= top; y++) {
+            final int level = y >> 4, row = y - bottom;
+            final MC118AnvilChunk.Section section = neighbour.sections[level + neighbour.undergroundSections];
+            final byte[] skyLight = (section != null) ? section.skyLight : null;
+            final byte[] blockLight = (section != null) ? section.blockLight : null;
+            final int defaultSky = (level > neighbour.highestSectionWithSkylight) ? 15 : 0;
+            for (int i = 0; i < 16; i++) {
+                final int xInChunk = (face == 0) ? 15 : ((face == 1) ? 0 : i);
+                final int zInChunk = (face == 2) ? 15 : ((face == 3) ? 0 : i);
+                final int offset = MC118AnvilChunk.blockOffset(xInChunk, y, zInChunk);
+                final int entry = HEADER + ((face * rows + row) * 16 + i) * FACE_ENTRY;
+                int distance = 7;
+                if (leafDistance) {
+                    final Material material;
+                    if (section == null) {
+                        material = AIR;
+                    } else if (section.singleMaterial != null) {
+                        material = section.singleMaterial;
+                    } else {
+                        final Material stored = section.materialAt(xInChunk, zInChunk, y & 15);
+                        material = (stored != null) ? stored : AIR;
+                    }
+                    if (material != lastMaterial) {
+                        lastMaterial = material;
+                        lastDistance = leafDistanceTo(material);
+                    }
+                    distance = lastDistance;
+                }
+                frame.put(entry, (byte) ((skyLight != null) ? nibble(skyLight, offset) : defaultSky))
+                        .put(entry + 1, (byte) ((blockLight != null) ? nibble(blockLight, offset) : 0))
+                        .put(entry + 2, (byte) distance);
+            }
+        }
+    }
+
+    private static int nibble(byte[] array, int offset) {
+        final int packed = array[offset >> 1];
+        return ((offset & 1) == 0) ? (packed & 0x0f) : ((packed >> 4) & 0x0f);
     }
 
     /** {@code BlockPropertiesCalculator.getLeafDistanceTo} for a block of known material. */
