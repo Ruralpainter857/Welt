@@ -240,7 +240,7 @@ public final class RegionFile implements AutoCloseable {
             while (bytesToRead > 0) {
                 bytesToRead -= file.read(data, data.length - bytesToRead, bytesToRead);
             }
-            DataInputStream ret = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(data)));
+            DataInputStream ret = new DataInputStream(new BufferedInputStream(new GZIPInputStream(new ByteArrayInputStream(data)), 16384));
             // debug("READ", x, z, " = found");
             return ret;
         } else if (version == VERSION_DEFLATE) {
@@ -249,7 +249,8 @@ public final class RegionFile implements AutoCloseable {
             while (bytesToRead > 0) {
                 bytesToRead -= file.read(data, data.length - bytesToRead, bytesToRead);
             }
-            DataInputStream ret = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(data)));
+            // Buffered, so that NBT read a few bytes at a time does not invoke the decompressor for every value
+            DataInputStream ret = new DataInputStream(new BufferedInputStream(new InflaterInputStream(new ByteArrayInputStream(data)), 16384));
             // debug("READ", x, z, " = found");
             return ret;
         }
@@ -265,7 +266,8 @@ public final class RegionFile implements AutoCloseable {
             return null;
         }
 
-        return new DataOutputStream(new DeflaterOutputStream(new ChunkBuffer(x, z)));
+        // NBT is written a few bytes at a time; buffer it, so that the compressor is not invoked for every value
+        return new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(new ChunkBuffer(x, z)), 16384));
     }
 
     public boolean containsChunk(int x, int z) {
