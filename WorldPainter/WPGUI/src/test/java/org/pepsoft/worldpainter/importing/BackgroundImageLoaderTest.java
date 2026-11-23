@@ -40,14 +40,15 @@ public class BackgroundImageLoaderTest {
         final BackgroundImageLoader<String> loader = new BackgroundImageLoader<>(recorder.discarded::add);
         final CountDownLatch releaseA = new CountDownLatch(1), aStarted = new CountDownLatch(1), cDelivered = new CountDownLatch(1);
         final List<String> started = Collections.synchronizedList(new ArrayList<>());
+        // A ignores its cancellation, like a reader which cannot be interrupted. It must have begun before it is
+        // replaced; a request replaced before its task begins is skipped altogether
+        onEdt(() -> loader.load(cancellation -> { started.add("A"); aStarted.countDown(); await(releaseA); return "A"; }, recorder.delivered::add, recorder.failures::add));
+        await(aStarted);
         onEdt(() -> {
-            // A ignores its cancellation, like a reader which cannot be interrupted
-            loader.load(cancellation -> { started.add("A"); aStarted.countDown(); await(releaseA); return "A"; }, recorder.delivered::add, recorder.failures::add);
             loader.load(cancellation -> { started.add("B"); return "B"; }, recorder.delivered::add, recorder.failures::add);
             loader.load(cancellation -> { started.add("C"); return "C"; }, result -> { recorder.delivered.add(result); cDelivered.countDown(); }, recorder.failures::add);
             assertTrue(loader.isLoading());
         });
-        await(aStarted);
         onEdt(() -> assertEquals("C waits for A to return; B was replaced before it started", List.of("A"), started));
         releaseA.countDown();
         await(cDelivered);
@@ -102,12 +103,11 @@ public class BackgroundImageLoaderTest {
         final Recorder recorder = new Recorder();
         final BackgroundImageLoader<String> loader = new BackgroundImageLoader<>(recorder.discarded::add);
         final CountDownLatch releaseA = new CountDownLatch(1), aStarted = new CountDownLatch(1), bDelivered = new CountDownLatch(1);
-        onEdt(() -> {
-            loader.load(cancellation -> { aStarted.countDown(); await(releaseA); throw new IllegalStateException("damaged A"); },
-                    recorder.delivered::add, recorder.failures::add);
-            loader.load(cancellation -> "B", result -> { recorder.delivered.add(result); bDelivered.countDown(); }, recorder.failures::add);
-        });
+        // A must have begun before it is replaced; a request replaced before its task begins is skipped altogether
+        onEdt(() -> loader.load(cancellation -> { aStarted.countDown(); await(releaseA); throw new IllegalStateException("damaged A"); },
+                recorder.delivered::add, recorder.failures::add));
         await(aStarted);
+        onEdt(() -> loader.load(cancellation -> "B", result -> { recorder.delivered.add(result); bDelivered.countDown(); }, recorder.failures::add));
         releaseA.countDown();
         await(bDelivered);
         onEdt(() -> {
