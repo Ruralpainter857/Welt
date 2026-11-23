@@ -44,6 +44,7 @@ import java.awt.*;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 import java.io.*;
+import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -83,6 +84,7 @@ import static org.pepsoft.worldpainter.util.ThreadUtils.chooseThreadCount;
  */
 public class Dimension extends InstanceKeeper implements TileProvider, Serializable, Tile.Listener, Cloneable, UndoListener {
     private static final ThreadLocal<Point> TILE_LOOKUP_POINT = ThreadLocal.withInitial(Point::new);
+    private static final ThreadLocal<LastTile> LAST_TILE = ThreadLocal.withInitial(LastTile::new);
 
     public Dimension(World2 world, String name, long minecraftSeed, TileFactory tileFactory, Anchor anchor) {
         this(world, name, minecraftSeed, tileFactory, anchor, true);
@@ -315,12 +317,46 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
      */
     @Override
     public Tile getTile(final int x, final int y) {
+        // Successive lookups mostly hit the same tile, so each thread remembers its last one for as long as no tile is
+        // added or removed. The version is read first: a change after that only makes the next lookup miss
+        final int version = tileMapVersion;
+        final LastTile last = LAST_TILE.get();
+        if ((last.x == x) && (last.y == y) && (last.version == version) && (last.dimension != null)
+                && (last.dimension.get() == this)) {
+            final Tile tile = (last.tile != null) ? last.tile.get() : null;
+            if ((tile != null) || (last.tile == null)) {
+                return tile;
+            }
+        }
+        final Tile tile;
         readLock.lock();
         try {
-            return tiles.get(tileLookupPoint(x, y));
+            tile = tiles.get(tileLookupPoint(x, y));
         } finally {
             readLock.unlock();
         }
+        last.remember(this, version, x, y, tile);
+        return tile;
+    }
+
+    /**
+     * The tile a thread last looked up, held weakly so that it never keeps a closed world in memory. A {@code null}
+     * {@link #tile} reference stands for a location without a tile.
+     */
+    private static final class LastTile {
+        void remember(Dimension dimension, int version, int x, int y, Tile tile) {
+            if ((this.dimension == null) || (this.dimension.get() != dimension)) {
+                this.dimension = new WeakReference<>(dimension);
+            }
+            this.version = version;
+            this.x = x;
+            this.y = y;
+            this.tile = (tile != null) ? new WeakReference<>(tile) : null;
+        }
+
+        private WeakReference<Dimension> dimension;
+        private WeakReference<Tile> tile;
+        private int version, x, y;
     }
 
     private static Point tileLookupPoint(final int x, final int y) {
@@ -443,6 +479,7 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
                 tile.register(undoManager);
             }
             tiles.put(key, tile);
+            tileMapVersion++;
             if (x < lowestX) {
                 lowestX = x;
             }
@@ -477,6 +514,7 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
                 throw new IllegalStateException("Tile not set");
             }
             final Tile tile = tiles.remove(coords);
+            tileMapVersion++;
             if (undoManager != null) {
                 tile.unregister();
             }
@@ -520,6 +558,7 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
                     throw new IllegalStateException("Tile not set");
                 }
                 final Tile tile = tiles.remove(tileCoords);
+                tileMapVersion++;
                 if (undoManager != null) {
                     tile.unregister();
                 }
@@ -2287,6 +2326,7 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
             writeLock.lock();
             try {
                 tiles.clear();
+                tileMapVersion++;
                 removedTiles = new HashSet<>(oldTiles.values());
                 for (Tile removedTile: removedTiles) {
                     removedTile.removeListener(this);
@@ -2595,12 +2635,14 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
                     final World2 savedWorld = world;
                     try {
                         tiles = null;
+                        tileMapVersion++;
                         world = null;
                         final ObjectOutputStream dataout = new ObjectOutputStream(out);
                         dataout.writeObject(this);
                         dataout.flush();
                     } finally {
                         tiles = savedTiles;
+                        tileMapVersion++;
                         world = savedWorld;
                     }
                 } finally {
@@ -3081,6 +3123,8 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
     @Deprecated
     private int dim = 0;
     Map<Point, Tile> tiles = new HashMap<>();
+    /** Incremented after every change to {@link #tiles}, which invalidates the tiles threads remember. */
+    private transient volatile int tileMapVersion;
     private final TileFactory tileFactory;
     private int lowestX = Integer.MAX_VALUE, highestX = Integer.MIN_VALUE, lowestY = Integer.MAX_VALUE, highestY = Integer.MIN_VALUE;
     private Terrain subsurfaceMaterial = Terrain.STONE_MIX;
