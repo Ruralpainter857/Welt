@@ -288,28 +288,30 @@ public class PackedArrayCube<T> {
         // Create the palette. We have to do this first, because otherwise we don't know how many bits the indices will
         // be and therefore how big to make the data array
         final Map<T, Integer> reversePalette = new HashMap<>();
-        final List<T> palette = new LinkedList<>();
-        final int[] paletteIndices = Native.isExportEnabled() && NativeLoader.areSlicesAvailable()
-                ? new int[arraySize] : null;
+        final List<T> palette = new ArrayList<>();
+        // Runs of the same instance are common, so a run reuses the index of its first value instead of hashing every
+        // value; equal values map to the same index either way
+        final int[] paletteIndices = new int[arraySize];
+        T previousValue = null;
+        int previousIndex = -1;
         for (int i = 0; i < values.length; i++) {
-            T value = values[i];
-            if (value == null) {
-                value = nullSubstitute;
+            final T value = substituteNull(values[i], nullSubstitute);
+            if ((previousIndex < 0) || (value != previousValue)) {
+                Integer paletteIndex = reversePalette.get(value);
+                if (paletteIndex == null) {
+                    paletteIndex = palette.size();
+                    reversePalette.put(value, paletteIndex);
+                    palette.add(value);
+                }
+                previousValue = value;
+                previousIndex = paletteIndex;
             }
-            Integer paletteIndex = reversePalette.get(value);
-            if (paletteIndex == null) {
-                paletteIndex = palette.size();
-                reversePalette.put(value, paletteIndex);
-                palette.add(value);
-            }
-            if (paletteIndices != null) {
-                paletteIndices[i] = paletteIndex;
-            }
+            paletteIndices[i] = previousIndex;
         }
 
         // Create the data array and fill it, using the appropriate length palette indices so that it just fits
         final int paletteIndexSize = Math.max((int) Math.ceil(Math.log(palette.size()) / Math.log(2)), minimumWordSize);
-        if (paletteIndices != null) {
+        if (Native.isExportEnabled() && NativeLoader.areSlicesAvailable()) {
             final long[] nativeData = NativeSlices.packArrayCube(paletteIndices, paletteIndexSize, straddleLongs);
             if (nativeData != null) {
                 return new PackedData(nativeData, palette.toArray((T[]) Array.newInstance(type, palette.size())));
@@ -321,29 +323,29 @@ public class PackedArrayCube<T> {
             data = new long[values.length >> 4];
             for (int i = 0; i < values.length; i += 16) {
                 data[i >> 4] =
-                               reversePalette.get(substituteNull(values[i],      nullSubstitute))
-                    |         (reversePalette.get(substituteNull(values[i +  1], nullSubstitute))  <<  4)
-                    |         (reversePalette.get(substituteNull(values[i +  2], nullSubstitute))  <<  8)
-                    |         (reversePalette.get(substituteNull(values[i +  3], nullSubstitute))  << 12)
-                    |         (reversePalette.get(substituteNull(values[i +  4], nullSubstitute))  << 16)
-                    |         (reversePalette.get(substituteNull(values[i +  5], nullSubstitute))  << 20)
-                    |         (reversePalette.get(substituteNull(values[i +  6], nullSubstitute))  << 24)
-                    | ((long) (reversePalette.get(substituteNull(values[i +  7], nullSubstitute))) << 28)
-                    | ((long) (reversePalette.get(substituteNull(values[i +  8], nullSubstitute))) << 32)
-                    | ((long) (reversePalette.get(substituteNull(values[i +  9], nullSubstitute))) << 36)
-                    | ((long) (reversePalette.get(substituteNull(values[i + 10], nullSubstitute))) << 40)
-                    | ((long) (reversePalette.get(substituteNull(values[i + 11], nullSubstitute))) << 44)
-                    | ((long) (reversePalette.get(substituteNull(values[i + 12], nullSubstitute))) << 48)
-                    | ((long) (reversePalette.get(substituteNull(values[i + 13], nullSubstitute))) << 52)
-                    | ((long) (reversePalette.get(substituteNull(values[i + 14], nullSubstitute))) << 56)
-                    | ((long) (reversePalette.get(substituteNull(values[i + 15], nullSubstitute))) << 60);
+                               paletteIndices[i]
+                    |         (paletteIndices[i +  1]  <<  4)
+                    |         (paletteIndices[i +  2]  <<  8)
+                    |         (paletteIndices[i +  3]  << 12)
+                    |         (paletteIndices[i +  4]  << 16)
+                    |         (paletteIndices[i +  5]  << 20)
+                    |         (paletteIndices[i +  6]  << 24)
+                    | ((long) (paletteIndices[i +  7]) << 28)
+                    | ((long) (paletteIndices[i +  8]) << 32)
+                    | ((long) (paletteIndices[i +  9]) << 36)
+                    | ((long) (paletteIndices[i + 10]) << 40)
+                    | ((long) (paletteIndices[i + 11]) << 44)
+                    | ((long) (paletteIndices[i + 12]) << 48)
+                    | ((long) (paletteIndices[i + 13]) << 52)
+                    | ((long) (paletteIndices[i + 14]) << 56)
+                    | ((long) (paletteIndices[i + 15]) << 60);
             }
         } else {
             if (straddleLongs) {
                 final BitSet dataBits = new BitSet(arraySize * paletteIndexSize);
                 for (int i = 0; i < arraySize; i++) {
                     final int offset = i * paletteIndexSize;
-                    final int index = reversePalette.get(substituteNull(values[i], nullSubstitute));
+                    final int index = paletteIndices[i];
                     for (int j = 0; j < paletteIndexSize; j++) {
                         if ((index & (1 << j)) != 0) {
                             dataBits.set(offset + j);
@@ -366,7 +368,7 @@ public class PackedArrayCube<T> {
                 final BitSet dataBits = new BitSet(dataSize * 64);
                 for (int i = 0; i < arraySize; i++) {
                     final int offset = (i / wordsPerLong) * 64 + (i % wordsPerLong) * paletteIndexSize;
-                    final int index = reversePalette.get(substituteNull(values[i], nullSubstitute));
+                    final int index = paletteIndices[i];
                     for (int j = 0; j < paletteIndexSize; j++) {
                         if ((index & (1 << j)) != 0) {
                             dataBits.set(offset + j);
