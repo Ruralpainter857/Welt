@@ -29,9 +29,14 @@ public class PackedArrayCube<T> {
         bitsPerCoordinate = (int) Math.ceil(Math.log(size) / Math.log(2));
         arraySize = size * size * size;
         paletteIndexStorage = Boolean.getBoolean("welt.packedArrayCube.compactPaletteStorage");
-        values = paletteIndexStorage ? null : (T[]) Array.newInstance(type, arraySize);
         if (paletteIndexStorage) {
             buildEmptyPaletteIndexView();
+        } else if ((arraySize > MAX_COMPACT_PALETTE)
+                && (! "false".equalsIgnoreCase(System.getProperty("welt.packedArrayCube.compactValues")))) {
+            compactIndexes = new byte[arraySize];
+            compactPalette = (T[]) Array.newInstance(type, 1);
+        } else {
+            values = (T[]) Array.newInstance(type, arraySize);
         }
     }
 
@@ -65,6 +70,21 @@ public class PackedArrayCube<T> {
                     expectedPackedDataArrayLengthInBytes == dataArrayLengthInBytes);
             buildPaletteIndexView(palette, unpacked);
             return;
+        }
+        if (compactIndexes != null) {
+            if (palette.length <= MAX_COMPACT_PALETTE) {
+                final int[] unpacked = unpackIndexes(data, wordSize, palette.length,
+                        expectedPackedDataArrayLengthInBytes == dataArrayLengthInBytes);
+                for (int i = 0; i < arraySize; i++) {
+                    if (unpacked[i] >= palette.length) {
+                        throw new ArrayIndexOutOfBoundsException("Palette index " + unpacked[i] + " out of bounds for length " + palette.length);
+                    }
+                    compactIndexes[i] = (byte) unpacked[i];
+                }
+                compactPalette = Arrays.copyOf(palette, Math.max(palette.length, 1));
+                return;
+            }
+            expandCompactValues();
         }
         // The per-long Java loop is faster than JNI for non-straddling arrays on the measured fixture.
         if ((wordSize == 4 || dataArrayLengthInBytes == expectedPackedDataArrayLengthInBytes)
@@ -136,7 +156,13 @@ public class PackedArrayCube<T> {
         if ((index < 0) || (index >= arraySize)) {
             throw new IndexOutOfBoundsException("index " + index);
         }
-        return (values != null) ? values[index] : indexedPalette[paletteIndexes[index]];
+        if (values != null) {
+            return values[index];
+        } else if (compactIndexes != null) {
+            return compactPalette[compactIndexes[index] & 0xff];
+        } else {
+            return indexedPalette[paletteIndexes[index]];
+        }
     }
 
     /** Whether this cube stores palette indexes as its primary value representation. */
@@ -223,12 +249,63 @@ public class PackedArrayCube<T> {
 
     public void setValue(int x, int y, int z, T value) {
         final int index = offset(x, y, z);
+        if (compactIndexes != null) {
+            final int compactIndex = compactIndexFor(value);
+            if (compactIndex >= 0) {
+                compactIndexes[index] = (byte) compactIndex;
+                return;
+            }
+            expandCompactValues();
+        }
         if (values != null) {
             values[index] = value;
         }
         if (paletteIndexes != null) {
             paletteIndexes[index] = paletteIndexFor(value);
         }
+    }
+
+    /**
+     * The index of this exact instance in the compact palette, adding it if there is room, or {@code -1} if the
+     * palette is full.
+     */
+    private int compactIndexFor(T value) {
+        if ((value == lastCompactValue) && (lastCompactIndex >= 0)) {
+            return lastCompactIndex;
+        }
+        final int size = compactPalette.length;
+        int index = -1;
+        for (int i = 0; i < size; i++) {
+            if (compactPalette[i] == value) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0) {
+            if (size == MAX_COMPACT_PALETTE) {
+                return -1;
+            }
+            compactPalette = Arrays.copyOf(compactPalette, size + 1);
+            compactPalette[size] = value;
+            index = size;
+        }
+        lastCompactValue = value;
+        lastCompactIndex = index;
+        return index;
+    }
+
+    /** Switch from the compact form to one reference per value, for good. */
+    @SuppressWarnings("unchecked")
+    private void expandCompactValues() {
+        final T[] expanded = (T[]) Array.newInstance(type, arraySize);
+        for (int i = 0; i < arraySize; i++) {
+            expanded[i] = compactPalette[compactIndexes[i] & 0xff];
+        }
+        values = expanded;
+        compactIndexes = null;
+        compactPalette = null;
+        lastCompactValue = null;
+        lastCompactIndex = -1;
     }
 
     /** Copies the cube's linear x-fast storage to caller-owned scratch space. */
@@ -238,6 +315,10 @@ public class PackedArrayCube<T> {
         }
         if (values != null) {
             System.arraycopy(values, 0, target, targetOffset, arraySize);
+        } else if (compactIndexes != null) {
+            for (int i = 0; i < arraySize; i++) {
+                target[targetOffset + i] = compactPalette[compactIndexes[i] & 0xff];
+            }
         } else {
             for (int i = 0; i < arraySize; i++) {
                 target[targetOffset + i] = indexedPalette[paletteIndexes[i]];
@@ -245,7 +326,15 @@ public class PackedArrayCube<T> {
         }
     }
 
+    @SuppressWarnings("unchecked")
     public void fill(T value) {
+        if (compactIndexes != null) {
+            compactPalette = (T[]) Array.newInstance(type, 1);
+            compactPalette[0] = value;
+            Arrays.fill(compactIndexes, (byte) 0);
+            lastCompactValue = value;
+            lastCompactIndex = 0;
+        }
         if (values != null) {
             Arrays.fill(values, value);
         }
@@ -283,7 +372,13 @@ public class PackedArrayCube<T> {
     @SuppressWarnings("unchecked") // Guaranteed by Java library
     public PackedData pack(T nullSubstitute) {
         if (paletteIndexStorage) {
-            return packFromPaletteIndexes(nullSubstitute);
+            return packFromPaletteIndexes(paletteIndexes, indexedPalette, nullSubstitute);
+        } else if (compactIndexes != null) {
+            final int[] indexes = new int[arraySize];
+            for (int i = 0; i < arraySize; i++) {
+                indexes[i] = compactIndexes[i] & 0xff;
+            }
+            return packFromPaletteIndexes(indexes, compactPalette, nullSubstitute);
         }
         // Create the palette. We have to do this first, because otherwise we don't know how many bits the indices will
         // be and therefore how big to make the data array
@@ -393,17 +488,17 @@ public class PackedArrayCube<T> {
     }
 
     @SuppressWarnings("unchecked") // The palette uses this cube's declared runtime component type.
-    private PackedData packFromPaletteIndexes(T nullSubstitute) {
-        final Map<T, Integer> reverse = new HashMap<>(indexedPalette.length * 2);
-        final List<T> palette = new ArrayList<>(indexedPalette.length);
-        final int[] remap = new int[indexedPalette.length];
+    private PackedData packFromPaletteIndexes(int[] sourceIndexes, T[] sourcePalette, T nullSubstitute) {
+        final Map<T, Integer> reverse = new HashMap<>(sourcePalette.length * 2);
+        final List<T> palette = new ArrayList<>(sourcePalette.length);
+        final int[] remap = new int[sourcePalette.length];
         Arrays.fill(remap, -1);
         final int[] packedIndexes = new int[arraySize];
         for (int i = 0; i < arraySize; i++) {
-            final int sourceIndex = paletteIndexes[i];
+            final int sourceIndex = sourceIndexes[i];
             int packedIndex = remap[sourceIndex];
             if (packedIndex < 0) {
-                T value = indexedPalette[sourceIndex];
+                T value = sourcePalette[sourceIndex];
                 if (value == null) {
                     value = nullSubstitute;
                 }
@@ -503,7 +598,16 @@ public class PackedArrayCube<T> {
     private final Class<T> type;
     private final int arraySize, minimumWordSize, bitsPerCoordinate;
     private final boolean straddleLongs;
-    private final T[] values;
+    /** One reference per value, unless the values are in compact or palette index form. */
+    private T[] values;
+    /**
+     * The compact form, used while the cube holds at most {@link #MAX_COMPACT_PALETTE} distinct instances: one byte
+     * per value indexing a palette of the exact instances stored, a quarter of the size of one reference per value.
+     */
+    private byte[] compactIndexes;
+    private T[] compactPalette;
+    private T lastCompactValue;
+    private int lastCompactIndex = -1;
     private final boolean paletteIndexStorage;
     private final boolean reuseLastPaletteIndex = Boolean.parseBoolean(
             System.getProperty("welt.packedArrayCube.reuseLastPaletteIndex", "true"));
@@ -512,6 +616,8 @@ public class PackedArrayCube<T> {
     private Map<T, Integer> indexedPaletteLookup;
     private T lastPaletteValue;
     private int lastPaletteIndex = -1;
+
+    private static final int MAX_COMPACT_PALETTE = 256;
 
     public class PackedData {
         public PackedData(long[] data, T[] palette) {

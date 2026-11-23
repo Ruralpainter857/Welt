@@ -38,7 +38,7 @@ public final class PackedArrayCubePackingTest {
         for (int paletteSize: new int[] {1, 2, 3, 15, 16, 17, 31, 33, 100, 300, 4096}) {
             for (int minimumWordSize: new int[] {1, 4}) {
                 for (boolean straddleLongs: new boolean[] {false, true}) {
-                    for (int variant = 0; variant < 4; variant++) {
+                    for (int variant = 0; variant < 5; variant++) {
                         final String[] values = values(random, paletteSize, variant);
                         final String nullSubstitute = (variant == 2) ? "substitute" : null;
                         final PackedArrayCube<String> cube = new PackedArrayCube<>(16, minimumWordSize, straddleLongs, String.class);
@@ -58,13 +58,14 @@ public final class PackedArrayCubePackingTest {
     }
 
     /**
-     * Cube contents in storage order: variant 0 is random, 1 has long runs, 2 adds {@code null} values and 3 uses a
-     * fresh but equal instance for every value.
+     * Cube contents in storage order: variant 0 is random, 1 has long runs, 2 adds {@code null} values, 3 uses a fresh
+     * but equal instance for every value and 4 alternates between two equal instances of each value.
      */
     private static String[] values(Random random, int paletteSize, int variant) {
-        final String[] states = new String[paletteSize];
+        final String[] states = new String[paletteSize], twins = new String[paletteSize];
         for (int i = 0; i < paletteSize; i++) {
             states[i] = "state-" + i;
+            twins[i] = new String(states[i]);
         }
         final String[] values = new String[4096];
         int run = 0;
@@ -81,6 +82,8 @@ public final class PackedArrayCubePackingTest {
             }
             if ((variant == 3) && (values[i] != null)) {
                 values[i] = new String(values[i]);
+            } else if ((variant == 4) && ((i & 1) != 0)) {
+                values[i] = twins[Integer.parseInt(values[i].substring(6))];
             }
         }
         return values;

@@ -963,7 +963,8 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
     private static void runCompactPaletteStorageCampaign(World2 world, Path root,
                                                          Mode javaMode, int workerCount)
             throws Exception {
-        final String property = "welt.packedArrayCube.compactPaletteStorage";
+        // Any boolean chunk storage switch can be compared, the palette index storage by default
+        final String property = System.getProperty("welt.export.storageProperty", "welt.packedArrayCube.compactPaletteStorage");
         final String previous = System.getProperty(property);
         final List<Long> plainNanos = new ArrayList<>(), compactNanos = new ArrayList<>();
         final List<Long> plainHeapPeaks = new ArrayList<>(), compactHeapPeaks = new ArrayList<>();
