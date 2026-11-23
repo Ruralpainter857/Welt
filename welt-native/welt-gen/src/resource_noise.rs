@@ -314,25 +314,19 @@ fn fill_resource_materials_into_impl<const PROFILE: bool>(
                     slot.context = noises[material].prepare_column_3d(x, y);
                     slot.epoch = context_epoch;
                 }
-                for y in (material_start_y..=material_end_y).rev() {
-                    let z_index = (y - min_z) as usize;
-                    let output_index = column * height + z_index;
-                    if output[output_index] != 0 {
-                        continue;
-                    }
-                    let z = if is_dirt {
-                        dirt_z[z_index]
-                    } else {
-                        tiny_z[z_index]
-                    };
-                    let value =
-                        noises[material].get_perlin_noise_3d_column_prepared(&mut slot.context, z);
-                    if PROFILE {
-                        noise_samples += 1;
-                    }
-                    if value >= chance {
-                        output[output_index] = (material + 1) as i8;
-                    }
+                // Scan from the top down, sampling only blocks no earlier material took
+                let first = (material_start_y - min_z) as usize;
+                let last = (material_end_y - min_z) as usize;
+                let axes = if is_dirt { &dirt_z[..] } else { &tiny_z[..] };
+                let samples = noises[material].mark_column_3d_descending(
+                    &mut slot.context,
+                    &axes[first..=last],
+                    chance,
+                    (material + 1) as i8,
+                    &mut output[column * height + first..=column * height + last],
+                );
+                if PROFILE {
+                    noise_samples += samples;
                 }
             }
         }
@@ -439,6 +433,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(output, expected);
-        assert_eq!(profile[2], expected_samples);
+        // Cells whose noise cannot reach a threshold are skipped without sampling
+        assert!(profile[2] <= expected_samples);
     }
 }

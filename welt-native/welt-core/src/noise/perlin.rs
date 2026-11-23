@@ -8,6 +8,9 @@ use std::sync::OnceLock;
 
 const PERLIN_LEVELS: usize = 10_001;
 const FACTOR_3D: f64 = 0.482_460_714_276_095_2;
+/// Allowance for float rounding when a lattice cell's noise bound decides that no
+/// sample in it can reach a threshold.
+const CELL_BOUND_MARGIN: f64 = 1.0e-3;
 
 /// Perlin Noise Java-compatible (période 256), pour 1D, 2D et 3D.
 #[derive(Clone, Debug)]
@@ -201,6 +204,37 @@ impl PerlinNoise {
         (f64::from(self.fast.sample_3d_column_prepared(column, z)) * FACTOR_3D) as f32
     }
 
+    /// Scan a prepared column from the last vertical position in `z` down to the
+    /// first, setting every position whose entry in `marks` is still zero to `mark`
+    /// when its value, as [`Self::get_perlin_noise_3d_column_prepared`] returns it,
+    /// is at least `threshold`. Lattice cells whose noise cannot reach the threshold
+    /// are skipped without sampling. Returns the number of samples taken.
+    ///
+    /// # Panics
+    ///
+    /// When `marks` and `z` differ in length.
+    pub fn mark_column_3d_descending(
+        &self,
+        column: &mut PerlinColumn3D,
+        z: &[PerlinAxis3D],
+        threshold: f32,
+        mark: i8,
+        marks: &mut [i8],
+    ) -> u64 {
+        assert_eq!(z.len(), marks.len());
+        let threshold_f64 = f64::from(threshold);
+        self.fast.mark_column_3d_descending(
+            column,
+            z,
+            marks,
+            mark,
+            |raw| (f64::from(raw) * FACTOR_3D) as f32 >= threshold,
+            // The bound is exact in real arithmetic; the margin is far wider than the
+            // rounding error of the few float operations in a sample or the bound
+            |bound| (f64::from(bound) + CELL_BOUND_MARGIN) * FACTOR_3D < threshold_f64,
+        )
+    }
+
     /// Raw `FastPerlin.sampleResult` value, exposed for cross-language parity tests.
     #[doc(hidden)]
     pub fn sample_fast_1d(&self, x: f64) -> f32 {
@@ -358,6 +392,75 @@ impl FastPerlin {
             column.has_z = true;
         }
         self.sample_3d_with_gradients(column.x, column.y, z, column.gradients)
+    }
+
+    fn mark_column_3d_descending(
+        &self,
+        column: &mut PerlinColumn3D,
+        z: &[PerlinAxis3D],
+        marks: &mut [i8],
+        mark: i8,
+        accept: impl Fn(f32) -> bool,
+        below_threshold: impl Fn(f32) -> bool,
+    ) -> u64 {
+        // Whether the current cell can reach the threshold, once known
+        let mut reachable = None;
+        let mut samples = 0;
+        for (index, &axis) in z.iter().enumerate().rev() {
+            if marks[index] != 0 {
+                continue;
+            }
+            if !column.has_z || column.z_lattice != axis.lattice {
+                column.gradients =
+                    Self::gradient_indices(column.x0y_hash, column.x1y_hash, axis.lattice, self);
+                column.z_lattice = axis.lattice;
+                column.has_z = true;
+                reachable = None;
+            }
+            if !*reachable.get_or_insert_with(|| !below_threshold(Self::cell_upper_bound(column))) {
+                continue;
+            }
+            samples += 1;
+            if accept(self.sample_3d_with_gradients(column.x, column.y, axis, column.gradients)) {
+                marks[index] = mark;
+            }
+        }
+        samples
+    }
+
+    /// An upper bound of the noise anywhere in the column's current lattice cell.
+    ///
+    /// For fixed x and y a sample is `(1 - fz) * A(lz) + fz * B(lz)`, where `A` and
+    /// `B` are the x/y-weighted sums of the gradients of the lower and upper corners.
+    /// Both are linear in `lz`, and the fade `fz` lies in [0, 1], so no sample in
+    /// the cell exceeds the largest of `A` and `B` at `lz = 0` and `lz = 1`.
+    fn cell_upper_bound(column: &PerlinColumn3D) -> f32 {
+        let (lx, ly) = (column.x.fraction, column.y.fraction);
+        let (fx, fy) = (column.x.fade, column.y.fade);
+        // Corner pairs in the scalar order: x0y0, x0y1, x1y0, x1y1
+        let weights = [
+            (1.0 - fx) * (1.0 - fy),
+            (1.0 - fx) * fy,
+            fx * (1.0 - fy),
+            fx * fy,
+        ];
+        let x_offsets = [lx, lx, lx - 1.0, lx - 1.0];
+        let y_offsets = [ly, ly - 1.0, ly, ly - 1.0];
+        let mut bound = f32::NEG_INFINITY;
+        for layer in 0..2 {
+            let (mut at_bottom, mut slope) = (0.0_f32, 0.0_f32);
+            for pair in 0..4 {
+                let gradient = column.gradients[pair * 2 + layer] as usize * 3;
+                let z_slope = GRADIENTS[gradient + 2];
+                at_bottom += weights[pair]
+                    * (x_offsets[pair] * GRADIENTS[gradient]
+                        + y_offsets[pair] * GRADIENTS[gradient + 1]
+                        - layer as f32 * z_slope);
+                slope += weights[pair] * z_slope;
+            }
+            bound = bound.max(at_bottom).max(at_bottom + slope);
+        }
+        bound
     }
 
     #[inline]
@@ -643,6 +746,123 @@ mod tests {
                 z.lattice as f32 + z.fraction,
             );
         }
+    }
+
+    #[test]
+    fn column_marking_reproduces_every_sample_exactly() {
+        // A threshold equal to the sample must mark it and the next float above must
+        // not, which pins each value the scan computes to the scalar value bit for bit
+        for seed in [-0x1234_5678, 0, 0x3141_5926, i64::MAX - 3] {
+            let noise = PerlinNoise::new(seed);
+            for x in [-131_073.25, -16.411, -0.125, 0.0, 19.875, 131_072.5] {
+                for y in [-257.75, -4.099, 0.0, 13.25, 4097.125] {
+                    let x = PerlinNoise::prepare_axis_3d(x);
+                    let y = PerlinNoise::prepare_axis_3d(y);
+                    let mut column = noise.prepare_column_3d(x, y);
+                    for step in (-260..260).rev() {
+                        let z = [PerlinNoise::prepare_axis_3d(f64::from(
+                            step as f32 / 4.099_f32,
+                        ))];
+                        let expected = noise.get_perlin_noise_3d_prepared(x, y, z[0]);
+                        let mut marks = [0_i8];
+                        assert_eq!(
+                            noise.mark_column_3d_descending(
+                                &mut column,
+                                &z,
+                                expected,
+                                3,
+                                &mut marks
+                            ),
+                            1
+                        );
+                        assert_eq!(marks, [3], "value below scalar result at step {step}");
+                        let mut marks = [0_i8];
+                        noise.mark_column_3d_descending(
+                            &mut column,
+                            &z,
+                            expected.next_up(),
+                            3,
+                            &mut marks,
+                        );
+                        assert_eq!(marks, [0], "value above scalar result at step {step}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn column_marking_skips_marked_positions_and_scans_downwards() {
+        let noise = PerlinNoise::new(17);
+        let x = PerlinNoise::prepare_axis_3d(-23.5 / 4.099);
+        let y = PerlinNoise::prepare_axis_3d(12.125 / 4.099);
+        let z: Vec<_> = (-64..320)
+            .map(|level| PerlinNoise::prepare_axis_3d(f64::from(level as f32 / 16.411_f32)))
+            .collect();
+        let mut marks: Vec<i8> = (0..z.len())
+            .map(|index| if index % 7 == 0 { 9 } else { 0 })
+            .collect();
+        let mut expected = marks.clone();
+        let mut expected_samples = 0;
+        let mut reference = noise.prepare_column_3d(x, y);
+        for index in (0..z.len()).rev() {
+            if expected[index] == 0 {
+                expected_samples += 1;
+                if noise.get_perlin_noise_3d_column_prepared(&mut reference, z[index]) >= 0.05 {
+                    expected[index] = 2;
+                }
+            }
+        }
+        let mut column = noise.prepare_column_3d(x, y);
+        assert!(
+            noise.mark_column_3d_descending(&mut column, &z, 0.05, 2, &mut marks)
+                <= expected_samples
+        );
+        assert_eq!(marks, expected);
+        assert!(marks.contains(&2) && marks.contains(&0));
+    }
+
+    #[test]
+    fn skipped_cells_never_change_a_decision() {
+        let z: Vec<_> = (-64..320)
+            .map(|level| PerlinNoise::prepare_axis_3d(f64::from(level as f32 / 4.099_f32)))
+            .collect();
+        let (mut sampled, mut possible) = (0, 0);
+        for seed in [-0x1234_5678, 0, 0x3141_5926] {
+            let noise = PerlinNoise::new(seed);
+            for column in 0..64 {
+                let x = PerlinNoise::prepare_axis_3d(f64::from(column * 37 - 1000) / 4.099);
+                let y = PerlinNoise::prepare_axis_3d(f64::from(column * 53 + 17) / 4.099);
+                for threshold in [-0.2_f32, 0.0, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45] {
+                    let mut reference = noise.prepare_column_3d(x, y);
+                    let expected: Vec<i8> = z
+                        .iter()
+                        .rev()
+                        .map(|&axis| {
+                            i8::from(
+                                noise.get_perlin_noise_3d_column_prepared(&mut reference, axis)
+                                    >= threshold,
+                            )
+                        })
+                        .rev()
+                        .collect();
+                    let mut marks = vec![0_i8; z.len()];
+                    let mut column = noise.prepare_column_3d(x, y);
+                    sampled +=
+                        noise.mark_column_3d_descending(&mut column, &z, threshold, 1, &mut marks);
+                    possible += z.len() as u64;
+                    assert_eq!(
+                        marks, expected,
+                        "seed {seed} column {column:?} threshold {threshold}"
+                    );
+                }
+            }
+        }
+        assert!(
+            sampled * 10 < possible * 6,
+            "only {} of {possible} samples were skipped",
+            possible - sampled
+        );
     }
 
     #[test]
