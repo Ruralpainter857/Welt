@@ -1,11 +1,11 @@
-# golden Welt v1 — exemple de référence (, docs/welt/golden-tools/example-golden.txt)
-# Format : kind seed coords... value — value = bits bruts hexadécimaux
+# Welt golden file v1: reference example (docs/welt/golden-tools/example-golden.txt)
+# Format: kind seed coords... value, where value is the raw bits in hexadecimal
 # (Float.floatToRawIntBits / Double.doubleToRawDoubleBits / Integer.toHexString)
-# Protocole: welt-native/golden/README.md — tolérance AUCUNE 
-# Contenu : PerlinNoise 2D seed 0, grille 5x5 (x,y dans {0.0, 0.5, 1.0, 1.5, 2.0})
+# Protocol: welt-native/golden/README.md; NO tolerance
+# Contents: PerlinNoise 2D seed 0, 5x5 grid (x,y in {0.0, 0.5, 1.0, 1.5, 2.0})
 #           + java.util.Random seed 0, 20 x nextInt()
-# Classes de vérité : org.pepsoft.util.PerlinNoise (Utils-2.2.0.jar), java.util.Random (JDK)
-# Revérifier : java -Xint -cp "<build>;docs/welt/reference/Utils-2.2.0.jar" VerifyGolden <ce-fichier>
+# Reference classes: org.pepsoft.util.PerlinNoise (Utils-2.2.0.jar), java.util.Random (JDK)
+# Check again: java -cp "<build>;docs/welt/reference/Utils-2.2.0.jar" VerifyGolden <this-file>
 perlin2d 0 0.0 0.0 00000000
 perlin2d 0 0.5 0.0 be000000
 perlin2d 0 1.0 0.0 00000000

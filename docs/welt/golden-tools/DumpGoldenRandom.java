@@ -8,33 +8,32 @@ import java.nio.file.Path;
 import java.util.Random;
 
 /**
- * Welt (rng-port) — dumper golden du LCG {@link java.util.Random} (48 bits, sémantique JDK 17+).
+ * Generates the golden file of the 48-bit {@link java.util.Random} generator (JDK 17+ semantics).
  *
- * <p>Sortie : une ligne par échantillon « kind seed index value », écrite dans le fichier
- * donné en args[0] (UTF-8/ASCII, fins de ligne LF), ou sur stdout si aucun argument.
- * Consommé par les tests bit-à-bit de {@code welt-core/src/rng/java_random.rs}.
+ * <p>Output: one line per sample, "kind seed index value", written to the file named by
+ * args[0] (UTF-8/ASCII, LF line endings), or to stdout without arguments. Read by the
+ * bit for bit tests in {@code welt-core/src/rng/java_random.rs}.
  *
- * <p><b>Déterminisme nextGaussian</b> : {@code Random.nextGaussian()} (JDK 17+) appelle
- * {@code StrictMath.log(s)} et {@code StrictMath.sqrt} (bytecode vérifié sur Temurin
- * 21.0.9 : {@code mult = StrictMath.sqrt(-2 * StrictMath.log(s) / s)}) — sémantique
- * fdlibm ({@code java.lang.FdLibm$Log}), identique en JIT et interprété. Une sonde
- * séparée a observé des différences entre {@code Math.log} et {@code StrictMath.log};
- * elles ne concernent pas {@code Random.nextGaussian()}, qui appelle explicitement
- * {@code StrictMath}. Ce dumper AUTO-VÉRIFIE au démarrage que {@code nextGaussian()}
- * est redérivable depuis {@code nextDouble()} + {@code StrictMath} (exit 2 sinon), plutôt
- * que de produire un golden non reproductible.
+ * <p><b>nextGaussian is deterministic</b>: since JDK 17 {@code Random.nextGaussian()} calls
+ * {@code StrictMath.log(s)} and {@code StrictMath.sqrt} (the bytecode of Temurin 21.0.9 has
+ * {@code mult = StrictMath.sqrt(-2 * StrictMath.log(s) / s)}), with fdlibm semantics
+ * ({@code java.lang.FdLibm$Log}), identical whether compiled or interpreted. {@code Math.log}
+ * and {@code StrictMath.log} can differ, but {@code Random.nextGaussian()} explicitly calls
+ * {@code StrictMath}. At startup this tool CHECKS that {@code nextGaussian()} can be derived
+ * from {@code nextDouble()} and {@code StrictMath} (exiting with status 2 otherwise) rather
+ * than produce a golden file that cannot be reproduced.
  *
- * <p>Contenu (contrat): seeds 0, 12345, -987654321:
+ * <p>Contents, for seeds 0, 12345 and -987654321:
  * <ul>
  *   <li>1000× {@code nextInt()}</li>
  *   <li>{@code nextInt(bound)} ×100 pour bound ∈ {2, 3, 16, 256, 1000, 2147483647, 1073741824}</li>
  *   <li>500× {@code nextLong()}, 500× {@code nextDouble()}, 500× {@code nextGaussian()}</li>
  *   <li>200× {@code nextFloat()}, 200× {@code nextBoolean()}</li>
- *   <li>pattern WorldPainter : 100 couples (x,y) de la grille [0..9]² :
+ *   <li>the WorldPainter pattern: 100 pairs (x,y) of the grid [0..9]²:
  *       {@code new Random(42 + x*65537L + y*4099L).nextInt(256)}
- *       (cf. {@code Terrain.getSurfaceObject}), index = 10*x+y</li>
+ *       (see {@code Terrain.getSurfaceObject}), with index = 10*x+y</li>
  * </ul>
- * Total : 3×3600 + 100 = 10900 échantillons.
+ * Total: 3×3600 + 100 = 10900 samples.
  */
 public class DumpGoldenRandom {
     private static final long[] SEEDS = {0L, 12345L, -987654321L};
@@ -140,9 +139,9 @@ public class DumpGoldenRandom {
     }
 
     /**
-     * Garde-fou : Random.nextGaussian() doit être bit-à-bit redrivable depuis la
-     * séquence nextDouble() du même seed + StrictMath.log/StrictMath.sqrt (sémantique
-     * JDK 17+ = fdlibm, ce que le portage Rust reproduit). Abort exit 2 sinon.
+     * Safeguard: Random.nextGaussian() must be derivable bit for bit from the nextDouble()
+     * sequence of the same seed with StrictMath.log and StrictMath.sqrt (JDK 17+ semantics,
+     * fdlibm, which the Rust port reproduces). Exits with status 2 otherwise.
      */
     private static void checkGaussianSemantics() {
         final int n = 100;
@@ -163,11 +162,11 @@ public class DumpGoldenRandom {
             final double expect2 = v2 * mult;
             if (Double.doubleToRawLongBits(g1) != Double.doubleToRawLongBits(expect1)
                     || Double.doubleToRawLongBits(g2) != Double.doubleToRawLongBits(expect2)) {
-                System.err.println("FATAL: nextGaussian() != derivation nextDouble()+StrictMath pour seed " + seed);
-                System.err.println("FATAL: golden nextGaussian non reproductible sur cette JVM — voir ");
+                System.err.println("FATAL: nextGaussian() differs from its derivation from nextDouble() and StrictMath for seed " + seed);
+                System.err.println("FATAL: nextGaussian cannot be reproduced on this JVM");
                 System.exit(2);
             }
         }
-        System.err.println("DumpGoldenRandom: nextGaussian == nextDouble()+StrictMath(fdlibm) on " + n + " seeds (2 valeurs/seed)");
+        System.err.println("DumpGoldenRandom: nextGaussian == nextDouble()+StrictMath(fdlibm) on " + n + " seeds (2 values per seed)");
     }
 }

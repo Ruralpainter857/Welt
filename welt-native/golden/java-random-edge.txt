@@ -1,9 +1,9 @@
 # kind seed index value
-# generated-by: DumpGoldenRandomEdge.java - cas limites au-dela du contrat principal
+# generated-by: DumpGoldenRandomEdge.java - edge cases beyond the main java.util.Random golden file
 # run-with: java DumpGoldenRandomEdge <outfile> (no -Xint needed, cf. DumpGoldenRandom.java)
-# contenu: seeds extremes {Long.MIN_VALUE, Long.MAX_VALUE, -1, 1}: 100 nextInt; 100 nextInt-bound-1; 100 nextInt-bound-1000; 100 nextLong; 100 nextDouble; 5100 nextGaussian; 200 nextFloat; 200 nextBoolean
-#          + 4 seeds construits (inversion LCG mod 2^48) dont le PREMIER next(31) declenche la boucle de rejet de nextInt(3), + 4 pour nextInt(1000) - 100 tirages chacun (le golden principal ne couvre jamais ce chemin: proba ~3e-7/tirage)
-# value-formats: identiques a java-random-golden.txt
+# contents: extreme seeds {Long.MIN_VALUE, Long.MAX_VALUE, -1, 1}: 100 nextInt; 100 nextInt-bound-1; 100 nextInt-bound-1000; 100 nextLong; 100 nextDouble; 5100 nextGaussian; 200 nextFloat; 200 nextBoolean
+#          + 4 constructed seeds (inverting the generator mod 2^48) whose FIRST next(31) triggers the rejection loop of nextInt(3), + 4 for nextInt(1000) - 100 draws each (the main golden file never covers this path: probability ~3e-7 per draw)
+# value-formats: as in java-random-golden.txt
 nextInt -9223372036854775808 0 bb20b460
 nextInt -9223372036854775808 1 d4d95138
 nextInt -9223372036854775808 2 3d93cb7a

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-# Exemple : .\tools\build-welt.ps1 -Native -RustToolchain 1.98.1-x86_64-pc-windows-gnu -Goal package
+# Example: .\tools\build-welt.ps1 -Native -RustToolchain 1.98.1-x86_64-pc-windows-gnu -Goal package
 param(
     [ValidateSet('compile', 'test', 'package', 'verify')]
     [string] $Goal = 'compile',
@@ -26,23 +26,23 @@ function Show-SafeOutput {
 
 try {
     if (!(Get-Command java -ErrorAction SilentlyContinue)) {
-        throw 'Java doit être disponible dans le PATH. Configurer aussi le toolchain JDK 17 décrit dans BUILDING.md.'
+        throw 'Java must be on the PATH. Also configure the JDK 17 toolchain described in BUILDING.md.'
     }
     if (!(Test-Path -LiteralPath $mavenCmd)) {
         New-Item -ItemType Directory -Path $toolsRoot -Force | Out-Null
         $archive = Join-Path $toolsRoot "apache-maven-$mavenVersion-bin.zip"
         $url = "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$mavenVersion/apache-maven-$mavenVersion-bin.zip"
-        Write-Output "Téléchargement de Maven $mavenVersion depuis Maven Central."
+        Write-Output "Downloading Maven $mavenVersion from Maven Central."
         Invoke-WebRequest -Uri $url -OutFile $archive
         $expected = (Invoke-WebRequest -Uri ($url + '.sha512')).Content.Trim()
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash -ne $expected) {
-            throw 'La somme SHA-512 de Maven ne correspond pas. Archive non exécutée.'
+            throw 'The SHA-512 checksum of Maven does not match; the archive was not used.'
         }
         Expand-Archive -LiteralPath $archive -DestinationPath $toolsRoot -Force
     }
 
     if ($Native) {
-        if (!(Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'Cargo doit être disponible dans le PATH.' }
+        if (!(Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'Cargo must be on the PATH.' }
         $cargoArguments = @()
         if ($RustToolchain) { $cargoArguments += "+$RustToolchain" }
         $cargoArguments += @('build', '--release', '-p', 'welt-core', '-p', 'welt-slices',

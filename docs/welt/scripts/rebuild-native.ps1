@@ -1,29 +1,29 @@
-# rebuild-native.ps1 - Reconstruction et deploiement de la bibliotheque native.
+# rebuild-native.ps1 - Rebuilds the native libraries and copies them into the WPCore resources.
 #
-# Usage (depuis n'importe ou, les chemins sont resolus depuis l'emplacement du script) :
+# Usage (from anywhere; paths are resolved relative to the script):
 #   powershell -ExecutionPolicy Bypass -File docs\welt\scripts\rebuild-native.ps1
 #
-# Etapes :
-#   1. Utilise le cargo du PATH, de CARGO_HOME, ou l'installation rustup par defaut.
-#   2. cargo build --release sur le workspace welt-native (manifest resolu relativement au script).
-#   3. Copie la bibliotheque vers la ressource native de la plateforme courante.
+# Steps:
+#   1. Find cargo on the PATH, in CARGO_HOME, or in the default rustup installation.
+#   2. Run cargo build --release on the welt-native workspace.
+#   3. Copy the libraries to the native resources of the current platform.
 #
-# Aucun cargo clean, git, ni installation d'outil. RUSTUP_HOME, CARGO_HOME et
-# CARGO_TARGET_DIR sont respectes s'ils ont ete definis par l'utilisateur.
+# Does not clean, use git or install anything. RUSTUP_HOME, CARGO_HOME and
+# CARGO_TARGET_DIR are respected when set.
 
 $ErrorActionPreference = 'Stop'
 
-# --- Resolution des chemins : docs/welt/scripts -> 3 niveaux de parents -> racine du depot
+# --- Paths: docs/welt/scripts -> repository root, three levels up
 $scriptDir = $PSScriptRoot
 $repoRoot  = (Get-Item $scriptDir).Parent.Parent.Parent.FullName
 
 $manifestPath = Join-Path $repoRoot 'welt-native\Cargo.toml'
 if (-not (Test-Path $manifestPath)) {
-    Write-Error "Manifest introuvable : $manifestPath (verifier le layout du depot)"
+    Write-Error "Manifest not found: $manifestPath"
     exit 1
 }
 
-# --- Localisation portable de Cargo : PATH, CARGO_HOME, puis installation rustup par defaut
+# --- Find cargo: PATH, CARGO_HOME, then the default rustup installation
 $cargoCommand = Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue
 if ($cargoCommand) {
     $cargoExe = $cargoCommand.Source
@@ -45,41 +45,41 @@ if ($cargoCommand) {
     }
 }
 if (-not (Test-Path -LiteralPath $cargoExe -PathType Leaf)) {
-    Write-Error "Cargo introuvable. Installez Rust avec rustup ou ajoutez son dossier bin au PATH. Chemin verifie : $cargoExe"
+    Write-Error "Cargo not found. Install Rust with rustup or add its bin directory to the PATH. Looked for: $cargoExe"
     exit 1
 }
 
-# --- Plateforme cible pour le chemin de ressource NativeLoader
+# --- Target platform, for the NativeLoader resource path
 if ($env:OS -ne 'Windows_NT') {
-    Write-Error 'Ce script PowerShell copie uniquement une bibliotheque Windows. Sur Linux/macOS, utilisez le profil Maven -Pnative.'
+    Write-Error 'This script only copies Windows libraries. On Linux and macOS, use the Maven -Pnative profile.'
     exit 1
 }
 $nativeArch = switch ($env:PROCESSOR_ARCHITECTURE.ToLowerInvariant()) {
     'amd64' { 'x86_64' }
     'arm64' { 'aarch64' }
-    default { Write-Error "Architecture Windows non prise en charge : $env:PROCESSOR_ARCHITECTURE"; exit 1 }
+    default { Write-Error "Unsupported Windows architecture: $env:PROCESSOR_ARCHITECTURE"; exit 1 }
 }
 
-# --- Build release du workspace
-Write-Host "Build release de welt-native (manifest : $manifestPath)..."
+# --- Release build of the workspace
+Write-Host "Building welt-native in release mode ($manifestPath)..."
 & $cargoExe build --release --manifest-path $manifestPath
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "Echec du build cargo (code $LASTEXITCODE). DLL non copiee."
+    Write-Error "cargo build failed (exit code $LASTEXITCODE); nothing was copied."
     exit 1
 }
 
-# --- Localisation de la DLL produite
+# --- Find the library that was built
 if ($env:CARGO_TARGET_DIR) {
     $dllSource = Join-Path $env:CARGO_TARGET_DIR 'release\welt_core.dll'
 } else {
     $dllSource = Join-Path $repoRoot 'welt-native\target\release\welt_core.dll'
 }
 if (-not (Test-Path $dllSource)) {
-    Write-Error "DLL introuvable apres build reussi : $dllSource"
+    Write-Error "Library not found after a successful build: $dllSource"
     exit 1
 }
 
-# --- Copie vers les resources WPCore (dossier cible cree si absent)
+# --- Copy to the WPCore resources, creating the directory if needed
 $dllDest = Join-Path $repoRoot ("WorldPainter\WPCore\src\main\resources\natives\windows-{0}\welt_core.dll" -f $nativeArch)
 $destDir = Split-Path $dllDest -Parent
 if (-not (Test-Path $destDir)) {
@@ -89,11 +89,11 @@ Copy-Item -Path $dllSource -Destination $dllDest -Force
 
 $slicesSource = Join-Path (Split-Path $dllSource -Parent) 'welt_slices.dll'
 if (-not (Test-Path $slicesSource)) {
-    Write-Error "DLL introuvable apres build reussi : $slicesSource"
+    Write-Error "Library not found after a successful build: $slicesSource"
     exit 1
 }
 $slicesDest = Join-Path $destDir 'welt_slices.dll'
 Copy-Item -Path $slicesSource -Destination $slicesDest -Force
 
-Write-Host "OK : welt_core.dll et welt_slices.dll deployes vers $destDir"
+Write-Host "Copied welt_core.dll and welt_slices.dll to $destDir"
 exit 0

@@ -11,7 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
-/** Emits bit-pattern references from the production Utils 2.2.0 classes. */
+/** Emits the bit patterns of the production Utils 2.2.0 noise classes as golden references. */
 public final class DumpGoldenNoise {
     private static final long[] SEEDS = {0L, 1L, -1L, Long.MIN_VALUE, Long.MAX_VALUE};
     private static final double[] COORDS = {-1024.5, -256.0, -17.25, -1.0, -0.125,

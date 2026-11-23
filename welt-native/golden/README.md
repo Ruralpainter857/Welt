@@ -1,202 +1,171 @@
-# Tests d'or (« golden files ») du fork Welt — protocole canonique
+# Golden files
 
-> Propriétaire: le projet. Document de référence pour TOUS les fichiers d'or
-> du portage WorldPainter Java → Rust (, `` §5).
-> Toute évolution du format passe par ce fichier ; un kind absent du registre ci-dessous
-> n'est PAS conforme.
+The files in this directory hold reference values produced by the real Java classes, against which the Rust ports
+are checked bit for bit.
 
-## 1. Principe
+## 1. Principle
 
-Un fichier d'or contient des **valeurs de référence dumpées côté Java** à partir des
-**classes réelles** (jamais d'une ré-implémentation) :
+A golden file contains values **written by Java** from the **real classes**, never from a reimplementation:
 
-- `org.pepsoft.util.PerlinNoise` / `FastPerlin` / `UnsafeRandom` / `RandomField`, chargés
-  depuis le jar binaire `docs/welt/reference/Utils-2.2.0.jar` (celui utilisé par
-  WorldPainter en production) ;
-- `java.util.Random` du JDK (LCG 48 bits), les sources de vérité pour étant
-  `docs/welt/reference/utils-2.2.0-sources/extracted/...`.
+- `org.pepsoft.util.PerlinNoise`, `FastPerlin`, `UnsafeRandom` and `RandomField`, loaded from
+  `docs/welt/reference/Utils-2.2.0.jar` (the library WorldPainter uses in production);
+- the JDK's `java.util.Random` (48-bit linear congruential generator).
 
-Le test de parité Rust (dans `welt-core`) **relit** le fichier et **rejoue la même
-séquence d'appels** sur le portage, puis **compare bit-à-bit**.
+The Rust parity tests in `welt-core` **read** the file, **repeat the same sequence of calls** on the port and
+**compare the bits**.
 
-**Tolérance: AUCUNE pour le bruit et le RNG** . La comparaison porte sur les
-bits bruts (`f32::to_bits()` vs `u32::from_str_radix(hex, 16)`), pas sur `==` des flottants
-(distinction NaN/NaN-payload garantie). Une seule divergence = échec du test.
-Pour des kinds futurs hors bruit/RNG (parties 1/2/3), toute tolérance doit être
-**explicite** : déclarée dans l'entrée du registre (§4) et implémentée dans le test qui
-consomme le golden — jamais implicite.
+**There is NO tolerance for noise and random numbers.** The comparison is on raw bits (`f32::to_bits()` against
+`u32::from_str_radix(hex, 16)`), not `==` on floating point values, so NaN payloads are distinguished too. A single
+difference fails the test. Any future kind that needs a tolerance must declare it explicitly in its registry entry
+(section 4) and implement it in the test that reads the file.
 
-## 2. Layout & ownership
+## 2. Files
 
-| Fichier | Rôle | Propriétaire |
-|---|---|---|
-| `welt-native/golden/README.md` | CE protocole (le présent fichier) | |
-| `welt-native/golden/perlin-golden.txt` | PerlinNoise/FastPerlin/RandomField | |
-| `welt-native/golden/java-random-golden.txt` | LCG java.util.Random | |
-| `welt-native/golden/<autre>-golden.txt` | Goldens futurs (parties): même format, kind enregistré au §4 | |
-| `docs/welt/golden-tools/VerifyGolden.java` | Vérificateur standalone Java (relit un golden + rejoue) | |
-| `docs/welt/golden-tools/example-golden.txt` | Exemple minimal + fixture de test de VerifyGolden | |
-| `docs/welt/golden-tools/DumpGoldenNoise.java` | Dumper du bruit (écrit `perlin-golden.txt`) | |
-| `docs/welt/golden-tools/DumpGoldenRandom.java` | Dumper du RNG (écrit `java-random-golden.txt`) | |
-| `docs/welt/scripts/dump-goldens.ps1` | Automatisation compile+dump+verify de tous les goldens | |
-| Tests Rust lisant les goldens | Parité bit-exact côté Rust | (bruit) / (rng), dans leurs modules |
-| JUnit de parité (vague 2) | Rejoue la comparaison depuis Maven/Java | |
+| File | Contents |
+|---|---|
+| `welt-native/golden/perlin-golden.txt` | PerlinNoise, FastPerlin and RandomField |
+| `welt-native/golden/java-random-golden.txt` | `java.util.Random` |
+| `welt-native/golden/java-random-edge.txt` | `java.util.Random` edge cases: extreme seeds, the rejection loop of `nextInt(bound)` |
+| `docs/welt/golden-tools/VerifyGolden.java` | Standalone Java verifier: reads a golden file and replays it |
+| `docs/welt/golden-tools/example-golden.txt` | A minimal example, also the test fixture of VerifyGolden |
+| `docs/welt/golden-tools/DumpGoldenNoise.java` | Writes `perlin-golden.txt` |
+| `docs/welt/golden-tools/DumpGoldenRandom.java` | Writes `java-random-golden.txt` |
+| `docs/welt/golden-tools/DumpGoldenRandomEdge.java` | Writes `java-random-edge.txt` |
+| `docs/welt/scripts/dump-goldens.ps1` | Compiles the tools, regenerates all golden files and verifies them |
 
-Règles :
-- On ne **retouche jamais** un golden à la main. Toute évolution (plus de lignes, nouveaux
-  kinds, nouveaux seeds) = **re-dump complet** (§5) puis vérification `VerifyGolden`.
-- Un contributeur ne modifie pas le golden d'un autre . Il en propose un nouveau ou
-  passe par l'.
+Golden files are **never edited by hand**. Any change (more lines, new kinds, new seeds) means regenerating the whole
+file (section 5) and verifying it with `VerifyGolden`.
 
-## 3. Format canonique v1
+## 3. Format, version 1
 
-- Encodage UTF-8 ; fins de ligne LF ou CRLF (parseurs tolérants).
-- **Lignes d'en-tête/commentaires** : toute ligne vide ou dont le premier caractère non
-  blanc est `#` est ignorée. Les dumpers DOIVENT écrire un en-tête minimal :
-  `# kind registre v1 — <fichier> — généré par <Dumper> le <date>` (au moins une ligne).
-- **Une donnée par ligne**, colonnes séparées par un ou plusieurs espaces/tabulations :
+- UTF-8, with LF or CRLF line endings.
+- **Headers and comments**: empty lines and lines whose first non blank character is `#` are ignored. Generators write
+  at least one header line describing the file and the tool that wrote it.
+- **One sample per line**, with columns separated by one or more spaces or tabs:
 
 ```
 kind  seed  coord...  value
 ```
 
-| Colonne | Règles |
+| Column | Rules |
 |---|---|
-| `kind` | Identifiant du registre (§4), minuscules ; les parseurs tolèrent toute casse. |
-| `seed` | Entier 64 bits **signé décimal** (sortie `Long.toString` de Java). |
-| `coord...` | 0 à 5 nombres selon le kind (décimaux IEEE-754 ou entiers, signés ; sémantique `Double.parseDouble`/`Float.parseFloat`/`Integer.parseInt` côté lecteur). Liste exacte au §4. |
-| `value` | **Bits bruts en hexadécimal** : `Float.floatToRawIntBits` (8 chiffres) pour un float, `Double.doubleToRawDoubleBits` (16 chiffres) pour un double, écriture hexadécimale (8 chiffres) pour un int, 16 chiffres pour un long, `0`/`1` pour un booléen. Writers : minuscules, zéro-paddés. Parseurs : tolérants (casse, padding variable, préfixe `0x` accepté). |
-| exception | Cas particulier : si l'appel doit lever, `value` = `EX:<nomSimpleClasse>` (ex. `EX:IllegalArgumentException`). |
+| `kind` | An identifier from the registry (section 4), in lower case; readers accept any case. |
+| `seed` | A **signed decimal** 64-bit integer (as Java's `Long.toString` writes it). |
+| `coord...` | 0 to 5 numbers depending on the kind (signed decimal floating point or integers, parsed with `Double.parseDouble`, `Float.parseFloat` or `Integer.parseInt`). See section 4. |
+| `value` | **Raw bits in hexadecimal**: `Float.floatToRawIntBits` (8 digits) for a float, `Double.doubleToRawDoubleBits` (16 digits) for a double, 8 digits for an int, 16 for a long, `0`/`1` for a boolean. Writers use lower case and zero padding; readers accept any case, any padding and a `0x` prefix. |
+| exception | If the call must throw, `value` is `EX:<SimpleClassName>`, for instance `EX:IllegalArgumentException`. |
 
-Exemples de lignes :
+Example lines:
 
 ```
-# perlin2d — seed 0 — Float.floatToRawIntBits
+# perlin2d, seed 0, Float.floatToRawIntBits
 perlin2d  0  0.0  0.0        bf800000
 rand_next_int  0  0           25b56937
 rand_next_double  0  0        3ff04b1e04b1e04b
 ```
 
-## 4. Registre des kinds (v1)
+## 4. Registry of kinds (version 1)
 
-Sémantique de rejeu :
+How samples are replayed:
 
-- **Kinds bruit** : chaque ligne est un appel **indépendant** sur une instance
-  `PerlinNoise(seed)` (mise en cache par seed côté vérificateur). La valeur de sortie est
-  `(float)` en bits bruts — pour `perlin2d`/`perlin3d` cela inclut le facteur
-  `FACTOR_2D`/`FACTOR_3D` de `PerlinNoise`.
-- **Kinds RNG** : un **run** = suite **contiguë** de lignes de même `kind` et même `seed`,
-  avec `index` strictement croissant `0, 1, 2, …`. Chaque run repart d'une instance
-  **fraîche** (`new Random(seed)` côté Java, `JavaRandom::new(seed)` côté Rust). Tout
-  changement de kind/seed, ou un index qui ne suit pas `précédent+1`, démarre un nouveau
-  run (l'index doit alors repartir de 0). Les runs doivent être contigus dans le fichier :
-  NE PAS entrelacer deux séquences de même kind/seed.
-- `rand_next_gaussian` est **séquentiel par nature** (état interne `haveNextNextGaussian`
-  en Java) : le run doit être rejoué intégralement, dans l'ordre.
+- **Noise kinds**: each line is an **independent** call on a `PerlinNoise(seed)` instance (cached per seed by the
+  verifier). The value is the `float` result as raw bits; for `perlin2d` and `perlin3d` that includes the
+  `FACTOR_2D`/`FACTOR_3D` factor of `PerlinNoise`.
+- **Random number kinds**: a **run** is a **contiguous** series of lines of the same `kind` and `seed`, with `index`
+  strictly increasing `0, 1, 2, ...`. Each run starts from a **fresh** instance (`new Random(seed)` in Java,
+  `JavaRandom::new(seed)` in Rust). Any change of kind or seed, or an index that does not follow on from the previous
+  one, starts a new run, whose index must start at 0. Runs must be contiguous in the file: do NOT interleave two
+  sequences of the same kind and seed.
+- `rand_next_gaussian` is **inherently sequential** (Java keeps `haveNextNextGaussian` as internal state): its runs
+  must be replayed completely and in order.
 
-| kind | coords (dans l'ordre) | `value` = bits de | Référence Java (vérité) | Dump |
-|---|---|---|---|---|
-| `perlin1d` | `x` | `Float.floatToRawIntBits(noise.getPerlinNoise(x))` | `PerlinNoise` (jar Utils 2.2.0) | |
-| `perlin2d` | `x y` | `…getPerlinNoise(x, y)` | idem | |
-| `perlin3d` | `x y z` | `…getPerlinNoise(x, y, z)` | idem | |
-| `promillage` | `p` (seed ignoré, **doit valoir 0**) | `…PerlinNoise.getLevelForPromillage(p)` (statique) | idem | |
-| `fastperlin1d` | `x` | `Float.floatToRawIntBits(sampleResult(x))` | `FastPerlin` | (optionnel) |
-| `fastperlin2d` | `x y` | `…sampleResult(x, y)` | `FastPerlin` | (optionnel) |
-| `fastperlin3d` | `x y z` | `…sampleResult(x, y, z)` | `FastPerlin` | (optionnel) |
-| `randomfield2d` | `bits scale x y` | `Integer` (hex 8 chiffres) de `field.getValue(x, y)` | `RandomField(int bits, double scale, long seed)` | (optionnel) |
-| `randomfield3d` | `bits scale x y z` | `Integer` de `getValue(x, y, z)` | idem | (optionnel) |
-| `rand_next_int` | `i` | `Integer` (hex 8 chiffres) de `nextInt` | `java.util.Random` (JDK) | |
-| `rand_next_int_bound` | `i bound` | `Integer` de `nextInt(bound)` | idem | |
-| `rand_next_double` | `i` | `Double.doubleToRawLongBits(nextDouble)` | idem | |
-| `rand_next_gaussian` | `i` | `Double.doubleToRawLongBits(nextGaussian)` | idem | |
-| `rand_next_long` | `i` | `Long` (hex 16 chiffres) de `nextLong` | idem | (optionnel) |
-| `rand_next_boolean` | `i` | `0`/`1` de `nextBoolean` | idem | (optionnel) |
-| `rand_next_float` | `i` | `Float.floatToRawIntBits(nextFloat)` | idem | (optionnel) |
+| kind | coords, in order | `value` is the bits of | Java reference |
+|---|---|---|---|
+| `perlin1d` | `x` | `Float.floatToRawIntBits(noise.getPerlinNoise(x))` | `PerlinNoise` (Utils 2.2.0) |
+| `perlin2d` | `x y` | `...getPerlinNoise(x, y)` | the same |
+| `perlin3d` | `x y z` | `...getPerlinNoise(x, y, z)` | the same |
+| `promillage` | `p` (the seed is ignored and **must be 0**) | `...PerlinNoise.getLevelForPromillage(p)` (static) | the same |
+| `fastperlin1d` | `x` | `Float.floatToRawIntBits(sampleResult(x))` | `FastPerlin` |
+| `fastperlin2d` | `x y` | `...sampleResult(x, y)` | `FastPerlin` |
+| `fastperlin3d` | `x y z` | `...sampleResult(x, y, z)` | `FastPerlin` |
+| `randomfield2d` | `bits scale x y` | the `int` (8 hex digits) of `field.getValue(x, y)` | `RandomField(int bits, double scale, long seed)` |
+| `randomfield3d` | `bits scale x y z` | the `int` of `getValue(x, y, z)` | the same |
+| `rand_next_int` | `i` | the `int` (8 hex digits) of `nextInt()` | `java.util.Random` (JDK) |
+| `rand_next_int_bound` | `i bound` | the `int` of `nextInt(bound)` | the same |
+| `rand_next_double` | `i` | `Double.doubleToRawLongBits(nextDouble())` | the same |
+| `rand_next_gaussian` | `i` | `Double.doubleToRawLongBits(nextGaussian())` | the same |
+| `rand_next_long` | `i` | the `long` (16 hex digits) of `nextLong()` | the same |
+| `rand_next_boolean` | `i` | `0`/`1` from `nextBoolean()` | the same |
+| `rand_next_float` | `i` | `Float.floatToRawIntBits(nextFloat())` | the same |
 
-`i` = index d'appel **0-based** dans le run (colonne coord n°1 pour tous les kinds RNG) ;
-`bound` = argument passé à `nextInt(bound)` (colonne coord n°2) ; pour `randomfield*`,
-`bits`/`scale` sont les paramètres du constructeur `RandomField(int bits, double scale, long seed)`.
+`i` is the **zero based** index of the call within its run (the first coordinate of every random number kind);
+`bound` is the argument of `nextInt(bound)` (the second coordinate); for `randomfield*`, `bits` and `scale` are the
+constructor parameters of `RandomField(int bits, double scale, long seed)`. The random number files also use the
+legacy names `nextInt`, `nextInt-bound-<n>`, `nextLong`, `nextDouble`, `nextGaussian`, `nextFloat`, `nextBoolean` and
+`wpPattern`, which the readers accept.
 
-⚠️ `org.pepsoft.util.UnsafeRandom` est **package-private** dans Utils 2.2.0 : un golden
-dédié n'est PAS rejouable par `VerifyGolden.java` (défaut de package). Son comportement
-est couvert **indirectement** par les kinds `fastperlin*` (la permutation de FastPerlin
-est initialisée par UnsafeRandom). Si veut un golden direct, son dumper ET un
-verificateur devront déclarer `package org.pepsoft.util;` (les classes du jar ne sont pas
-scellées) — à coordonner avec avant d'ajouter le kind au registre.
+`org.pepsoft.util.UnsafeRandom` is **package private** in Utils 2.2.0, so `VerifyGolden.java` cannot replay a golden
+file of its own for it. It is covered **indirectly** by the `fastperlin*` kinds, since UnsafeRandom initialises the
+permutation of FastPerlin. A direct golden file would need both its generator and a verifier to be declared in
+`package org.pepsoft.util;` (the classes in the jar are not sealed).
 
-### `rand_next_gaussian` : déterminisme indépendant du JIT
+### `rand_next_gaussian` does not depend on the JIT
 
-Correction après vérification du bytecode JDK 17 et 21 : `java.util.Random.nextGaussian()`
-appelle `StrictMath.log` et `StrictMath.sqrt`, pas `Math.log`. L'observation précédente
-sur l'intrinsic JIT de `Math.log` ne s'applique donc pas à `Random.nextGaussian()`.
-Les dumps et `VerifyGolden` fonctionnent normalement, avec ou sans `-Xint` ; `-Xint`
-n'est pas une exigence du protocole. Le portage Rust emploie le logarithme fdlibm et la
-racine carrée IEEE-754 ; la parité native doit être confirmée par les tests Rust et CI.
+Since JDK 17, `java.util.Random.nextGaussian()` calls `StrictMath.log` and `StrictMath.sqrt`, not `Math.log`, so the
+JIT intrinsic of `Math.log` does not affect it. The generators and `VerifyGolden` work normally, with or without
+`-Xint`. The Rust port uses the fdlibm logarithm and the IEEE-754 square root.
 
-Extension : un nouveau kind est ajouté par le propriétaire du dump via une PR/commit de
-l' qui met à jour ce registre, son dumper, et son test Rust — les trois
-ensemble. `VerifyGolden` doit apprendre le kind au même moment (voir son registre interne).
+A new kind is added by updating this registry, its generator, its Rust test and `VerifyGolden` together.
 
-## 5. Procédure de re-dump (standard)
+## 5. Regenerating a golden file
 
-Prérequis:
-- JDK 17+ (livré : Temurin 21, compiler avec `--release 17`) :
-  `C:\Users\[REDACTED]\AppData\Local\Programs\Eclipse Adoptium\jdk-21.0.9.10-hotspot\bin`.
-- Jar de vérité : `E:\mc_modding\worldpainter\docs\welt\reference\Utils-2.2.0.jar`
-  (⚠ E: est un subst de D: — pas de hardlinks, ne rien installer sur E:).
-
-Étapes (à la main; le script `docs/welt/scripts/dump-goldens.ps1` — — les automatise):
+Requirements: a JDK 17 or later (compile with `--release 17`) and `docs/welt/reference/Utils-2.2.0.jar`. The script
+`docs/welt/scripts/dump-goldens.ps1` performs these steps for all files; by hand, from the repository root:
 
 ```pwsh
-$javac = "C:\Users\[REDACTED]\AppData\Local\Programs\Eclipse Adoptium\jdk-21.0.9.10-hotspot\bin\javac.exe"
-$java  = "C:\Users\[REDACTED]\AppData\Local\Programs\Eclipse Adoptium\jdk-21.0.9.10-hotspot\bin\java.exe"
-$jar   = "E:\mc_modding\worldpainter\docs\welt\reference\Utils-2.2.0.jar"
-$build = "$env:TEMP\welt-golden-classes"           # NE JAMAIS commiter de .class dans le dépôt
+$jar   = "docs\welt\reference\Utils-2.2.0.jar"
+$build = "$env:TEMP\welt-golden-classes"           # Never commit .class files
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 
-# 1. compiler le dumper (standalone, indépendant de Maven)
-& $javac --release 17 -cp $jar -d $build E:\mc_modding\worldpainter\docs\welt\golden-tools\DumpGoldenNoise.java
-if ($LASTEXITCODE -ne 0) { throw "javac a échoué" }   # stderr affiché par pwsh ≠ erreur : juger sur $LASTEXITCODE
+# 1. Compile the generator (standalone, without Maven)
+javac --release 17 -cp $jar -d $build docs\welt\golden-tools\DumpGoldenNoise.java
+if ($LASTEXITCODE -ne 0) { throw "javac failed" }   # Output on stderr is not an error in itself
 
-# 2. dumper (le dumper écrit directement le fichier golden)
-& $java -cp "$build;$jar" DumpGoldenNoise            # ';' = séparateur de classpath Windows
+# 2. Generate the golden file
+java -cp "$build;$jar" DumpGoldenNoise welt-native\golden\perlin-golden.txt   # ';' separates Windows classpaths
 
-# 3. vérifier le résultat — exit 0 attendu, sinon détails des divergences
-& $javac --release 17 -cp $jar -d $build E:\mc_modding\worldpainter\docs\welt\golden-tools\VerifyGolden.java
-& $java -cp "$build;$jar" VerifyGolden E:\mc_modding\worldpainter\welt-native\golden\perlin-golden.txt
-if ($LASTEXITCODE -ne 0) { throw "VerifyGolden a échoué" }
+# 3. Verify the result; exit code 0 expected, differences are listed otherwise
+javac --release 17 -cp $jar -d $build docs\welt\golden-tools\VerifyGolden.java
+java -cp "$build;$jar" VerifyGolden welt-native\golden\perlin-golden.txt
+if ($LASTEXITCODE -ne 0) { throw "VerifyGolden failed" }
 ```
 
-Invariants :
-- Le dump **exact** (mêmes seeds/coordonnes) doit rester **stable** entre deux exécutions :
-  le bruit et le RNG sont déterministes — un golden qui « bouge » révèle un bug de dump.
-- Le commit d'un golden est fait par **l' seul** .
-- Après intégration du portage Rust, le test d'or côté Rust doit être vert sur le golden
-  re-dumpé : `cargo test --manifest-path E:\mc_modding\worldpainter\welt-native\Cargo.toml`.
+Invariants:
+- Generating the same file twice (same seeds and coordinates) must give the same result: noise and random numbers are
+  deterministic, so a golden file that changes reveals a bug in its generator. Only the header line naming the Java
+  version may differ.
+- After regenerating, the Rust golden tests must pass: `cargo test --manifest-path welt-native\Cargo.toml`.
 
-## 6. Consommation côté Rust 
+## 6. Use in Rust
 
-Dans les tests unitaires de `welt-core` (ex. `noise/perlin.rs`, `rng/java_random.rs`) :
+In the unit tests of `welt-core` (such as `noise/perlin.rs` and `rng/java_random.rs`):
 
 ```rust
 const GOLDEN: &str = include_str!("../../../golden/perlin-golden.txt");
-// parser : lignes non '#'/'vide' → kind, seed:i64, coords:[f64; N], value:u32::from_str_radix(hex, 16)
-// comparaison : noise.get_perlin_noise_2d(x, y).to_bits() == expected   // tolérance AUCUNE
+// Parse: lines other than '#' and empty lines -> kind, seed: i64, coords: [f64; N], value: u32::from_str_radix(hex, 16)
+// Compare: noise.get_perlin_noise_2d(x, y).to_bits() == expected   // NO tolerance
 ```
 
-Pièges de parité documentés: `Math.fma` → `mul_add`, casts `(float)` → `as f32`,
-promotion `i32` wrapping, `%` signé, parsing de `noiselevels.txt` avec la sémantique
-`Float.parseFloat` (et non une quelconque normalisation), LCG 48 bits masqué
-`& ((1<<48)-1)`.
+Parity pitfalls: `Math.fma` becomes `mul_add`, `(float)` casts become `as f32`, `i32` arithmetic wraps, `%` is signed,
+`noiselevels.txt` must be parsed with the semantics of `Float.parseFloat` (without any normalisation), and the 48-bit
+generator state is masked with `& ((1 << 48) - 1)`.
 
-## 7. Exemple de référence
+## 7. Reference example
 
-`docs/welt/golden-tools/example-golden.txt` illustre le format: PerlinNoise 2D
-seed 0 sur grille 5×5 + `java.util.Random` seed 0, 20 × `nextInt`. Le vérifier :
+`docs/welt/golden-tools/example-golden.txt` illustrates the format: 2D PerlinNoise with seed 0 on a 5×5 grid and
+`java.util.Random` with seed 0, 20 × `nextInt`. To verify it:
 
 ```pwsh
-& $java -cp "$build;$jar" VerifyGolden E:\mc_modding\worldpainter\docs\welt\golden-tools\example-golden.txt
-# attendu : "45 données vérifiées, 0 divergence(s)" + "RÉSULTAT : OK (bit-exact)" et exit 0
+java -cp "$build;$jar" VerifyGolden docs\welt\golden-tools\example-golden.txt
+# Expected: "45 samples verified, 0 difference(s)" and "RESULT: OK (bit exact)", with exit code 0
 ```
-
-Voir `` pour la sortie réelle de validation.

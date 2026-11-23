@@ -14,67 +14,65 @@ import java.util.TreeMap;
 import java.util.function.Supplier;
 
 /**
- * VerifyGolden — vérificateur standalone des fichiers d'or Welt ( « parity-harness »,
- * ). Voir le protocole: {@code welt-native/golden/README.md}.
+ * A standalone verifier of the Welt golden files. See the protocol in
+ * {@code welt-native/golden/README.md}.
  *
- * <p>Relit un (ou plusieurs) fichier golden, re-exécute la même séquence d'appels via
- * les classes Java réelles, puis compare les <b>bits bruts</b> — tolérance AUCUNE
- * . Classes de vérité :</p>
+ * <p>Reads one or more golden files, repeats the same sequence of calls on the real Java
+ * classes, and compares the <b>raw bits</b>, with NO tolerance. Reference classes:</p>
  * <ul>
- *   <li>{@code org.pepsoft.util.PerlinNoise} / {@code FastPerlin} / {@code RandomField},
- *       chargés depuis {@code docs/welt/reference/Utils-2.2.0.jar} (le jar embarque
- *       {@code noiselevels.txt}, requis par l'initialiseur statique de PerlinNoise) ;</li>
- *   <li>{@code java.util.Random} du JDK (LCG 48 bits).</li>
+ *   <li>{@code org.pepsoft.util.PerlinNoise}, {@code FastPerlin} and {@code RandomField},
+ *       loaded from {@code docs/welt/reference/Utils-2.2.0.jar} (which contains
+ *       {@code noiselevels.txt}, needed by the static initialiser of PerlinNoise);</li>
+ *   <li>the JDK's {@code java.util.Random} (48-bit generator).</li>
  * </ul>
  *
- * <p>Note : {@code UnsafeRandom} est package-private dans Utils 2.2.0 — non rejouable
- * depuis ce vérificateur (défaut de package). Son comportement est couvert
- * indirectement par les kinds {@code fastperlin*} (la permutation de FastPerlin est
- * initialisée par UnsafeRandom). Un golden dédié exigerait un dumper/verificateur
- * déclarant {@code package org.pepsoft.util;}</p>
+ * <p>Note: {@code UnsafeRandom} is package private in Utils 2.2.0, so this verifier cannot
+ * call it. It is covered indirectly by the {@code fastperlin*} kinds, since UnsafeRandom
+ * initialises the permutation of FastPerlin. A dedicated golden file would need a tool
+ * declared in {@code package org.pepsoft.util;}</p>
  *
- * <p>Format tolérant : lignes vides et lignes '{@code #}' ignorées ; colonnes séparées
- * par tout blanc ; hex casse libre, préfixe {@code 0x} accepté, padding variable ;
- * encodage UTF-8, LF ou CRLF. Une donnée par ligne :
- * {@code kind seed coords... value} — {@code value} = bits bruts hexadécimaux
- * ({@code Float.floatToRawIntBits} = 8 chiffres, {@code Double.doubleToRawDoubleBits}
- * = 16 chiffres, int = 8 chiffres, long = 16 chiffres, booléen = 0/1) ou
- * {@code EX:<NomSimple>} si l'appel doit lever.</p>
+ * <p>The format is lenient: empty lines and lines starting with '{@code #}' are ignored;
+ * columns are separated by any white space; hexadecimal may be in any case, with or
+ * without a {@code 0x} prefix and with any padding; UTF-8 with LF or CRLF line endings.
+ * One sample per line: {@code kind seed coords... value}, where {@code value} is the raw
+ * bits in hexadecimal ({@code Float.floatToRawIntBits}: 8 digits,
+ * {@code Double.doubleToRawDoubleBits}: 16 digits, int: 8 digits, long: 16 digits,
+ * boolean: 0/1), or {@code EX:<SimpleName>} if the call must throw.</p>
  *
- * <p>Usage :</p>
+ * <p>Usage:</p>
  * <pre>
- *   java VerifyGolden <golden.txt> [<golden2.txt> ...]   exit 0 = tout concorde
- *                                                        exit 1 = divergences (détails affichés)
- *                                                        exit 2 = erreur d'usage / IO
- *   java VerifyGolden --emit-example [<out.txt>]          génère l'exemple de référence
+ *   java VerifyGolden <golden.txt> [<golden2.txt> ...]   exit 0 = everything matches
+ *                                                        exit 1 = differences (listed)
+ *                                                        exit 2 = usage or I/O error
+ *   java VerifyGolden --emit-example [<out.txt>]          writes the reference example
  * </pre>
  *
- * <p>Compilation/exécution standalone (indépendant de Maven,) :</p>
+ * <p>Compile and run on its own, without Maven:</p>
  * <pre>
  *   javac --release 17 -cp docs/welt/reference/Utils-2.2.0.jar -d <build> docs/welt/golden-tools/VerifyGolden.java
  *   java -cp "<build>;docs/welt/reference/Utils-2.2.0.jar" VerifyGolden <golden.txt>
  * </pre>
- * <p>({@code ;} = séparateur de classpath Windows. Le stderr de javac/java sous pwsh
- * n'est pas une erreur : juger sur {@code $LASTEXITCODE}. Ne jamais commiter les
- * {@code .class} — compiler vers un répertoire hors du dépôt.)</p>
+ * <p>({@code ;} is the Windows classpath separator. Output from javac or java on stderr
+ * under PowerShell is not an error in itself; check {@code $LASTEXITCODE}. Compile to a
+ * directory outside the repository.)</p>
  */
 public final class VerifyGolden {
 
-    /** Compteur de lignes de données vérifiées avec succès. */
+    /** The number of samples that matched. */
     private int checked;
-    /** Compteur de divergences (bits ≠, exception inattendue, exception attendue absente, format invalide). */
+    /** The number of differences (different bits, unexpected exception, missing exception, invalid format). */
     private int divergences;
-    /** Nombre de données OK par kind. */
+    /** The number of matching samples per kind. */
     private final Map<String, Integer> perKind = new TreeMap<>();
-    /** Nombre de divergences par kind. */
+    /** The number of differences per kind. */
     private final Map<String, Integer> kindFailures = new TreeMap<>();
 
-    /** Cache des instances de bruit par seed (les appels sont indépendants). */
+    /** Noise instances per seed (the calls are independent). */
     private final Map<Long, PerlinNoise> perlinBySeed = new HashMap<>();
     private final Map<Long, FastPerlin> fastPerlinBySeed = new HashMap<>();
     private final Map<String, RandomField> randomFields = new HashMap<>();
 
-    /** État du « run » RNG courant (suite contiguë de même kind/seed, index 0,1,2,...). */
+    /** The current random run (contiguous samples of the same kind and seed, index 0, 1, 2, ...). */
     private Random randomRun;
     private String runKind = "";
     private long runSeed;
@@ -90,7 +88,7 @@ public final class VerifyGolden {
                     ? Path.of(args[1])
                     : Path.of("docs", "welt", "golden-tools", "example-golden.txt");
             emitExample(out);
-            System.out.println("Exemple de référence écrit : " + out.toAbsolutePath());
+            System.out.println("Reference example written to " + out.toAbsolutePath());
             return;
         }
         int exit = 0;
@@ -109,34 +107,34 @@ public final class VerifyGolden {
     }
 
     private static void usage() {
-        System.err.println("Usage : java VerifyGolden <golden.txt> [<golden2.txt> ...]");
-        System.err.println("        java VerifyGolden --emit-example [<out.txt>]");
-        System.err.println("Les séquences java.util.Random, dont nextGaussian(), sont vérifiables avec ou sans JIT.");
-        System.err.println("Protocole : welt-native/golden/README.md (tolérance AUCUNE — bit-exact).");
+        System.err.println("Usage: java VerifyGolden <golden.txt> [<golden2.txt> ...]");
+        System.err.println("       java VerifyGolden --emit-example [<out.txt>]");
+        System.err.println("java.util.Random sequences, nextGaussian() included, can be verified with or without the JIT.");
+        System.err.println("Protocol: welt-native/golden/README.md (bit exact, no tolerance).");
     }
 
     // ================================================================================
-    // Vérification d'un fichier
+    // Verifying a file
     // ================================================================================
 
     private int verifyFile(Path path) throws IOException {
         if (!Files.isRegularFile(path)) {
-            System.err.println("ERREUR : fichier introuvable : " + path.toAbsolutePath());
+            System.err.println("ERROR: file not found: " + path.toAbsolutePath());
             return 2;
         }
         final java.util.List<String> lines;
         try {
             lines = Files.readAllLines(path, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            System.err.println("ERREUR : lecture impossible de " + path + " : " + e);
+            System.err.println("ERROR: could not read " + path + ": " + e);
             return 2;
         }
-        System.out.println("Vérification Java de " + path.getFileName());
+        System.out.println("Verifying " + path.getFileName() + " with Java");
         for (int i = 0; i < lines.size(); i++) {
             final long lineNo = i + 1L;
             final String raw = lines.get(i).trim();
             if (raw.isEmpty() || raw.startsWith("#")) {
-                continue; // en-têtes / commentaires — tolérés (protocole §3)
+                continue; // Headers and comments
             }
             final String[] tok = raw.split("\\s+");
             try {
@@ -146,27 +144,27 @@ public final class VerifyGolden {
             }
         }
         System.out.println();
-        System.out.printf(Locale.ROOT, "== %s : %d données vérifiées, %d divergence(s) ==%n",
+        System.out.printf(Locale.ROOT, "== %s: %d samples verified, %d difference(s) ==%n",
                 path.getFileName(), checked, divergences);
         for (Map.Entry<String, Integer> e : perKind.entrySet()) {
             System.out.printf(Locale.ROOT, "  %-24s %6d OK   %3d KO%n",
                     e.getKey(), e.getValue(), kindFailures.getOrDefault(e.getKey(), 0));
         }
         System.out.println(divergences == 0
-                ? "RÉSULTAT : OK (bit-exact)"
-                : "RÉSULTAT : ÉCHEC — " + divergences + " divergence(s)");
+                ? "RESULT: OK (bit exact)"
+                : "RESULT: FAILED, " + divergences + " difference(s)");
         return divergences == 0 ? 0 : 1;
     }
 
     // ================================================================================
-    // Rejeu d'une ligne (registre des kinds — protocole §4)
+    // Replaying a line (the kinds are listed in the protocol)
     // ================================================================================
 
     private void checkLine(long lineNo, String[] tok) {
         final String kind = tok[0].toLowerCase(Locale.ROOT);
-        final long seed = Long.parseLong(tok[1]); // NumberFormatException → divergence
-        // Legacy names emitted by first dumpers. Kept readable so existing
-        // checked-in goldens remain useful while the format is consolidated.
+        final long seed = Long.parseLong(tok[1]); // A NumberFormatException counts as a difference
+        // Legacy names written by the first random number tools, still accepted so that
+        // the golden files in the repository remain valid
         if (kind.startsWith("nextint-bound-")) {
             need(tok, 4, kind);
             final long idx = Long.parseLong(tok[2]);
@@ -206,7 +204,7 @@ public final class VerifyGolden {
                 need(tok, 4, kind);
                 if (seed != 0L) {
                     throw new IllegalArgumentException(
-                            "promillage : la colonne seed doit valoir 0 (méthode statique)");
+                            "promillage: the seed column must be 0 (static method)");
                 }
                 final float p = Float.parseFloat(tok[2]);
                 checkFloat(lineNo, kind, ctx(tok, "p=" + p), tok[3],
@@ -288,7 +286,7 @@ public final class VerifyGolden {
                     checkException(lineNo, kind, desc, valueTok.substring(3),
                             () -> rngFor(kind, seed, idx).nextBoolean() ? 1 : 0);
                 } else {
-                    boolToken(valueTok); // validation stricte : 0 ou 1 uniquement
+                    boolToken(valueTok); // Strictly 0 or 1
                     checkInt(lineNo, kind, desc, valueTok,
                             () -> rngFor(kind, seed, idx).nextBoolean() ? 1 : 0);
                 }
@@ -300,7 +298,7 @@ public final class VerifyGolden {
                         () -> rngFor(kind, seed, idx).nextFloat());
             }
             default -> throw new IllegalArgumentException(
-                    "kind inconnu (registre protocole §4 : " + KNOWN_KINDS + ") : " + kind);
+                    "unknown kind (known kinds: " + KNOWN_KINDS + "): " + kind);
         }
     }
 
@@ -309,7 +307,7 @@ public final class VerifyGolden {
             + "rand_next_int, rand_next_int_bound, rand_next_double, rand_next_gaussian, "
             + "rand_next_long, rand_next_boolean, rand_next_float, legacy names nextInt/nextInt-bound-*/wpPattern";
 
-    /** Le fichier contient-il au moins une ligne de kind {@code rand_next_gaussian} ? */
+    /** Whether the file contains at least one line of kind {@code rand_next_gaussian}. */
     private static boolean containsNextGaussian(java.util.List<String> lines) {
         for (String raw : lines) {
             final String t = raw.trim();
@@ -323,22 +321,22 @@ public final class VerifyGolden {
         return false;
     }
 
-    /** Nombre de colonnes exact attendu pour ce kind (sinon divergence de format). */
+    /** Require the exact number of columns of this kind (a format difference otherwise). */
     private static void need(String[] tok, int n, String kind) {
         if (tok.length != n) {
             throw new IllegalArgumentException(String.format(Locale.ROOT,
-                    "%s : %d colonnes attendues, %d trouvées : [%s]", kind, n, tok.length,
+                    "%s: %d columns expected, %d found: [%s]", kind, n, tok.length,
                     String.join(" ", tok)));
         }
     }
 
-    /** Contexte lisible pour les rapports de divergence. */
+    /** A readable context for difference reports. */
     private static String ctx(String[] tok, String coords) {
         return tok[0] + " seed=" + tok[1] + " " + coords;
     }
 
     // ================================================================================
-    // Comparaisons bit-exact
+    // Bit exact comparisons
     // ================================================================================
 
     private void checkFloat(long lineNo, String kind, String desc, String valueTok,
@@ -355,13 +353,13 @@ public final class VerifyGolden {
                 ok(kind);
             } else {
                 fail(lineNo, kind, desc, String.format(Locale.ROOT,
-                        "attendu %08x (%s), obtenu %08x (%s), |delta|=%s",
+                        "expected %08x (%s), got %08x (%s), |delta|=%s",
                         expected, Float.intBitsToFloat(expected),
                         actualBits, actual,
                         Math.abs(actual - Float.intBitsToFloat(expected))));
             }
         } catch (RuntimeException e) {
-            fail(lineNo, kind, desc, "exception inattendue : " + e);
+            fail(lineNo, kind, desc, "unexpected exception: " + e);
         }
     }
 
@@ -379,13 +377,13 @@ public final class VerifyGolden {
                 ok(kind);
             } else {
                 fail(lineNo, kind, desc, String.format(Locale.ROOT,
-                        "attendu %016x (%s), obtenu %016x (%s), |delta|=%s",
+                        "expected %016x (%s), got %016x (%s), |delta|=%s",
                         expected, Double.longBitsToDouble(expected),
                         actualBits, actual,
                         Math.abs(actual - Double.longBitsToDouble(expected))));
             }
         } catch (RuntimeException e) {
-            fail(lineNo, kind, desc, "exception inattendue : " + e);
+            fail(lineNo, kind, desc, "unexpected exception: " + e);
         }
     }
 
@@ -402,10 +400,10 @@ public final class VerifyGolden {
                 ok(kind);
             } else {
                 fail(lineNo, kind, desc, String.format(Locale.ROOT,
-                        "attendu %08x (%d), obtenu %08x (%d)", expected, expected, actual, actual));
+                        "expected %08x (%d), got %08x (%d)", expected, expected, actual, actual));
             }
         } catch (RuntimeException e) {
-            fail(lineNo, kind, desc, "exception inattendue : " + e);
+            fail(lineNo, kind, desc, "unexpected exception: " + e);
         }
     }
 
@@ -422,32 +420,32 @@ public final class VerifyGolden {
                 ok(kind);
             } else {
                 fail(lineNo, kind, desc, String.format(Locale.ROOT,
-                        "attendu %016x (%d), obtenu %016x (%d)", expected, expected, actual, actual));
+                        "expected %016x (%d), got %016x (%d)", expected, expected, actual, actual));
             }
         } catch (RuntimeException e) {
-            fail(lineNo, kind, desc, "exception inattendue : " + e);
+            fail(lineNo, kind, desc, "unexpected exception: " + e);
         }
     }
 
-    /** {@code EX:<NomSimple>} : l'appel DOIT lever une exception portant ce nom simple. */
+    /** {@code EX:<SimpleName>}: the call MUST throw an exception with that simple name. */
     private void checkException(long lineNo, String kind, String desc, String expectedSimpleName,
             Supplier<?> call) {
         try {
             final Object got = call.get();
             fail(lineNo, kind, desc, "exception " + expectedSimpleName
-                    + " attendue, valeur obtenue : " + got);
+                    + " expected, got the value " + got);
         } catch (RuntimeException e) {
             if (e.getClass().getSimpleName().equals(expectedSimpleName)) {
                 ok(kind);
             } else {
                 fail(lineNo, kind, desc, "exception " + expectedSimpleName
-                        + " attendue, obtenue : " + e.getClass().getSimpleName());
+                        + " expected, got " + e.getClass().getSimpleName());
             }
         }
     }
 
     // ================================================================================
-    // Instances de référence (caches)
+    // Reference instances (cached)
     // ================================================================================
 
     private PerlinNoise perlin(long seed) {
@@ -464,17 +462,17 @@ public final class VerifyGolden {
     }
 
     /**
-     * Sémantique de rejeu RNG (protocole §4) : un « run » est une suite contiguë de
-     * lignes de même kind et même seed avec index 0, 1, 2, ... Tout changement de
-     * kind/seed ou discontinuité d'index démarre un run frais (l'index doit alors
-     * repartir de 0) — les runs doivent être contigus dans le fichier.
+     * How random sequences are replayed: a run is a contiguous series of lines of the
+     * same kind and seed with index 0, 1, 2, ... Any change of kind or seed, or a gap in
+     * the index, starts a new run, whose index must then start at 0. Runs must therefore
+     * be contiguous in the file.
      */
     private Random rngFor(String kind, long seed, long index) {
-        final boolean contigu = kind.equals(runKind) && seed == runSeed && index == runLastIndex + 1L;
-        if (randomRun == null || !contigu) {
+        final boolean contiguous = kind.equals(runKind) && seed == runSeed && index == runLastIndex + 1L;
+        if (randomRun == null || !contiguous) {
             if (index != 0L) {
                 throw new IllegalArgumentException(String.format(Locale.ROOT,
-                        "run RNG non contigu : index=%d (attendu 0 pour un nouveau run, ou %d pour continuer [%s seed=%d])",
+                        "random run not contiguous: index=%d (expected 0 for a new run, or %d to continue [%s seed=%d])",
                         index, runLastIndex + 1L, runKind, runSeed));
             }
             randomRun = new Random(seed);
@@ -486,33 +484,33 @@ public final class VerifyGolden {
     }
 
     // ================================================================================
-    // Analyse des tokens
+    // Parsing tokens
     // ================================================================================
 
-    /** Hex 32 bits → bits bruts (tolère 0x, casse, padding 1..8 chiffres). */
+    /** 32-bit hexadecimal to raw bits (accepts 0x, any case, 1 to 8 digits). */
     private static int hex32(String tok) {
         final String h = strip0x(tok);
         if (h.length() < 1 || h.length() > 8) {
-            throw new NumberFormatException("hex 32 bits invalide (1 à 8 chiffres) : " + tok);
+            throw new NumberFormatException("invalid 32-bit hexadecimal (1 to 8 digits): " + tok);
         }
         return (int) Long.parseLong(h, 16);
     }
 
-    /** Hex 64 bits → bits bruts (tolère 0x, casse, padding 1..16 chiffres). */
+    /** 64-bit hexadecimal to raw bits (accepts 0x, any case, 1 to 16 digits). */
     private static long hex64(String tok) {
         final String h = strip0x(tok);
         if (h.length() < 1 || h.length() > 16) {
-            throw new NumberFormatException("hex 64 bits invalide (1 à 16 chiffres) : " + tok);
+            throw new NumberFormatException("invalid 64-bit hexadecimal (1 to 16 digits): " + tok);
         }
         return Long.parseUnsignedLong(h, 16);
     }
 
-    /** Valeur booléenne encodée 0/1 (les autres tokens sont invalides). */
+    /** A boolean encoded as 0 or 1 (other tokens are invalid). */
     private static int boolToken(String tok) {
         if ("0".equals(tok) || "1".equals(tok)) {
             return Integer.parseInt(tok);
         }
-        throw new NumberFormatException("valeur booléenne attendue : 0 ou 1, obtenu " + tok);
+        throw new NumberFormatException("boolean expected, 0 or 1, got " + tok);
     }
 
     private static String strip0x(String tok) {
@@ -521,7 +519,7 @@ public final class VerifyGolden {
     }
 
     // ================================================================================
-    // Comptabilité / rapport
+    // Counting and reporting
     // ================================================================================
 
     private void ok(String kind) {
@@ -532,35 +530,34 @@ public final class VerifyGolden {
     private void fail(long lineNo, String kind, String desc, String detail) {
         divergences++;
         kindFailures.merge(kind, 1, Integer::sum);
-        System.out.printf(Locale.ROOT, "DIVERGENCE ligne %d [%s] : %s%n", lineNo, desc, detail);
+        System.out.printf(Locale.ROOT, "DIFFERENCE on line %d [%s]: %s%n", lineNo, desc, detail);
     }
 
     private void diverge(long lineNo, String rawLine, String message) {
         divergences++;
-        System.out.printf(Locale.ROOT, "DIVERGENCE ligne %d [%s] : %s%n", lineNo, rawLine, message);
+        System.out.printf(Locale.ROOT, "DIFFERENCE on line %d [%s]: %s%n", lineNo, rawLine, message);
     }
 
     // ================================================================================
-    // Génération de l'exemple de référence
+    // Writing the reference example
     // ================================================================================
 
     /**
-     * Écrit l'exemple de référence (mission): PerlinNoise 2D seed 0 sur grille 5×5
-     * (x, y ∈ {0, 0.5, 1, 1.5, 2} — demi-pas : le bruit s'annule aux nœuds entiers, une
-     * grille entière ne serait pas discriminante) + java.util.Random seed 0,
-     * 20 × nextInt(). Le fichier produit DOIT passer la vérification de ce même outil
-     * (aller-retour complet).
+     * Write the reference example: 2D PerlinNoise with seed 0 on a 5×5 grid
+     * (x, y ∈ {0, 0.5, 1, 1.5, 2}; half steps, because the noise is zero at integer
+     * points, so an integer grid would prove nothing) and java.util.Random with seed 0,
+     * 20 × nextInt(). The file MUST pass verification by this same tool.
      */
     private static void emitExample(Path out) throws IOException {
         final StringBuilder sb = new StringBuilder();
-        sb.append("# golden Welt v1 — exemple de référence (, docs/welt/golden-tools/example-golden.txt)\n");
-        sb.append("# Format : kind seed coords... value — value = bits bruts hexadécimaux\n");
+        sb.append("# Welt golden file v1: reference example (docs/welt/golden-tools/example-golden.txt)\n");
+        sb.append("# Format: kind seed coords... value, where value is the raw bits in hexadecimal\n");
         sb.append("# (Float.floatToRawIntBits / Double.doubleToRawDoubleBits / Integer.toHexString)\n");
-        sb.append("# Protocole: welt-native/golden/README.md — tolérance AUCUNE \n");
-        sb.append("# Contenu : PerlinNoise 2D seed 0, grille 5x5 (x,y dans {0.0, 0.5, 1.0, 1.5, 2.0})\n");
+        sb.append("# Protocol: welt-native/golden/README.md; NO tolerance\n");
+        sb.append("# Contents: PerlinNoise 2D seed 0, 5x5 grid (x,y in {0.0, 0.5, 1.0, 1.5, 2.0})\n");
         sb.append("#           + java.util.Random seed 0, 20 x nextInt()\n");
-        sb.append("# Classes de vérité : org.pepsoft.util.PerlinNoise (Utils-2.2.0.jar), java.util.Random (JDK)\n");
-        sb.append("# Revérifier : java -cp \"<build>;docs/welt/reference/Utils-2.2.0.jar\" VerifyGolden <ce-fichier>\n");
+        sb.append("# Reference classes: org.pepsoft.util.PerlinNoise (Utils-2.2.0.jar), java.util.Random (JDK)\n");
+        sb.append("# Check again: java -cp \"<build>;docs/welt/reference/Utils-2.2.0.jar\" VerifyGolden <this-file>\n");
         final PerlinNoise noise = new PerlinNoise(0L);
         for (int j = 0; j < 5; j++) {
             for (int i = 0; i < 5; i++) {
