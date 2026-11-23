@@ -172,7 +172,8 @@ public class WorldPainterChunkFactory implements ChunkFactory {
                     biomeUtils.set2DBiome(chunk, x, z, biome);
                 }
 
-                final int intHeight = tile.getIntHeight(xInTile, yInTile);
+                final float height = tile.getHeight(xInTile, yInTile);
+                final int intHeight = Math.round(height);
                 final int waterLevel = tile.getWaterLevel(xInTile, yInTile);
                 final boolean underWater = waterLevel > intHeight;
                 final boolean _void = tile.getBitLayerValue(org.pepsoft.worldpainter.layers.Void.INSTANCE, xInTile, yInTile);
@@ -189,8 +190,11 @@ public class WorldPainterChunkFactory implements ChunkFactory {
                     if (bedrock) {
                         chunk.setMaterial(x, minHeight, z, BEDROCK);
                     }
-                    applySubSurface(tile, chunk, xInTile, yInTile, minHeight);
-                    applyTopLayer(tile, chunk, xInTile, yInTile, minHeight, false);
+                    // Both layers below the surface end at the same depth, which only depends on the column
+                    final int subsurfaceMaxHeight = subsurfaceMaxHeight(worldX, worldY, intHeight);
+                    applySubSurface(chunk, worldX, worldY, x, z, intHeight, subsurfaceMaxHeight, minHeight);
+                    applyTopLayer(chunk, worldX, worldY, x, z, terrain, height, intHeight, waterLevel, floodWithLava,
+                            subsurfaceMaxHeight, minHeight, false);
                     if (! underWater) {
                         // Above the surface on dry land
                         WPObject object = null;
@@ -253,8 +257,14 @@ public class WorldPainterChunkFactory implements ChunkFactory {
         final int worldX = (tile.getX() << 7) | xInTile, worldY = (tile.getY() << 7) | yInTile, x = xInTile & 0xf, z = yInTile & 0xf;
         final float height = tile.getHeight(xInTile, yInTile);
         final int intHeight = Math.round(height), waterLevel = tile.getWaterLevel(xInTile, yInTile);
-        final int topLayerDepth = dimension.getTopLayerDepth(worldX, worldY, intHeight);
-        final boolean floodWithLava;
+        final boolean floodWithLava = (waterLevel > intHeight) && tile.getBitLayerValue(FloodWithLava.INSTANCE, xInTile, yInTile);
+        applyTopLayer(chunk, worldX, worldY, x, z, terrain, height, intHeight, waterLevel, floodWithLava,
+                subsurfaceMaxHeight(worldX, worldY, intHeight), minZ, onlyWhereSolid);
+    }
+
+    private void applyTopLayer(Chunk chunk, int worldX, int worldY, int x, int z, Terrain terrain, float height,
+                               int intHeight, int waterLevel, boolean floodWithLava, int subsurfaceMaxHeight, int minZ,
+                               boolean onlyWhereSolid) {
         final boolean underWater = waterLevel > intHeight;
         final int topLayerLayerOffset;
         if (topLayersRelativeToTerrain
@@ -263,19 +273,6 @@ public class WorldPainterChunkFactory implements ChunkFactory {
             topLayerLayerOffset = -(intHeight - Terrain.getCustomMaterial(terrain.getCustomTerrainIndex()).getPatternHeight() + 1);
         } else {
             topLayerLayerOffset = 0;
-        }
-        if (underWater) {
-            floodWithLava = tile.getBitLayerValue(FloodWithLava.INSTANCE, xInTile, yInTile);
-        } else {
-            floodWithLava = false;
-        }
-        int subsurfaceMaxHeight = intHeight - topLayerDepth;
-        if (coverSteepTerrain) {
-            subsurfaceMaxHeight = Math.min(subsurfaceMaxHeight,
-                    Math.min(Math.min(dimension.getIntHeightAt(worldX - 1, worldY, Integer.MAX_VALUE),
-                                    dimension.getIntHeightAt(worldX + 1, worldY, Integer.MAX_VALUE)),
-                            Math.min(dimension.getIntHeightAt(worldX, worldY - 1, Integer.MAX_VALUE),
-                                    dimension.getIntHeightAt(worldX, worldY + 1, Integer.MAX_VALUE))));
         }
         int columnRenderHeight = Math.min(Math.max(intHeight, waterLevel), maxY);
         for (int y = Math.max(Math.max(subsurfaceMaxHeight + 1, minHeight + (bedrock ? 1 : 0)), minZ); y <= columnRenderHeight; y++) {
@@ -316,9 +313,24 @@ public class WorldPainterChunkFactory implements ChunkFactory {
     public void applySubSurface(Tile tile, Chunk chunk, int xInTile, int yInTile, int minZ) {
         final int worldX = (tile.getX() << 7) | xInTile, worldY = (tile.getY() << 7) | yInTile, x = xInTile & 0xf, z = yInTile & 0xf;
         final int intHeight = tile.getIntHeight(xInTile, yInTile);
-        final int topLayerDepth = dimension.getTopLayerDepth(worldX, worldY, intHeight);
+        applySubSurface(chunk, worldX, worldY, x, z, intHeight, subsurfaceMaxHeight(worldX, worldY, intHeight), minZ);
+    }
+
+    private void applySubSurface(Chunk chunk, int worldX, int worldY, int x, int z, int intHeight,
+                                 int subsurfaceMaxHeight, int minZ) {
         final int subSurfaceLayerOffset = subSurfaceLayersRelativeToTerrain ? -(intHeight - subSurfacePatternHeight + 1) : 0;
-        int subsurfaceMaxHeight = intHeight - topLayerDepth;
+        for (int y = Math.max(minHeight + (bedrock ? 1 : 0), minZ); y <= subsurfaceMaxHeight; y++) {
+            // Sub surface
+            chunk.setMaterial(x, y, z, subsurfaceMaterial.getMaterial(platform, seed, worldX, worldY, y + subSurfaceLayerOffset, intHeight + subSurfaceLayerOffset));
+        }
+    }
+
+    /**
+     * The highest block of the sub surface layer of a column: below the top layer and, if steep terrain is covered,
+     * below the lowest neighbouring surface.
+     */
+    private int subsurfaceMaxHeight(int worldX, int worldY, int intHeight) {
+        int subsurfaceMaxHeight = intHeight - dimension.getTopLayerDepth(worldX, worldY, intHeight);
         if (coverSteepTerrain) {
             subsurfaceMaxHeight = Math.min(subsurfaceMaxHeight,
                     Math.min(Math.min(dimension.getIntHeightAt(worldX - 1, worldY, Integer.MAX_VALUE),
@@ -326,10 +338,7 @@ public class WorldPainterChunkFactory implements ChunkFactory {
                             Math.min(dimension.getIntHeightAt(worldX, worldY - 1, Integer.MAX_VALUE),
                                     dimension.getIntHeightAt(worldX, worldY + 1, Integer.MAX_VALUE))));
         }
-        for (int y = Math.max(minHeight + (bedrock ? 1 : 0), minZ); y <= subsurfaceMaxHeight; y++) {
-            // Sub surface
-            chunk.setMaterial(x, y, z, subsurfaceMaterial.getMaterial(platform, seed, worldX, worldY, y + subSurfaceLayerOffset, intHeight + subSurfaceLayerOffset));
-        }
+        return subsurfaceMaxHeight;
     }
 
     public void renderObject(Chunk chunk, WPObject object, int x, int y, int z) {
