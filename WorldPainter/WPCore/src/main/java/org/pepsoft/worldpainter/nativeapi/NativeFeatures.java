@@ -46,9 +46,42 @@ public final class NativeFeatures {
     public static final String OBJECT_SNAPSHOTS = "welt.native.objectSnapshots";
     /** Rotating and mirroring compact object snapshots. */
     public static final String OBJECT_TRANSFORMS = "welt.native.objectTransforms";
+    /** Parsing BO2 custom objects. */
+    public static final String BO2 = "welt.native.bo2";
+    /** Keeping the blocks of loaded BO2 objects in a compact immutable plane. */
+    public static final String BO2_COMPACT_LOAD = "welt.native.bo2CompactLoad";
+    /** Parsing BO3 custom objects. */
+    public static final String BO3 = "welt.native.bo3";
+    /** Scaling bitmap brushes. */
+    public static final String BITMAP_BRUSH = "welt.native.bitmapBrush";
+    /** Mountain brushes that apply the terrain theme. */
+    public static final String THEMED_MOUNTAIN = "welt.native.themedMountain";
+    /** Filtered Height, Flatten and Smooth brushes that apply the terrain theme. */
+    public static final String FILTERED_THEMED_HEIGHT = "welt.native.filteredThemedHeight";
+    /** Mixed material previews. */
+    public static final String MATERIAL_PREVIEW = "welt.native.materialPreview";
+    /** Filtered layer brushes; by default only for large strokes (see {@link #LARGE_FILTERED_STROKE}). */
+    public static final String FILTERED_LAYERS = "welt.native.filteredLayers";
+    /** Filtered terrain brushes; by default only for large strokes (see {@link #LARGE_FILTERED_STROKE}). */
+    public static final String FILTERED_TERRAIN = "welt.native.filteredTerrain";
+
+    /**
+     * The smallest stroke area, in cells, for which filtered paint uses the native path by default. Below it the cost of
+     * copying whole tiles outweighs the faster filtering.
+     */
+    public static final int LARGE_FILTERED_STROKE = 32768;
 
     /** Whether the native path controlled by {@code property} may be used, which it may unless set to {@code false}. */
     public static boolean isEnabled(String property) {
         return ! "false".equalsIgnoreCase(System.getProperty(property));
+    }
+
+    /**
+     * Whether the native path controlled by {@code property} should be used: as set to {@code true} or {@code false},
+     * or {@code byDefault} when it is not set.
+     */
+    public static boolean isEnabled(String property, boolean byDefault) {
+        final String value = System.getProperty(property);
+        return (value == null) ? byDefault : Boolean.parseBoolean(value);
     }
 }

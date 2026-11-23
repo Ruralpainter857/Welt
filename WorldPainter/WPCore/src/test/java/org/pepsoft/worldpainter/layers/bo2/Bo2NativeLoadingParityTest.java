@@ -10,9 +10,10 @@ import java.util.concurrent.*;
 import static org.junit.Assert.*;
 
 public class Bo2NativeLoadingParityTest {
-    private String previousGen,previousFlag;
-    @Before public void remember(){previousGen=System.getProperty("wp.native.gen");previousFlag=System.getProperty("welt.native.bo2");}
-    @After public void restore(){restore("wp.native.gen",previousGen);restore("welt.native.bo2",previousFlag);}
+    private String previousGen,previousFlag,previousCompact;
+    // These cases compare the plain native parser with the Java reader; Bo2CompactLoadingParityTest covers compact storage
+    @Before public void remember(){previousGen=System.getProperty("wp.native.gen");previousFlag=System.getProperty("welt.native.bo2");previousCompact=System.getProperty("welt.native.bo2CompactLoad");System.setProperty("welt.native.bo2CompactLoad","false");}
+    @After public void restore(){restore("wp.native.gen",previousGen);restore("welt.native.bo2",previousFlag);restore("welt.native.bo2CompactLoad",previousCompact);}
     private static void restore(String key,String value){if(value==null)System.clearProperty(key);else System.setProperty(key,value);}
     private static void mode(boolean nativeMode){System.setProperty("wp.native.gen",Boolean.toString(nativeMode));System.setProperty("welt.native.bo2",Boolean.toString(nativeMode));}
     private static Bo2Object load(byte[] bytes,boolean nativeMode)throws IOException{mode(nativeMode);return Bo2Object.load("Parity",new ByteArrayInputStream(bytes));}

@@ -249,12 +249,9 @@ public final class TerrainPaint extends AbstractPaint {
         if (filterEnabled) {
             // These getters read cached strengths; custom brushes may observe interleaved writes.
             if (!(brush instanceof SymmetricBrush || brush instanceof BitmapBrush || brush instanceof RotatedBrush)) return false;
-            String enabled = System.getProperty("welt.native.filteredTerrain");
-            // Small footprints retain Java; the complete-operation gain is established for large strokes.
-            if (enabled == null ? area < 32768 : !Boolean.parseBoolean(enabled)) return false;
+            if (!NativeFeatures.isEnabled(NativeFeatures.FILTERED_TERRAIN, area >= NativeFeatures.LARGE_FILTERED_STROKE)) return false;
             EditorFilterPlan plan = EditorFilterPlan.compile(filter, dimension);
             if (plan == null) return false;
-            if (enabled == null && (plan.dependencies() & EditorFilterPlan.SLOPE) == 0) return false;
             if (nativeStrengths == null || nativeStrengths.length != area) nativeStrengths = new float[area];
             int index = 0;
             for (int y = y1; y <= y2; y++) for (int x = x1; x <= x2; x++)

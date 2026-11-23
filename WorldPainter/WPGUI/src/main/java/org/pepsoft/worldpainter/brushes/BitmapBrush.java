@@ -7,6 +7,7 @@ package org.pepsoft.worldpainter.brushes;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -152,7 +153,7 @@ public final class BitmapBrush extends AbstractBrush {
     }
 
     private static boolean nativeCacheEnabled() {
-        return Native.isGenEnabled() && Boolean.getBoolean("welt.native.bitmapBrush") && NativeLoader.areSlicesAvailable();
+        return Native.isGenEnabled() && NativeFeatures.isEnabled(NativeFeatures.BITMAP_BRUSH) && NativeLoader.areSlicesAvailable();
     }
     static long nativeTransactions() { return NATIVE_TRANSACTIONS.sum(); }
     private BufferedImage loadImage(File imageFile) {

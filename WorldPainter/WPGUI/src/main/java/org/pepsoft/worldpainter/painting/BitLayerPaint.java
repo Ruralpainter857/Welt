@@ -29,6 +29,7 @@ import org.pepsoft.worldpainter.Tile;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 import java.awt.*;
 import java.util.function.DoubleSupplier;
@@ -297,7 +298,7 @@ public final class BitLayerPaint extends LayerPaint {
         if (oneTile && dimension.getTile(x1 >> TILE_SIZE_BITS, y1 >> TILE_SIZE_BITS) == null) return true;
         if (filterEnabled) {
             if (!(brush instanceof SymmetricBrush || brush instanceof BitmapBrush || brush instanceof RotatedBrush)
-                    || !Boolean.parseBoolean(System.getProperty("welt.native.filteredLayers", "false"))) return false;
+                    || !NativeFeatures.isEnabled(NativeFeatures.FILTERED_LAYERS, area >= NativeFeatures.LARGE_FILTERED_STROKE)) return false;
             EditorFilterPlan plan = EditorFilterPlan.compile(filter, dimension);
             if (plan == null) return false;
             if (nativeStrengths == null || nativeStrengths.length != area) nativeStrengths = new float[area];

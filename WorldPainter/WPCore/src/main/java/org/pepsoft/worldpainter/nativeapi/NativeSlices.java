@@ -172,7 +172,7 @@ public final class NativeSlices {
 
     private static volatile boolean bo3SymbolUnavailable;
     public static boolean isBo3LoadingAvailable() {
-        return !bo3SymbolUnavailable && Boolean.getBoolean("welt.native.bo3")
+        return !bo3SymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.BO3)
                 && Native.isGenEnabled() && NativeLoader.areSlicesAvailable();
     }
     /** WBO3 v1 source-order events and a distinct material table; null requests Java fallback. */
@@ -186,13 +186,13 @@ public final class NativeSlices {
     private static volatile boolean bo2SymbolUnavailable;
     private static volatile boolean bo2CompactSymbolUnavailable;
     public static boolean isBo2LoadingAvailable() {
-        return !bo2SymbolUnavailable && Boolean.getBoolean("welt.native.bo2")
+        return !bo2SymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.BO2)
                 && Native.isGenEnabled() && NativeLoader.areSlicesAvailable();
     }
     /** BO2 frame v1 keeps source order and metadata spans; null requests Java fallback. */
     public static byte[] parseBo2(byte[] source) {
         if (!isBo2LoadingAvailable() || source == null || source.length < 1 || source.length > 16 * 1024 * 1024) return null;
-        if (Boolean.getBoolean("welt.native.bo2CompactLoad") && !bo2CompactSymbolUnavailable) {
+        if (NativeFeatures.isEnabled(NativeFeatures.BO2_COMPACT_LOAD) && !bo2CompactSymbolUnavailable) {
             try { return nativeParseCompactBo2(source); }
             catch (UnsatisfiedLinkError e) { bo2CompactSymbolUnavailable = true; }
         }

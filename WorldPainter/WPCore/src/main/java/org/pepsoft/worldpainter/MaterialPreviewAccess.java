@@ -7,6 +7,7 @@ import org.pepsoft.worldpainter.heightMaps.NoiseHeightMap;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 
 /** A reusable worker frame for an entire deterministic material preview. */
 final class MaterialPreviewAccess implements AutoCloseable {
@@ -18,7 +19,7 @@ final class MaterialPreviewAccess implements AutoCloseable {
 
     static MaterialPreviewAccess fill(int width, int height, MixedMaterial.Row[] rows, float scale,
                            int paletteSize, boolean repeat, double slope, NoiseHeightMap variation, int noiseOffset) {
-        if (!Native.isGenEnabled() || !Boolean.getBoolean("welt.native.materialPreview")
+        if (!Native.isGenEnabled() || !NativeFeatures.isEnabled(NativeFeatures.MATERIAL_PREVIEW)
                 || !NativeLoader.areSlicesAvailable() || width < 1 || width > 1024 || height < 1 || height > 1024
                 || (long) width * height < 4096 || paletteSize < 1 || paletteSize > 1_000_000
                 || rows != null && rows.length > 256

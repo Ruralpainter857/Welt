@@ -101,7 +101,7 @@ public class RaiseMountain extends AbstractBrushOperation {
                             nativeStrengths, peakHeight, peakFactor, inverse);
         }
         // Unsupported themes retain the original ordered Java application.
-        if (applyTheme && Boolean.getBoolean("welt.native.themedMountain") && radius >= 64 && radius <= 127
+        if (applyTheme && NativeFeatures.isEnabled(NativeFeatures.THEMED_MOUNTAIN) && radius >= 64 && radius <= 127
                 && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
             int side = radius * 2 + 1, area = side * side;
             if (nativeStrengths == null || nativeStrengths.length != area) nativeStrengths = new float[area];

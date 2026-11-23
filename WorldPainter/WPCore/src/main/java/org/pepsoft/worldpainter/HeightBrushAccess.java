@@ -2,6 +2,7 @@ package org.pepsoft.worldpainter;
 
 import java.nio.*;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 import static org.pepsoft.worldpainter.Constants.*;
 
 /**
@@ -43,9 +44,9 @@ public final class HeightBrushAccess {
         return ThemedHeightBrushAccess.apply(dimension,ox,oy,width,height,strengths,mode,value,minClamp,maxClamp);
     }
 
-    /** Experimental GUI dispatch until complete stroke performance is established. */
+    /** Whether filtered brushes that apply the terrain theme may use the native path. */
     public static boolean isFilteredThemedEnabled() {
-        return Boolean.getBoolean("welt.native.filteredThemedHeight");
+        return NativeFeatures.isEnabled(NativeFeatures.FILTERED_THEMED_HEIGHT);
     }
 
     /** Filter, quantised height and theme share one ordered native transaction. */
