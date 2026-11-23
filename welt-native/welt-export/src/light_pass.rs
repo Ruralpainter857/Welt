@@ -265,7 +265,7 @@ impl Pass {
 
 /// The value a sky light read sees where no array exists.
 #[inline]
-fn default_sky(level: i32, highest: i32) -> u8 {
+pub(crate) fn default_sky(level: i32, highest: i32) -> u8 {
     if level > highest {
         15
     } else {
@@ -274,7 +274,7 @@ fn default_sky(level: i32, highest: i32) -> u8 {
 }
 
 /// A sky light write, creating the section and its array like `MC118AnvilChunk.setSkyLightLevel`.
-fn set_sky(
+pub(crate) fn set_sky(
     state: &mut i32,
     sky: &mut [u8],
     level: i32,
@@ -303,7 +303,7 @@ fn set_sky(
 }
 
 /// A block light write, creating the section and its array like `MC118AnvilChunk.setBlockLightLevel`.
-fn set_block(state: &mut i32, block_array: &mut [u8], block: usize, value: u8) {
+pub(crate) fn set_block(state: &mut i32, block_array: &mut [u8], block: usize, value: u8) {
     if *state & STATE_PRESENT == 0 {
         if value == 0 {
             return;
@@ -321,7 +321,7 @@ fn set_block(state: &mut i32, block_array: &mut [u8], block: usize, value: u8) {
 }
 
 #[inline]
-fn nibble(frame: &[u8], array: usize, block: usize) -> u8 {
+pub(crate) fn nibble(frame: &[u8], array: usize, block: usize) -> u8 {
     let packed = frame[array + block / 2];
     if block & 1 == 0 {
         packed & 0x0f
@@ -331,7 +331,7 @@ fn nibble(frame: &[u8], array: usize, block: usize) -> u8 {
 }
 
 #[inline]
-fn set_nibble(frame: &mut [u8], array: usize, block: usize, value: u8) {
+pub(crate) fn set_nibble(frame: &mut [u8], array: usize, block: usize, value: u8) {
     let packed = &mut frame[array + block / 2];
     if block & 1 == 0 {
         *packed = (*packed & 0xf0) | (value & 0x0f);
@@ -341,7 +341,7 @@ fn set_nibble(frame: &mut [u8], array: usize, block: usize, value: u8) {
 }
 
 #[inline]
-fn read(frame: &[u8], offset: usize) -> i32 {
+pub(crate) fn read(frame: &[u8], offset: usize) -> i32 {
     i32::from_le_bytes([
         frame[offset],
         frame[offset + 1],
@@ -351,7 +351,7 @@ fn read(frame: &[u8], offset: usize) -> i32 {
 }
 
 #[inline]
-fn write(frame: &mut [u8], offset: usize, value: i32) {
+pub(crate) fn write(frame: &mut [u8], offset: usize, value: i32) {
     frame[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
 }
 

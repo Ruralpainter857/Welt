@@ -504,7 +504,8 @@ mod tests {
         assert_eq!(unsafe { chunk.validate() }, WeltError::Ok);
 
         let mut bad = bit;
-        bad.words_len = 255; // Not the exact number of words
+        // Not the exact number of words
+        bad.words_len = 255;
         // SAFETY: as above.
         assert_eq!(unsafe { bad.validate() }, WeltError::IllegalArgument);
 

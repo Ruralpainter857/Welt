@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.util.*;
+import java.util.function.Predicate;
 
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.singletonList;
@@ -485,6 +486,28 @@ public final class MC118AnvilChunk extends MCNamedBlocksChunk implements Section
     @Override
     public List<TileEntity> getTileEntities() {
         return blockEntities;
+    }
+
+    @Override
+    public boolean mayContain(int level, Predicate<Material> predicate) {
+        final int index = level + undergroundSections;
+        final Section section = ((index >= 0) && (index < sections.length)) ? sections[index] : null;
+        if (section == null) {
+            return predicate.test(AIR);
+        } else if (section.singleMaterial != null) {
+            return predicate.test(section.singleMaterial);
+        } else if ((section.packedMaterials == null) && (section.materials.getCompactPaletteSize() > 0)) {
+            final PackedArrayCube<Material> materials = section.materials;
+            for (int i = materials.getCompactPaletteSize() - 1; i >= 0; i--) {
+                final Material material = materials.getCompactPaletteValue(i);
+                if (predicate.test((material != null) ? material : AIR)) {
+                    return true;
+                }
+            }
+            return false;
+        } else {
+            return true;
+        }
     }
 
     @Override

@@ -9,6 +9,7 @@ import org.pepsoft.minecraft.Chunk;
 import org.pepsoft.minecraft.MC118AnvilChunk;
 import org.pepsoft.minecraft.Material;
 import org.pepsoft.minecraft.SectionLightPass;
+import org.pepsoft.minecraft.SectionLightSweep;
 import org.pepsoft.util.Box;
 import org.pepsoft.worldpainter.Platform;
 
@@ -271,6 +272,17 @@ public class BlockPropertiesCalculator {
                 } else {
                     if (profileFrontier) {
                         processedCells += scanCount;
+                    }
+                    if ((chunk instanceof MC118AnvilChunk) && (chunk.getMinHeight() == minHeight) && (chunk.getMaxHeight() == maxHeight)
+                            && SectionLightSweep.sweep((MC118AnvilChunk) chunk, world,
+                            world instanceof WorldRegion, dirtyArea.getY1(), maxY, minXInChunk, maxXInChunk,
+                            minZInChunk, maxZInChunk, skyLight, blockLight, leafDistance, waterOpacity, (x, y, z) -> {
+                                changes.record(x, y, z);
+                                if (useChangedBlockFrontier) {
+                                    addChangedBlockFrontier(x, y, z);
+                                }
+                            })) {
+                        continue;
                     }
                     // Keep the default path's original nested iteration order and
                     // avoid coordinate division or a per-cell frontier branch.
@@ -544,10 +556,21 @@ public class BlockPropertiesCalculator {
                     continue;
                 }
                 final int maxY = Math.min(originalDirtyArea.getY2() - 1, maxHeights[chunkZ - maxHeightsZOffset][chunkX - maxHeightsXOffset]);
+                // Only blocks of these materials are changed below, so sections without any are passed over
+                final int lowestLevel = originalDirtyArea.getY1() >> 4;
+                final boolean[] sectionsToVisit = new boolean[Math.max((maxY >> 4) - lowestLevel + 1, 0)];
+                for (int level = lowestLevel; level <= (maxY >> 4); level++) {
+                    sectionsToVisit[level - lowestLevel] = chunk.mayContain(level, this::changedByFinalise);
+                }
                 for (int xInChunk = 0; xInChunk < 16; xInChunk++) {
                     for (int zInChunk = 0; zInChunk < 16; zInChunk++) {
                         final int x = (chunkX << 4) | xInChunk, z = (chunkZ << 4) | zInChunk;
                         for (int y = maxY; y >= originalDirtyArea.getY1() ; y--) {
+                            if (! sectionsToVisit[(y >> 4) - lowestLevel]) {
+                                // Skip to the top of the section below
+                                y &= ~15;
+                                continue;
+                            }
                             Material material = chunk.getMaterial(xInChunk, y, zInChunk);
                             // TODO this class is a "calculator"; the actual removal of leaves should be moved up to the caller
                             if (removeFloatingLeaves && material.leafBlock && material.isPropertySet(MC_DISTANCE) && (material.getProperty(DISTANCE) > 6) && (! material.is(PERSISTENT))) {
@@ -594,6 +617,13 @@ public class BlockPropertiesCalculator {
                 }
             }
         }
+    }
+
+    /** Whether {@link #finalise()} may change a block of the specified material. */
+    private boolean changedByFinalise(Material material) {
+        return (removeFloatingLeaves && material.leafBlock && material.isPropertySet(MC_DISTANCE)
+                    && (material.getProperty(DISTANCE) > 6) && (! material.is(PERSISTENT)))
+                || (skyLight && material.receivesLight);
     }
 
     public static boolean isBlockPropertiesPassNeeded(Platform platform, WorldExportSettings worldExportSettings, BlockBasedExportSettings exportSettings) {

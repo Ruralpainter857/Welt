@@ -66,6 +66,8 @@ public final class NativeFeatures {
     public static final String FILTERED_TERRAIN = "welt.native.filteredTerrain";
     /** The first light pass of exported chunks in the 1.18+ format. */
     public static final String LIGHT_PASS = "welt.native.lightPass";
+    /** The first, complete sweep of the second light pass of exported chunks in the 1.18+ format. */
+    public static final String LIGHT_SWEEP = "welt.native.lightSweep";
 
     /**
      * The smallest stroke area, in cells, for which filtered paint uses the native path by default. Below it the cost of

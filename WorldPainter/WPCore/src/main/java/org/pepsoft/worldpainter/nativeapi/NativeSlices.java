@@ -186,6 +186,22 @@ public final class NativeSlices {
     }
     private static native int nativeFirstLightPass(ByteBuffer frame, int length);
 
+    private static volatile boolean lightSweepSymbolUnavailable;
+    /** Whether {@link #secondLightSweep(ByteBuffer, int)} may be used. */
+    public static boolean isLightSweepAvailable() {
+        return !lightSweepSymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.LIGHT_SWEEP)
+                && NativeLoader.areSlicesAvailable();
+    }
+    /** Runs the sweep of the second export light pass described by the frame; false requests the Java sweep. */
+    public static boolean secondLightSweep(ByteBuffer frame, int length) {
+        if (!isLightSweepAvailable() || frame == null || !frame.isDirect() || frame.isReadOnly() || length > frame.capacity()) {
+            return false;
+        }
+        try { return nativeSecondLightSweep(frame, length) == 0; }
+        catch (UnsatisfiedLinkError e) { lightSweepSymbolUnavailable = true; return false; }
+    }
+    private static native int nativeSecondLightSweep(ByteBuffer frame, int length);
+
     private static volatile boolean bo3SymbolUnavailable;
     public static boolean isBo3LoadingAvailable() {
         return !bo3SymbolUnavailable && NativeFeatures.isEnabled(NativeFeatures.BO3)

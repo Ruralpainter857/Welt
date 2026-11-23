@@ -6,6 +6,7 @@
 package org.pepsoft.minecraft;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * This API's coordinate system is the Minecraft coordinate system (W <- x -> E, down <- y -> up, N <- z -> S).
@@ -13,6 +14,18 @@ import java.util.List;
  * @author pepijn
  */
 public interface Chunk {
+    /**
+     * Whether a section, the 16 block high slice of the chunk from {@code level * 16} to {@code level * 16 + 15}, may
+     * contain a material that satisfies a predicate. Levels outside the chunk hold only air.
+     *
+     * <p>The default implementation returns {@code true}, which means that it is not known.
+     *
+     * @return {@code false} if the section certainly contains no such material.
+     */
+    default boolean mayContain(int level, Predicate<Material> predicate) {
+        return true;
+    }
+
     int getBlockLightLevel(int x, int y, int z);
 
     void setBlockLightLevel(int x, int y, int z, int blockLightLevel);
