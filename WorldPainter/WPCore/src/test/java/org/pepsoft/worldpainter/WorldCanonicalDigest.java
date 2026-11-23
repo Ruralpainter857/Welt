@@ -109,18 +109,30 @@ final class WorldCanonicalDigest {
                 for (Object element: elements) {
                     hash = mix(hash, digest(element, path + "[" + i++ + "]"));
                 }
+            } else if (object instanceof Tile tile) {
+                // The background compactor may move idle planes to native storage at any time; holding the tile's lock
+                // keeps them in their fields while they are read
+                synchronized (tile) {
+                    tile.ensureAllReadable();
+                    hash = digestFields(object, type, path, hash);
+                }
             } else {
-                for (Class<?> c = type; (c != null) && (c != Object.class); c = c.getSuperclass()) {
-                    for (Field field: fields(c)) {
-                        Object value;
-                        try {
-                            value = field.get(object);
-                        } catch (IllegalAccessException e) {
-                            throw new RuntimeException(e);
-                        }
-                        hash = mix(hash, field.getName().hashCode());
-                        hash = mix(hash, digest(value, path + "." + field.getName()));
+                hash = digestFields(object, type, path, hash);
+            }
+            return hash;
+        }
+
+        private long digestFields(Object object, Class<?> type, String path, long hash) {
+            for (Class<?> c = type; (c != null) && (c != Object.class); c = c.getSuperclass()) {
+                for (Field field: fields(c)) {
+                    Object value;
+                    try {
+                        value = field.get(object);
+                    } catch (IllegalAccessException e) {
+                        throw new RuntimeException(e);
                     }
+                    hash = mix(hash, field.getName().hashCode());
+                    hash = mix(hash, digest(value, path + "." + field.getName()));
                 }
             }
             return hash;
