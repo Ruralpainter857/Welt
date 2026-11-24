@@ -11,6 +11,7 @@ import org.pepsoft.minecraft.Material;
 import org.pepsoft.util.PerlinNoise;
 import org.pepsoft.worldpainter.*;
 import org.pepsoft.worldpainter.layers.*;
+import org.pepsoft.worldpainter.layers.plants.Plants;
 import org.pepsoft.worldpainter.objects.WPObject;
 import org.pepsoft.worldpainter.plugins.BlockBasedPlatformProvider;
 import org.pepsoft.worldpainter.plugins.PlatformManager;
@@ -208,6 +209,8 @@ public class WorldPainterChunkFactory implements ChunkFactory {
                     applySubSurface(chunk, worldX, worldY, x, z, intHeight, subsurfaceMaxHeight, minHeight);
                     applyTopLayer(chunk, worldX, worldY, x, z, terrain, height, intHeight, waterLevel, floodWithLava,
                             subsurfaceMaxHeight, minHeight, false);
+                    // The random properties of the plants placed here only depend on the column
+                    Plants.setSeed(seed + worldX * 65537L + worldY * 4099L);
                     if (! underWater) {
                         // Above the surface on dry land
                         WPObject object = null;

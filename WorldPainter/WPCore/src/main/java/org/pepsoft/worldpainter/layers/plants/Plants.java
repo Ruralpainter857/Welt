@@ -62,13 +62,13 @@ public class Plants {
     public static final Plant PUMPKIN_STEMS = new AgingPlant("Pumpkin Stem", Material.PUMPKIN_STEM, "block/pumpkin_side.png", 8, CROPS) {
         @Override
         public Plant realise(int growth, Platform platform) {
-            return new SimplePlant("Pumpkin Stem", Material.PUMPKIN_STEM.withProperty(AGE, growth - 1).withProperty(FACING, Direction.values()[RANDOM.nextInt(4)]), categories);
+            return new SimplePlant("Pumpkin Stem", Material.PUMPKIN_STEM.withProperty(AGE, growth - 1).withProperty(FACING, Direction.values()[random().nextInt(4)]), categories);
         }
     };
     public static final Plant MELON_STEMS = new AgingPlant("Melon Stem", Material.MELON_STEM, "block/melon_side.png", 8, CROPS) {
         @Override
         public Plant realise(int growth, Platform platform) {
-            return new SimplePlant("Melon Stem", Material.MELON_STEM.withProperty(AGE, growth - 1).withProperty(FACING, Direction.values()[RANDOM.nextInt(4)]), categories);
+            return new SimplePlant("Melon Stem", Material.MELON_STEM.withProperty(AGE, growth - 1).withProperty(FACING, Direction.values()[random().nextInt(4)]), categories);
         }
     };
     public static final Plant BEETROOTS = new AgingPlant("Beetroots", Material.BEETROOTS, "block/beetroots_stage3.png", 4, CROPS);
@@ -102,7 +102,7 @@ public class Plants {
     public static final Plant KELP = new VariableHeightPlant("Kelp", Material.KELP_PLANT, Material.KELP, 26, WATER_PLANTS) {
         @Override
         public VariableHeightPlant realise(int growth, Platform platform) {
-            return new VariableHeightPlant("Kelp", Material.KELP_PLANT, Material.KELP.withProperty(AGE, RANDOM.nextInt(26)), growth, categories);
+            return new VariableHeightPlant("Kelp", Material.KELP_PLANT, Material.KELP.withProperty(AGE, random().nextInt(26)), growth, categories);
         }
     };
     public static final Plant SEAGRASS = new SimplePlant("Seagrass", Material.SEAGRASS, WATER_PLANTS);
@@ -156,7 +156,7 @@ public class Plants {
     public static final Plant BIG_DRIPLEAF = new VariableHeightPlant("Big Dripleaf", Material.BIG_DRIPLEAF_STEM_SOUTH, Material.BIG_DRIPLEAF_SOUTH, "block/big_dripleaf_top.png", 10, PLANTS_AND_FLOWERS, DRIPLEAF) {
         @Override
         public VariableHeightPlant realise(int growth, Platform platform) {
-            final Direction facing = Direction.values()[RANDOM.nextInt(4)];
+            final Direction facing = Direction.values()[random().nextInt(4)];
             return new VariableHeightPlant("Big Dripleaf", Material.BIG_DRIPLEAF_STEM_SOUTH.withProperty(MC_FACING, facing.toString()), Material.BIG_DRIPLEAF_SOUTH.withProperty(MC_FACING, facing.toString()), growth, categories);
         }
     };
@@ -177,7 +177,7 @@ public class Plants {
     public static final Plant CARVED_PUMPKIN = new SimplePlant("Carved Pumpkin", Material.CARVED_PUMPKIN_SOUTH_FACE, MUSHROOMS) { // TODO not really mushrooms, but for now those are presented as "Various"
         @Override
         public Plant realise(int growth, Platform platform) {
-            return new SimplePlant("Carved Pumpkin", Material.CARVED_PUMPKIN_SOUTH_FACE.withProperty(FACING, Direction.values()[RANDOM.nextInt(4)]), categories) {
+            return new SimplePlant("Carved Pumpkin", Material.CARVED_PUMPKIN_SOUTH_FACE.withProperty(FACING, Direction.values()[random().nextInt(4)]), categories) {
                 @Override
                 public Category isValidFoundation(MinecraftWorld world, int x, int y, int height, boolean checkBlockBelow) {
                     final Material material = world.getMaterialAt(x, y, height);
@@ -189,7 +189,7 @@ public class Plants {
     public static final Plant JACK_O_LANTERN = new SimplePlant("Jack-o'-lantern", Material.JACK_O_LANTERN_SOUTH_FACE, MUSHROOMS) { // TODO not really mushrooms, but for now those are presented as "Various"
         @Override
         public Plant realise(int growth, Platform platform) {
-            return new SimplePlant("Jack-o'-lantern", Material.JACK_O_LANTERN_SOUTH_FACE.withProperty(FACING, Direction.values()[RANDOM.nextInt(4)]), categories) {
+            return new SimplePlant("Jack-o'-lantern", Material.JACK_O_LANTERN_SOUTH_FACE.withProperty(FACING, Direction.values()[random().nextInt(4)]), categories) {
                 @Override
                 public Category isValidFoundation(MinecraftWorld world, int x, int y, int height, boolean checkBlockBelow) {
                     final Material material = world.getMaterialAt(x, y, height);
@@ -201,7 +201,7 @@ public class Plants {
     public static final Plant VINE = new VariableHeightPlant("Vine", Material.VINE, 10, HANGING_DRY_PLANTS) {
         @Override
         public Plant realise(int growth, Platform platform) {
-            final String directionProperty = Direction.values()[RANDOM.nextInt(4)].name().toLowerCase();
+            final String directionProperty = Direction.values()[random().nextInt(4)].name().toLowerCase();
             return new VariableHeightPlant("Vine",
                     Material.VINE.withProperty(DOWN, true).withProperty(directionProperty, "true"),
                     Material.VINE.withProperty(directionProperty, "true"),
@@ -220,7 +220,7 @@ public class Plants {
                 @Override
                 public Material getMaterial(int x, int y, int z) {
                     // Randomly add berries to one in four blocks
-                    return super.getMaterial(x, y, z).withProperty(BERRIES, RANDOM.nextInt(4) == 0);
+                    return super.getMaterial(x, y, z).withProperty(BERRIES, random().nextInt(4) == 0);
                 }
             };
         }
@@ -228,7 +228,7 @@ public class Plants {
     public static final Plant SMALL_DRIPLEAF = new DoubleHighPlant("Small Dripleaf", Material.SMALL_DRIPLEAF_SOUTH_LOWER, DRIPLEAF) {
         @Override
         public DoubleHighPlant realise(int growth, Platform platform) {
-            return new DoubleHighPlant("Small Dripleaf", Material.SMALL_DRIPLEAF_SOUTH_LOWER.withProperty(FACING, Direction.values()[RANDOM.nextInt(4)]), DRIPLEAF, platform);
+            return new DoubleHighPlant("Small Dripleaf", Material.SMALL_DRIPLEAF_SOUTH_LOWER.withProperty(FACING, Direction.values()[random().nextInt(4)]), DRIPLEAF, platform);
         }
     };
     public static final Plant MANGROVE_PROPAGULE = new SimplePlant("Mangrove Propagule", Material.MANGROVE_PROPAGULE, SAPLINGS, WATER_PLANTS);
@@ -238,7 +238,7 @@ public class Plants {
         public Plant realise(int growth, Platform platform) {
             return new SimplePlant("Pink Petals", PINK_PETALS_1
                     .withProperty(FLOWER_AMOUNT, growth)
-                    .withProperty(FACING, Direction.values()[RANDOM.nextInt(4)]), PLANTS_AND_FLOWERS);
+                    .withProperty(FACING, Direction.values()[random().nextInt(4)]), PLANTS_AND_FLOWERS);
         }
     };
     public static final Plant PITCHER_POD = new AgingPlant("Pitcher Pod", Material.PITCHER_CROP_0_LOWER, "item/pitcher_pod.png", 5, CROPS) {
@@ -265,13 +265,13 @@ public class Plants {
     public static final Plant WILDFLOWERS = new PlantWithGrowth("Wildflowers", Material.WILDFLOWERS, 4, PLANTS_AND_FLOWERS) {
         @Override
         public Plant realise(int growth, Platform platform) {
-            return new SimplePlant("Wildflowers", Material.WILDFLOWERS.withProperty(FLOWER_AMOUNT, growth).withProperty(FACING, Direction.values()[RANDOM.nextInt(4)]), PLANTS_AND_FLOWERS);
+            return new SimplePlant("Wildflowers", Material.WILDFLOWERS.withProperty(FLOWER_AMOUNT, growth).withProperty(FACING, Direction.values()[random().nextInt(4)]), PLANTS_AND_FLOWERS);
         }
     };
     public static final Plant LEAF_LITTER = new PlantWithGrowth("Leaf Litter", Material.LEAF_LITTER, 4, PLANTS_AND_FLOWERS, LITTER) {
         @Override
         public Plant realise(int growth, Platform platform) {
-            return new SimplePlant("Leaf Litter", Material.LEAF_LITTER.withProperty(SEGMENT_AMOUNT, growth).withProperty(FACING, Direction.values()[RANDOM.nextInt(4)]), PLANTS_AND_FLOWERS, LITTER);
+            return new SimplePlant("Leaf Litter", Material.LEAF_LITTER.withProperty(SEGMENT_AMOUNT, growth).withProperty(FACING, Direction.values()[random().nextInt(4)]), PLANTS_AND_FLOWERS, LITTER);
         }
     };
     public static final Plant BUSH = new SimplePlant("Bush", Material.BUSH, PLANTS_AND_FLOWERS);
@@ -297,5 +297,18 @@ public class Plants {
             TORCHFLOWER_SEED, TORCHFLOWER, EYEBLOSSOM, PALE_HANGING_MOSS, PALE_MOSS_CARPET, WILDFLOWERS, LEAF_LITTER,
             BUSH, FIREFLY_BUSH, CACTUS_FLOWER, SHORT_DRY_GRASS, TALL_DRY_GRASS };
 
-    private static final Random RANDOM = new Random();
+    /**
+     * Seed the random properties (orientation, age, berries) of the plants realised on the current thread from now
+     * on. Whoever places plants seeds this from the position, so that a world comes out the same however many threads
+     * export it and in whatever order.
+     */
+    public static void setSeed(long seed) {
+        RANDOM.get().setSeed(seed);
+    }
+
+    private static Random random() {
+        return RANDOM.get();
+    }
+
+    private static final ThreadLocal<Random> RANDOM = ThreadLocal.withInitial(Random::new);
 }

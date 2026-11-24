@@ -1096,9 +1096,10 @@ public enum Terrain {
                 graniteNoise.setSeed(seed + GRANITE_SEED_OFFSET);
                 dioriteNoise.setSeed(seed + DIORITE_SEED_OFFSET);
                 andesiteNoise.setSeed(seed + ANDESITE_SEED_OFFSET);
-                RANDOM.setSeed(seed);
             }
-            if ((z >= 0) || ((z >= -4) && (z >= -RANDOM.nextInt(5)))) { // TODO this is not stable
+            // The mix fades out over the four blocks below zero; how far depends on the position only, so that it
+            // does not depend on the order in which blocks are generated
+            if ((z >= 0) || ((z >= -4) && (z >= -fadeDepth(seed, x, y, z)))) {
                 if (graniteNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, z / SMALL_BLOBS) > GRANITE_CHANCE) {
                     return Material.GRANITE;
                 } else if (dioriteNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, z / SMALL_BLOBS) > DIORITE_CHANCE) {
@@ -1129,7 +1130,13 @@ public enum Terrain {
         private static final int DIORITE_SEED_OFFSET  =  59606124;
         private static final int ANDESITE_SEED_OFFSET =  87772192;
 
-        private final Random RANDOM = new Random();
+        /** A depth from 0 to 4 drawn from the position, uniformly distributed. */
+        private int fadeDepth(long seed, int x, int y, int z) {
+            long hash = seed ^ (x * 0x9E3779B97F4A7C15L) ^ (y * 0xC2B2AE3D27D4EB4FL) ^ (z * 0x165667B19E3779F9L);
+            hash = (hash ^ (hash >>> 33)) * 0xFF51AFD7ED558CCDL;
+            hash = (hash ^ (hash >>> 33)) * 0xC4CEB9FE1A85EC53L;
+            return (int) Math.floorMod(hash ^ (hash >>> 33), 5L);
+        }
     },
     CUSTOM_25("Custom 25",                                  "custom material twenty-five", BIOME_PLAINS) {
         @Override public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {return helper.getMaterial(seed, x, y, z, height);}
