@@ -417,49 +417,23 @@ public class Main {
             world = null;
         }
 
-        final Configuration.LookAndFeel lookAndFeel = (config.getLookAndFeel() != null) ? config.getLookAndFeel() : Configuration.LookAndFeel.SYSTEM;
+        // -Dwelt.theme=system|light|dark overrides the preference, for diagnostics
+        final String themeOverride = System.getProperty("welt.theme");
+        final Configuration.LookAndFeel lookAndFeel = (themeOverride != null)
+                ? Configuration.LookAndFeel.valueOf(themeOverride.trim().toUpperCase(java.util.Locale.ROOT))
+                : ((config.getLookAndFeel() != null) ? config.getLookAndFeel() : Configuration.LookAndFeel.SYSTEM);
         SwingUtilities.invokeLater(() -> {
             Configuration myConfig = Configuration.getInstance();
             if (myConfig.isSafeMode()) {
                 GUIUtils.setUIScale(1.0f);
                 logger.info("[SAFE MODE] Not installing visual theme");
             } else {
-                // Install configured look and feel
-                try {
-                    String laf;
-                    switch (lookAndFeel) {
-                        case SYSTEM:
-                            laf = UIManager.getSystemLookAndFeelClassName();
-                            break;
-                        case METAL:
-                            laf = "javax.swing.plaf.metal.MetalLookAndFeel";
-                            break;
-                        case NIMBUS:
-                            laf = "javax.swing.plaf.nimbus.NimbusLookAndFeel";
-                            break;
-                        case DARK_METAL:
-                            laf = "org.netbeans.swing.laf.dark.DarkMetalLookAndFeel";
-                            IconUtils.setTheme("dark_metal");
-                            break;
-                        case DARK_NIMBUS:
-                            laf = "org.netbeans.swing.laf.dark.DarkNimbusLookAndFeel";
-                            IconUtils.setTheme("dark_nimbus");
-                            break;
-                        default:
-                            throw new InternalError();
-                    }
-                    logger.debug("Installing look and feel: " + laf);
-                    UIManager.setLookAndFeel(laf);
-                    if (((lookAndFeel == Configuration.LookAndFeel.DARK_METAL)
-                            || (lookAndFeel == Configuration.LookAndFeel.DARK_NIMBUS))) {
-                        // Patch some things to make dark themes look better
-                        VoidRenderer.setColour(UIManager.getColor("Panel.background").getRGB());
-                        if (lookAndFeel == Configuration.LookAndFeel.DARK_METAL) {
-                            UIManager.put("ContentContainer.background", UIManager.getColor("desktop"));
-                        }
-                    }
-                } catch (ClassNotFoundException | InstantiationException | IllegalAccessException | UnsupportedLookAndFeelException e) {
-                    logger.warn("Could not install selected look and feel", e);
+                // Install the configured theme: the light or dark one, by default whichever the system uses
+                logger.debug("Installing theme for setting {}", lookAndFeel);
+                if (AppTheme.install(lookAndFeel)) {
+                    // Icons drawn for dark backgrounds, and a void that blends in
+                    IconUtils.setTheme("dark_metal");
+                    VoidRenderer.setColour(UIManager.getColor("Panel.background").getRGB());
                 }
 
                 if (getUIScale() != 1.0f) {

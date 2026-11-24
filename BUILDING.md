@@ -1108,6 +1108,10 @@ The first pass of the export light calculation runs in Rust for chunks in the 1.
 
 `SectionLightPassTest` compares the native and Java passes on random chunks for every combination of sky light, block light and leaf distances, including existing light arrays, uniform sections and leaves with explicit distances; the Rust tests compare the kernel with a literal model of the chunk's setters. A complete single-threaded 1.18 export of the generated test world, alternating both passes in one JVM, runs 1.03 times faster with identical chunks apart from the randomly delayed scheduled ticks. `ExportFullWorldCampaignTest` accepts `-Dwelt.export.platform=JAVA_ANVIL_1_18` for modern chunk campaigns and `-Dwelt.export.ignoreScheduledTicks=true` to compare such platforms.
 
+### Light and dark themes
+
+The user interface uses FlatLaf, with a light and a dark theme sharing a restrained, flat style and a blue accent colour. By default it follows the operating system (the app mode of the Windows personalisation settings, the macOS appearance, or the GNOME colour scheme); the visual theme in the preferences can also be set to light or dark, effective after a restart. The former Metal and Nimbus settings now stand for the light theme and the dark ones for the dark theme. `-Dwelt.theme=system|light|dark` overrides the preference, for instance to check both themes. Safe mode still installs no theme.
+
 ### Creating the chunks of a region on several threads
 
 Regions are exported in parallel, so a world of fewer regions than threads used to leave threads idle: a world of a single region was exported on one thread. The threads left over are now shared between the regions being exported (within the configured maximum thread count), and each region creates the chunks of its first pass, which depend only on their own coordinates, on that many threads, each with its own chunk factory and layer exporters as each region has. The chunks are added to the region and their statistics collected in the usual order. A world of one region exports about 1.75 times faster on four threads.

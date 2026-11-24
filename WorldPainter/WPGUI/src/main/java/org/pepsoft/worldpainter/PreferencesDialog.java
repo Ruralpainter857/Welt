@@ -183,7 +183,7 @@ public class PreferencesDialog extends WorldPainterDialog {
 
             previousMaxHeight = config.getDefaultMaxHeight();
 
-            comboBoxLookAndFeel.setSelectedIndex(config.getLookAndFeel() != null ? config.getLookAndFeel().ordinal() : 0);
+            comboBoxLookAndFeel.setSelectedIndex(themeIndex(config.getLookAndFeel()));
             if (config.getUiScale() == 0.0f) {
                 radioButtonUIScaleAuto.setSelected(true);
                 sliderUIScale.setValue((int) (GUIUtils.SYSTEM_UI_SCALE_FLOAT * 100));
@@ -317,7 +317,7 @@ public class PreferencesDialog extends WorldPainterDialog {
         config.setDefaultGameType((GameType) comboBoxMode.getSelectedItem());
         config.setDefaultAllowCheats(checkBoxCheats.isSelected());
 
-        config.setLookAndFeel(Configuration.LookAndFeel.values()[comboBoxLookAndFeel.getSelectedIndex()]);
+        config.setLookAndFeel(THEMES[comboBoxLookAndFeel.getSelectedIndex()]);
         if (radioButtonUIScaleAuto.isSelected()) {
             config.setUiScale(0.0f);
         } else {
@@ -752,7 +752,7 @@ public class PreferencesDialog extends WorldPainterDialog {
 
         jLabel30.setText("Visual theme:");
 
-        comboBoxLookAndFeel.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "System", "Metal", "Nimbus", "Dark Metal", "Dark Nimbus" }));
+        comboBoxLookAndFeel.setModel(new javax.swing.DefaultComboBoxModel(new String[] { "System", "Light", "Dark" }));
         comboBoxLookAndFeel.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 comboBoxLookAndFeelActionPerformed(evt);
@@ -1908,6 +1908,22 @@ public class PreferencesDialog extends WorldPainterDialog {
     private void sliderUIScaleStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_sliderUIScaleStateChanged
         updateLabelUIScale();
     }//GEN-LAST:event_sliderUIScaleStateChanged
+
+    /** The entry of the theme combo box for a look and feel setting; the old settings map to the light or dark theme. */
+    private static int themeIndex(Configuration.LookAndFeel lookAndFeel) {
+        if (lookAndFeel == null) {
+            return 0;
+        }
+        return switch (lookAndFeel) {
+            case SYSTEM -> 0;
+            case LIGHT, METAL, NIMBUS -> 1;
+            case DARK, DARK_METAL, DARK_NIMBUS -> 2;
+        };
+    }
+
+    /** The look and feel setting of each entry of the theme combo box. */
+    private static final Configuration.LookAndFeel[] THEMES = {
+            Configuration.LookAndFeel.SYSTEM, Configuration.LookAndFeel.LIGHT, Configuration.LookAndFeel.DARK};
 
     private void comboBoxLookAndFeelActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comboBoxLookAndFeelActionPerformed
         // Do nothing

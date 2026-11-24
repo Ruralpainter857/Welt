@@ -29,6 +29,12 @@
             <version>${pepsoft.swingutils.version}</version>
         </dependency>
         <dependency>
+            <!-- The light and dark themes of the user interface -->
+            <groupId>com.formdev</groupId>
+            <artifactId>flatlaf</artifactId>
+            <version>3.5.4</version>
+        </dependency>
+        <dependency>
             <groupId>org.pepsoft.worldpainter</groupId>
             <artifactId>WPDynmapPreviewer</artifactId>
             <version>${project.version}</version>

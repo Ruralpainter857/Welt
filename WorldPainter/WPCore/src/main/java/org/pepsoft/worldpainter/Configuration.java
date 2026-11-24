@@ -1373,7 +1373,12 @@ public final class Configuration implements Serializable, EventLogger, Minecraft
 
     public enum DonationStatus {DONATED, NO_THANK_YOU}
     
-    public enum LookAndFeel {SYSTEM, METAL, NIMBUS, DARK_METAL, DARK_NIMBUS}
+    /**
+     * The theme of the user interface: that of the operating system, light or dark. {@code METAL} and {@code NIMBUS}
+     * now stand for the light theme and {@code DARK_METAL} and {@code DARK_NIMBUS} for the dark one; they are kept so
+     * that existing configurations still load.
+     */
+    public enum LookAndFeel {SYSTEM, METAL, NIMBUS, DARK_METAL, DARK_NIMBUS, LIGHT, DARK}
 
     public enum OverlayType {SCALE_ON_LOAD, OPTIMISE_ON_LOAD, SCALE_ON_PAINT}
 
