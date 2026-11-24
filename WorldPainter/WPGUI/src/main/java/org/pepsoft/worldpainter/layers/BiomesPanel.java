@@ -156,7 +156,7 @@ public class BiomesPanel extends JPanel implements CustomBiomeManager.CustomBiom
 
         JButton addCustomBiomeButton = new JButton(IconUtils.loadScaledIcon("org/pepsoft/worldpainter/icons/plus.png"));
         addCustomBiomeButton.putClientProperty(KEY_ADD_BUTTON, TRUE);
-        addCustomBiomeButton.setMargin(App.BUTTON_INSETS);
+        App.styleToolButton(addCustomBiomeButton);
         addCustomBiomeButton.setToolTipText("Add a custom biome");
         addCustomBiomeButton.addActionListener(e -> {
             final World2 world = App.getInstance().getWorld();
@@ -201,7 +201,7 @@ public class BiomesPanel extends JPanel implements CustomBiomeManager.CustomBiom
                 if (biome != -1) {
                     final JToggleButton button = new JToggleButton(new ImageIcon(BiomeSchemeManager.createImage(StaticBiomeInfo.INSTANCE, biome, colourScheme)));
                     button.putClientProperty(KEY_BIOME, biome);
-                    button.setMargin(App.BUTTON_INSETS);
+                    App.styleToolButton(button);
                     StringBuilder tooltip = new StringBuilder();
                     tooltip.append(biomesSet.displayNames[biome]);
                     if (showIds) {
@@ -348,7 +348,7 @@ public class BiomesPanel extends JPanel implements CustomBiomeManager.CustomBiom
         button.putClientProperty(KEY_BIOME, biome);
         button.putClientProperty(KEY_PAINT_ID, createDiscreteLayerPaintId(Biome.INSTANCE, biome));
         button.putClientProperty(KEY_CUSTOM_BIOME, TRUE);
-        button.setMargin(App.BUTTON_INSETS);
+        App.styleToolButton(button);
         button.setToolTipText(customBiome.getName() + " (" + biome + "); right-click for options");
         button.addMouseListener(new MouseAdapter() {
                 @Override

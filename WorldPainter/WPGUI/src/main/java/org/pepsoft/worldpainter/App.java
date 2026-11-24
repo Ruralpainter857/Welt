@@ -3058,7 +3058,7 @@ public final class App extends JFrame implements BrushControl,
         toolPanel.add(createButtonForOperation(new Sponge(view)));
         eyedropperToggleButton = new JToggleButton(loadScaledIcon("eyedropper"));
         eyedropperToggleButton.setMnemonic('y');
-        eyedropperToggleButton.setMargin(App.BUTTON_INSETS);
+        styleToolButton(eyedropperToggleButton);
         eyedropperToggleButton.addActionListener(e -> {
             if (mapSelectionController.isSelectionActive()) {
                 // The user clicked on the eyedropper while it was already selected
@@ -3103,7 +3103,7 @@ public final class App extends JFrame implements BrushControl,
 //        toolPanel.add(createButtonForOperation(new Erode(view, this, mapDragControl), 'm'));
         toolPanel.add(createButtonForOperation(new SetSpawnPoint(view)));
         final JButton button = new JButton(loadScaledIcon("globals"));
-        button.setMargin(App.BUTTON_INSETS);
+        styleToolButton(button);
         button.addActionListener(e -> showGlobalOperations());
         button.setToolTipText(strings.getString("global.operations.fill.or.clear.the.world.with.a.terrain.biome.or.layer"));
         button.putClientProperty(KEY_HELP_KEY, "Operation/GlobalOperations");
@@ -3117,7 +3117,7 @@ public final class App extends JFrame implements BrushControl,
         toolPanel.add(copySelectionButton);
         final JButton clearSelectionButton = new JButton(loadScaledIcon("clear_selection"));
         clearSelectionButton.setEnabled(selectionState.getValue());
-        clearSelectionButton.setMargin(App.BUTTON_INSETS);
+        styleToolButton(clearSelectionButton);
         clearSelectionButton.addActionListener(e -> {
             if (dimension == null) {
                 DesktopUtils.beep();
@@ -3203,7 +3203,7 @@ public final class App extends JFrame implements BrushControl,
 
         final JButton addLayerButton = new JButton(loadScaledIcon("plus"));
         addLayerButton.setToolTipText(strings.getString("add.a.custom.layer"));
-        addLayerButton.setMargin(App.BUTTON_INSETS);
+        styleToolButton(addLayerButton);
         addLayerButton.addActionListener(e -> {
             if (dimension == null) {
                 DesktopUtils.beep();
@@ -3405,7 +3405,7 @@ public final class App extends JFrame implements BrushControl,
             final int layerValue = i;
             JToggleButton button = new JToggleButton(createScaledColourIcon(Annotations.getColour(layerValue, selectedColourScheme)));
             button.setToolTipText(Annotations.getColourName(layerValue));
-            button.setMargin(App.BUTTON_INSETS);
+            styleToolButton(button);
             if (layerValue == 1) {
                 button.setSelected(true);
             }
@@ -3556,7 +3556,7 @@ public final class App extends JFrame implements BrushControl,
 
         // Custom terrains
         JButton addCustomTerrainButton = new JButton(ACTION_SHOW_CUSTOM_TERRAIN_POPUP);
-        addCustomTerrainButton.setMargin(App.BUTTON_INSETS);
+        styleToolButton(addCustomTerrainButton);
         buttonPanel.add(addCustomTerrainButton);
         terrainPanel.add(buttonPanel, constraints);
 
@@ -3568,7 +3568,7 @@ public final class App extends JFrame implements BrushControl,
         customTerrainPanel.setLayout(new GridLayout(0, 4));
 
         JButton addCustomTerrainButton = new JButton(ACTION_SHOW_CUSTOM_TERRAIN_POPUP);
-        addCustomTerrainButton.setMargin(App.BUTTON_INSETS);
+        styleToolButton(addCustomTerrainButton);
         customTerrainPanel.add(addCustomTerrainButton);
 
         return customTerrainPanel;
@@ -4843,7 +4843,7 @@ public final class App extends JFrame implements BrushControl,
         if (operation instanceof SetSpawnPoint) {
             setSpawnPointToggleButton = (JToggleButton) button;
         }
-        button.setMargin(App.BUTTON_INSETS);
+        styleToolButton(button);
         if (icon != null) {
             button.setIcon(new ImageIcon(icon));
         }
@@ -5214,9 +5214,19 @@ public final class App extends JFrame implements BrushControl,
         }
     }
 
+    /**
+     * The look of the buttons of the tool panels: flat until hovered, as tool bar buttons are, and filled when
+     * selected.
+     */
+    public static void styleToolButton(AbstractButton button) {
+        button.setMargin(BUTTON_INSETS);
+        button.putClientProperty("JButton.buttonType", "toolBarButton");
+    }
+
     private JComponent createBrushButton(final Brush brush) {
         final JToggleButton button = new LazyLoadingIconToggleButton((int) (32 * getUIScale()), () -> setBrushThumbnail(brush));
         button.setMargin(new Insets(2, 2, 2, 2));
+        button.putClientProperty("JButton.buttonType", "toolBarButton");
         button.setToolTipText(brush.getName());
         button.addItemListener(e -> {
             if (! programmaticChange) {

@@ -52,6 +52,9 @@ public final class AppTheme {
         UIManager.put("TabbedPane.tabWidthMode", "compact");
         UIManager.put("ToolBar.separatorWidth", 9);
         UIManager.put("SplitPane.dividerSize", 6);
+        // The selected tool, brush or paint stands out in a tint of the accent colour
+        UIManager.put("ToggleButton.toolbar.selectedBackground", new java.awt.Color(dark ? 0x2c4a6e : 0xcfe0f6));
+        UIManager.put("ToggleButton.toolbar.selectedForeground", UIManager.getColor("Button.foreground"));
         darkInstalled = dark;
         return dark;
     }
