@@ -3304,6 +3304,11 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
                             tile.releaseEvents();
                         }
                     }
+                    if (TileStorage.isHeapUnderPressure()) {
+                        // An operation on the whole dimension visits the tiles faster than they become idle; when the
+                        // heap fills up, park each one as soon as it is done with instead of keeping the world in Java
+                        tile.parkPlanes(0);
+                    }
                 }
                 tileCount++;
                 if (progressReceiver != null) {
