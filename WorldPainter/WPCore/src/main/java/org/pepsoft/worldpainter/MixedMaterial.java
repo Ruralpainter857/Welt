@@ -4,6 +4,7 @@ import org.pepsoft.minecraft.Material;
 import org.pepsoft.util.IconUtils;
 import org.pepsoft.util.PerlinNoise;
 import org.pepsoft.worldpainter.heightMaps.NoiseHeightMap;
+import org.pepsoft.worldpainter.util.SeedGuard;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -234,10 +235,12 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
                 return materials[noiseIndex(seed, x, y, (int) Math.floor(z))];
             case BLOBS:
                 double xx = x / Constants.TINY_BLOBS, yy = y / Constants.TINY_BLOBS, zz = z / Constants.TINY_BLOBS;
-                if (seed + 1 != noiseGenerators[0].getSeed()) {
-                    for (int i = 0; i < noiseGenerators.length; i++) {
-                        noiseGenerators[i].setSeed(seed + i + 1);
-                    }
+                if (! blobSeeding.isSeededFor(seed)) {
+                    blobSeeding.seed(seed, () -> {
+                        for (int i = 0; i < noiseGenerators.length; i++) {
+                            noiseGenerators[i].setSeed(seed + i + 1);
+                        }
+                    });
                 }
                 Material material = sortedRows[sortedRows.length - 1].material;
                 for (int i = noiseGenerators.length - 1; i >= 0; i--) {
@@ -249,8 +252,8 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
                 return material;
             case LAYERED:
                 if (layerNoiseheightMap != null) {
-                    if (layerNoiseheightMap.getSeed() != seed) {
-                        layerNoiseheightMap.setSeed(seed);
+                    if (! layerSeeding.isSeededFor(seed)) {
+                        layerSeeding.seed(seed, () -> layerNoiseheightMap.setSeed(seed));
                     }
                     z += layerNoiseheightMap.getValue(x, y, z) - layerNoiseOffset;
                 }
@@ -286,10 +289,12 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
                 return materials[noiseIndex(seed, x, y, z)];
             case BLOBS:
                 double xx = x / Constants.TINY_BLOBS, yy = y / Constants.TINY_BLOBS, zz = z / Constants.TINY_BLOBS;
-                if (seed + 1 != noiseGenerators[0].getSeed()) {
-                    for (int i = 0; i < noiseGenerators.length; i++) {
-                        noiseGenerators[i].setSeed(seed + i + 1);
-                    }
+                if (! blobSeeding.isSeededFor(seed)) {
+                    blobSeeding.seed(seed, () -> {
+                        for (int i = 0; i < noiseGenerators.length; i++) {
+                            noiseGenerators[i].setSeed(seed + i + 1);
+                        }
+                    });
                 }
                 Material material = sortedRows[sortedRows.length - 1].material;
                 for (int i = noiseGenerators.length - 1; i >= 0; i--) {
@@ -302,8 +307,8 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
             case LAYERED:
                 float fZ = z;
                 if (layerNoiseheightMap != null) {
-                    if (layerNoiseheightMap.getSeed() != seed) {
-                        layerNoiseheightMap.setSeed(seed);
+                    if (! layerSeeding.isSeededFor(seed)) {
+                        layerSeeding.seed(seed, () -> layerNoiseheightMap.setSeed(seed));
                     }
                     fZ += layerNoiseheightMap.getValue(x, y, z) - layerNoiseOffset;
                 }
@@ -498,6 +503,9 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
         // Reset all state
         sortedRows = null;
         noiseGenerators = null;
+        // The generators are shared by the threads exporting, which must only use them once fully seeded
+        blobSeeding = new SeedGuard();
+        layerSeeding = new SeedGuard();
         materials = null;
         simpleMaterial = null;
         layerNoiseheightMap = null;
@@ -578,6 +586,8 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
     private transient Row[] sortedRows;
     private transient PerlinNoise[] noiseGenerators;
     private transient Material[] materials;
+    private transient SeedGuard blobSeeding, layerSeeding;
+
     /**
      * The material of a block in {@link Mode#NOISE} mode, drawn from a hash of its position: white noise like the
      * random generator used before, but the same on every export and on every thread, without threads contending for

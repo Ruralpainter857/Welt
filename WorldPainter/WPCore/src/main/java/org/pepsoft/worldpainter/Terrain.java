@@ -14,6 +14,7 @@ import org.pepsoft.worldpainter.layers.plants.Plant;
 import org.pepsoft.worldpainter.layers.plants.Plants;
 import org.pepsoft.worldpainter.objects.GenericObject;
 import org.pepsoft.worldpainter.objects.WPObject;
+import org.pepsoft.worldpainter.util.SeedGuard;
 
 import java.awt.image.BufferedImage;
 import java.util.*;
@@ -53,9 +54,11 @@ public enum Terrain {
             final Random rnd = new Random(seed + (x * 65537L) + (y * 4099L));
             final int rndNr = rnd.nextInt(FLOWER_INCIDENCE);
             if ((waterBlocksAbove > 0) && platform.capabilities.contains(NAME_BASED)) {
-                if (grassNoise.getSeed() != (seed + GRASS_SEED_OFFSET)) {
-                    grassNoise.setSeed(seed + GRASS_SEED_OFFSET);
-                    tallGrassNoise.setSeed(seed + DOUBLE_TALL_GRASS_SEED_OFFSET);
+                if (! grassNoiseSeeding.isSeededFor(seed)) {
+                    grassNoiseSeeding.seed(seed, () -> {
+                        grassNoise.setSeed(seed + GRASS_SEED_OFFSET);
+                        tallGrassNoise.setSeed(seed + DOUBLE_TALL_GRASS_SEED_OFFSET);
+                    });
                 }
                 final float grassValue = grassNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, 1 / SMALL_BLOBS) + (rnd.nextFloat() * 0.3f - 0.15f);
                 if (grassValue > GRASS_CHANCE) {
@@ -80,10 +83,12 @@ public enum Terrain {
                 }
             } else if (waterBlocksAbove == 0) {
                 if (rndNr == 0) {
-                    if (dandelionNoise.getSeed() != (seed + DANDELION_SEED_OFFSET)) {
-                        dandelionNoise.setSeed(seed + DANDELION_SEED_OFFSET);
-                        roseNoise.setSeed(seed + ROSE_SEED_OFFSET);
-                        flowerTypeField.setSeed(seed + FLOWER_TYPE_FIELD_OFFSET);
+                    if (! dandelionNoiseSeeding.isSeededFor(seed)) {
+                        dandelionNoiseSeeding.seed(seed, () -> {
+                            dandelionNoise.setSeed(seed + DANDELION_SEED_OFFSET);
+                            roseNoise.setSeed(seed + ROSE_SEED_OFFSET);
+                            flowerTypeField.setSeed(seed + FLOWER_TYPE_FIELD_OFFSET);
+                        });
                     }
                     // Keep the "1 / SMALL_BLOBS" and the two noise generators for consistency with existing maps
                     if ((dandelionNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, 1 / SMALL_BLOBS) > FLOWER_CHANCE)
@@ -91,9 +96,11 @@ public enum Terrain {
                         return FLOWER_TYPES[flowerTypeField.getValue(x, y)].realise(1, platform);
                     }
                 } else {
-                    if (grassNoise.getSeed() != (seed + GRASS_SEED_OFFSET)) {
-                        grassNoise.setSeed(seed + GRASS_SEED_OFFSET);
-                        tallGrassNoise.setSeed(seed + DOUBLE_TALL_GRASS_SEED_OFFSET);
+                    if (! grassNoiseSeeding.isSeededFor(seed)) {
+                        grassNoiseSeeding.seed(seed, () -> {
+                            grassNoise.setSeed(seed + GRASS_SEED_OFFSET);
+                            tallGrassNoise.setSeed(seed + DOUBLE_TALL_GRASS_SEED_OFFSET);
+                        });
                     }
                     // Keep the "1 / SMALL_BLOBS" for consistency with existing maps
                     final float grassValue = grassNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, 1 / SMALL_BLOBS) + (rnd.nextFloat() * 0.3f - 0.15f);
@@ -127,8 +134,10 @@ public enum Terrain {
         }
 
         private final PerlinNoise dandelionNoise = new PerlinNoise(0);
+        private final SeedGuard dandelionNoiseSeeding = new SeedGuard();
         private final PerlinNoise roseNoise = new PerlinNoise(0);
         private final PerlinNoise grassNoise = new PerlinNoise(0);
+        private final SeedGuard grassNoiseSeeding = new SeedGuard();
         private final RandomField flowerTypeField = new RandomField(4, SMALL_BLOBS, 0);
         private final PerlinNoise tallGrassNoise = new PerlinNoise(0);
 
@@ -169,8 +178,10 @@ public enum Terrain {
             if (dz > 0) {
                 return AIR;
             } else {
-                if (perlinNoise.getSeed() != (seed + STONE_SEED_OFFSET)) {
-                    perlinNoise.setSeed(seed + STONE_SEED_OFFSET);
+                if (! perlinNoiseSeeding.isSeededFor(seed)) {
+                    perlinNoiseSeeding.seed(seed, () -> {
+                        perlinNoise.setSeed(seed + STONE_SEED_OFFSET);
+                    });
                 }
                 if (perlinNoise.getPerlinNoise(x / TINY_BLOBS, y / TINY_BLOBS, z / TINY_BLOBS) > 0) {
                     return Material.STONE;
@@ -181,6 +192,7 @@ public enum Terrain {
         }
 
         private final PerlinNoise perlinNoise = new PerlinNoise(0);
+        private final SeedGuard perlinNoiseSeeding = new SeedGuard();
 
         private static final int STONE_SEED_OFFSET = 188434540;
     },
@@ -190,8 +202,10 @@ public enum Terrain {
     SNOW("Snow on Rock", "[DEPRECATED] a thin layer of snow on a mix of stone and cobblestone", BIOME_ICE_PLAINS, 1) {
         @Override
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
-            if (perlinNoise.getSeed() != (seed + STONE_SEED_OFFSET)) {
-                perlinNoise.setSeed(seed + STONE_SEED_OFFSET);
+            if (! perlinNoiseSeeding.isSeededFor(seed)) {
+                perlinNoiseSeeding.seed(seed, () -> {
+                    perlinNoise.setSeed(seed + STONE_SEED_OFFSET);
+                });
             }
             if (perlinNoise.getPerlinNoise(x / TINY_BLOBS, y / TINY_BLOBS, z / TINY_BLOBS) > 0) {
                 return Material.STONE;
@@ -211,6 +225,7 @@ public enum Terrain {
         }
 
         private final PerlinNoise perlinNoise = new PerlinNoise(0);
+        private final SeedGuard perlinNoiseSeeding = new SeedGuard();
         private final WPObject OBJECT_SNOW = new GenericObject("Snow", 1, 1, 1, new Material[] { Material.SNOW });
 
         private static final int STONE_SEED_OFFSET = 188434540;
@@ -255,10 +270,12 @@ public enum Terrain {
     NETHERLIKE("Netherlike", "netherrack with pockets of lava, soul sand and glowstone and patches of fire on top", BIOME_HELL, 1) {
         @Override
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
-            if (glowstoneNoise.getSeed() != (seed + GLOWSTONE_SEED_OFFSET)) {
-                glowstoneNoise.setSeed(seed + GLOWSTONE_SEED_OFFSET);
-                soulSandNoise.setSeed(seed + SOUL_SAND_SEED_OFFSET);
-                lavaNoise.setSeed(seed + LAVA_SEED_OFFSET);
+            if (! glowstoneNoiseSeeding.isSeededFor(seed)) {
+                glowstoneNoiseSeeding.seed(seed, () -> {
+                    glowstoneNoise.setSeed(seed + GLOWSTONE_SEED_OFFSET);
+                    soulSandNoise.setSeed(seed + SOUL_SAND_SEED_OFFSET);
+                    lavaNoise.setSeed(seed + LAVA_SEED_OFFSET);
+                });
             }
             if (glowstoneNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, z / SMALL_BLOBS) > .4) {
                 return GLOWSTONE;
@@ -285,6 +302,7 @@ public enum Terrain {
         }
 
         private final PerlinNoise glowstoneNoise = new PerlinNoise(0);
+        private final SeedGuard glowstoneNoiseSeeding = new SeedGuard();
         private final PerlinNoise soulSandNoise = new PerlinNoise(0);
         private final PerlinNoise lavaNoise = new PerlinNoise(0);
         private final WPObject OBJECT_FIRE = new GenericObject("Fire", 1, 1, 1, new Material[] { Material.FIRE });
@@ -298,17 +316,19 @@ public enum Terrain {
     RESOURCES("Resources", "stone on the surface with pockets of coal, ores, gravel and dirt, lava and water, etc.", BIOME_PLAINS) {
         @Override
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
-            if (goldNoise.getSeed() != (seed + GOLD_SEED_OFFSET)) {
-                goldNoise.setSeed(       seed + GOLD_SEED_OFFSET);
-                ironNoise.setSeed(       seed + IRON_SEED_OFFSET);
-                coalNoise.setSeed(       seed + COAL_SEED_OFFSET);
-                lapisLazuliNoise.setSeed(seed + LAPIS_LAZULI_SEED_OFFSET);
-                diamondNoise.setSeed(    seed + DIAMOND_SEED_OFFSET);
-                redstoneNoise.setSeed(   seed + REDSTONE_SEED_OFFSET);
-                waterNoise.setSeed(      seed + WATER_SEED_OFFSET);
-                lavaNoise.setSeed(       seed + LAVA_SEED_OFFSET);
-                dirtNoise.setSeed(       seed + DIRT_SEED_OFFSET);
-                gravelNoise.setSeed(     seed + GRAVEL_SEED_OFFSET);
+            if (! goldNoiseSeeding.isSeededFor(seed)) {
+                goldNoiseSeeding.seed(seed, () -> {
+                    goldNoise.setSeed(       seed + GOLD_SEED_OFFSET);
+                    ironNoise.setSeed(       seed + IRON_SEED_OFFSET);
+                    coalNoise.setSeed(       seed + COAL_SEED_OFFSET);
+                    lapisLazuliNoise.setSeed(seed + LAPIS_LAZULI_SEED_OFFSET);
+                    diamondNoise.setSeed(    seed + DIAMOND_SEED_OFFSET);
+                    redstoneNoise.setSeed(   seed + REDSTONE_SEED_OFFSET);
+                    waterNoise.setSeed(      seed + WATER_SEED_OFFSET);
+                    lavaNoise.setSeed(       seed + LAVA_SEED_OFFSET);
+                    dirtNoise.setSeed(       seed + DIRT_SEED_OFFSET);
+                    gravelNoise.setSeed(     seed + GRAVEL_SEED_OFFSET);
+                });
             }
             final double dx = x / TINY_BLOBS, dy = y / TINY_BLOBS, dz = z / TINY_BLOBS;
             final double dirtX = x / SMALL_BLOBS, dirtY = y / SMALL_BLOBS, dirtZ = z / SMALL_BLOBS;
@@ -343,6 +363,7 @@ public enum Terrain {
         }
 
         private final PerlinNoise goldNoise        = new PerlinNoise(0);
+        private final SeedGuard goldNoiseSeeding = new SeedGuard();
         private final PerlinNoise ironNoise        = new PerlinNoise(0);
         private final PerlinNoise coalNoise        = new PerlinNoise(0);
         private final PerlinNoise lapisLazuliNoise = new PerlinNoise(0);
@@ -369,9 +390,11 @@ public enum Terrain {
     BEACHES("Beaches", "grass with patches of sand, gravel and clay, and here and there seagrass and kelp under water", BIOME_BEACH) {
         @Override
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
-            if (sandNoise.getSeed() != (seed + SAND_SEED_OFFSET)) {
-                sandNoise.setSeed(seed + SAND_SEED_OFFSET);
-                clayNoise.setSeed(seed + CLAY_SEED_OFFSET);
+            if (! sandNoiseSeeding.isSeededFor(seed)) {
+                sandNoiseSeeding.seed(seed, () -> {
+                    sandNoise.setSeed(seed + SAND_SEED_OFFSET);
+                    clayNoise.setSeed(seed + CLAY_SEED_OFFSET);
+                });
             }
             float noise = clayNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, z / SMALL_BLOBS);
             if (noise >= BEACH_CLAY_CHANCE) {
@@ -393,9 +416,11 @@ public enum Terrain {
         public WPObject getSurfaceObject(Platform platform, long seed, int x, int y, int waterBlocksAbove) {
             if (platform.capabilities.contains(NAME_BASED) && (waterBlocksAbove > 0)) {
                 final Random rnd = new Random(seed + (x * 65537L) + (y * 4099L));
-                if (grassNoise.getSeed() != (seed + GRASS_SEED_OFFSET)) {
-                    grassNoise.setSeed(seed + GRASS_SEED_OFFSET);
-                    tallGrassNoise.setSeed(seed + DOUBLE_TALL_GRASS_SEED_OFFSET);
+                if (! grassNoiseSeeding.isSeededFor(seed)) {
+                    grassNoiseSeeding.seed(seed, () -> {
+                        grassNoise.setSeed(seed + GRASS_SEED_OFFSET);
+                        tallGrassNoise.setSeed(seed + DOUBLE_TALL_GRASS_SEED_OFFSET);
+                    });
                 }
                 final float grassValue = grassNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, 1 / SMALL_BLOBS) + (rnd.nextFloat() * 0.3f - 0.15f);
                 if (grassValue > GRASS_CHANCE) {
@@ -423,8 +448,10 @@ public enum Terrain {
         }
 
         private final PerlinNoise sandNoise = new PerlinNoise(0);
+        private final SeedGuard sandNoiseSeeding = new SeedGuard();
         private final PerlinNoise clayNoise = new PerlinNoise(0);
         private final PerlinNoise grassNoise = new PerlinNoise(0);
+        private final SeedGuard grassNoiseSeeding = new SeedGuard();
         private final PerlinNoise tallGrassNoise = new PerlinNoise(0);
 
         private static final long SAND_SEED_OFFSET = 26796036;
@@ -1092,10 +1119,12 @@ public enum Terrain {
     STONE_MIX("Stone Mix", "stone or deepslate with patches of granite, diorite, andesite and tuff", BIOME_PLAINS) {
         @Override
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
-            if (graniteNoise.getSeed() != (seed + GRANITE_SEED_OFFSET)) {
-                graniteNoise.setSeed(seed + GRANITE_SEED_OFFSET);
-                dioriteNoise.setSeed(seed + DIORITE_SEED_OFFSET);
-                andesiteNoise.setSeed(seed + ANDESITE_SEED_OFFSET);
+            if (! graniteNoiseSeeding.isSeededFor(seed)) {
+                graniteNoiseSeeding.seed(seed, () -> {
+                    graniteNoise.setSeed(seed + GRANITE_SEED_OFFSET);
+                    dioriteNoise.setSeed(seed + DIORITE_SEED_OFFSET);
+                    andesiteNoise.setSeed(seed + ANDESITE_SEED_OFFSET);
+                });
             }
             // The mix fades out over the four blocks below zero; how far depends on the position only, so that it
             // does not depend on the order in which blocks are generated
@@ -1123,6 +1152,7 @@ public enum Terrain {
         }
 
         private final PerlinNoise graniteNoise  = new PerlinNoise(0);
+        private final SeedGuard graniteNoiseSeeding = new SeedGuard();
         private final PerlinNoise dioriteNoise  = new PerlinNoise(0);
         private final PerlinNoise andesiteNoise = new PerlinNoise(0);
 
@@ -2822,9 +2852,11 @@ public enum Terrain {
     BARE_BEACHES("Bare Beaches", "grass with patches of sand, gravel and clay, and no plants", BIOME_BEACH) {
         @Override
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
-            if (sandNoise.getSeed() != (seed + SAND_SEED_OFFSET)) {
-                sandNoise.setSeed(seed + SAND_SEED_OFFSET);
-                clayNoise.setSeed(seed + CLAY_SEED_OFFSET);
+            if (! sandNoiseSeeding.isSeededFor(seed)) {
+                sandNoiseSeeding.seed(seed, () -> {
+                    sandNoise.setSeed(seed + SAND_SEED_OFFSET);
+                    clayNoise.setSeed(seed + CLAY_SEED_OFFSET);
+                });
             }
             float noise = clayNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, z / SMALL_BLOBS);
             if (noise >= BEACH_CLAY_CHANCE) {
@@ -2843,6 +2875,7 @@ public enum Terrain {
         }
 
         private final PerlinNoise sandNoise = new PerlinNoise(0);
+        private final SeedGuard sandNoiseSeeding = new SeedGuard();
         private final PerlinNoise clayNoise = new PerlinNoise(0);
 
         private static final long SAND_SEED_OFFSET = 26796036;
