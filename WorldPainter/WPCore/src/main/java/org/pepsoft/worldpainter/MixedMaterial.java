@@ -11,7 +11,6 @@ import java.io.ObjectInputStream;
 import java.io.ObjectStreamException;
 import java.io.Serializable;
 import java.util.Arrays;
-import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 
@@ -232,7 +231,7 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
             case SIMPLE:
                 return simpleMaterial;
             case NOISE:
-                return materials[random.nextInt(totalCount)];
+                return materials[noiseIndex(seed, x, y, (int) Math.floor(z))];
             case BLOBS:
                 double xx = x / Constants.TINY_BLOBS, yy = y / Constants.TINY_BLOBS, zz = z / Constants.TINY_BLOBS;
                 if (seed + 1 != noiseGenerators[0].getSeed()) {
@@ -284,7 +283,7 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
             case SIMPLE:
                 return simpleMaterial;
             case NOISE:
-                return materials[random.nextInt(totalCount)];
+                return materials[noiseIndex(seed, x, y, z)];
             case BLOBS:
                 double xx = x / Constants.TINY_BLOBS, yy = y / Constants.TINY_BLOBS, zz = z / Constants.TINY_BLOBS;
                 if (seed + 1 != noiseGenerators[0].getSeed()) {
@@ -500,7 +499,6 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
         sortedRows = null;
         noiseGenerators = null;
         materials = null;
-        random = null;
         simpleMaterial = null;
         layerNoiseheightMap = null;
         layerNoiseOffset = patternHeight = totalCount = 0;
@@ -526,7 +524,6 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
                         materials[index++] = row.material;
                     }
                 }
-                random = new Random();
                 break;
             case BLOBS:
                 if (rows.length < 2) {
@@ -581,7 +578,17 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
     private transient Row[] sortedRows;
     private transient PerlinNoise[] noiseGenerators;
     private transient Material[] materials;
-    private transient Random random;
+    /**
+     * The material of a block in {@link Mode#NOISE} mode, drawn from a hash of its position: white noise like the
+     * random generator used before, but the same on every export and on every thread, without threads contending for
+     * one generator.
+     */
+    private int noiseIndex(long seed, int x, int y, int z) {
+        long hash = seed ^ (x * 0x9E3779B97F4A7C15L) ^ (y * 0xC2B2AE3D27D4EB4FL) ^ (z * 0x165667B19E3779F9L);
+        hash = (hash ^ (hash >>> 33)) * 0xFF51AFD7ED558CCDL;
+        hash = (hash ^ (hash >>> 33)) * 0xC4CEB9FE1A85EC53L;
+        return (int) Math.floorMod(hash ^ (hash >>> 33), (long) totalCount);
+    }
     private transient Material simpleMaterial;
     private transient NoiseHeightMap layerNoiseheightMap;
     private transient int layerNoiseOffset, patternHeight, totalCount;

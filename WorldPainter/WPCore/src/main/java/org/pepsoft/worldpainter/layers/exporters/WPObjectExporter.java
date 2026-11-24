@@ -15,6 +15,7 @@ import org.pepsoft.worldpainter.Platform;
 import org.pepsoft.worldpainter.exporting.*;
 import org.pepsoft.worldpainter.layers.Frost;
 import org.pepsoft.worldpainter.layers.Layer;
+import org.pepsoft.worldpainter.layers.bo2.Bo3BlockSpec;
 import org.pepsoft.worldpainter.objects.WPObject;
 import org.pepsoft.worldpainter.plugins.PlatformManager;
 import org.pepsoft.worldpainter.util.WPObjectUtils;
@@ -77,6 +78,8 @@ public abstract class WPObjectExporter<L extends Layer> extends AbstractLayerExp
      *                   depending on what is already there.
      */
     public static void renderObject(MinecraftWorld world, Dimension dimension, Platform platform, WPObject object, int x, int y, int z, boolean obliterate) {
+        // Random block variants only depend on where the object is placed
+        Bo3BlockSpec.setSeed(dimension.getSeed() + x * 65537L + y * 4099L + z);
         try {
             final Point3i dim = object.getDimensions();
             final Point3i offset = object.getOffset();
@@ -217,6 +220,7 @@ public abstract class WPObjectExporter<L extends Layer> extends AbstractLayerExp
      * @param z        The Z coordinate at which to export the object.
      */
     public static void renderObjectInverted(MinecraftWorld world, Platform platform, WPObject object, int x, int y, int z) {
+        Bo3BlockSpec.setSeed(x * 65537L + y * 4099L + z);
         try {
             final Point3i dim = object.getDimensions();
             final Point3i offset = object.getOffset();

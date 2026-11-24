@@ -29,34 +29,26 @@ public class Bo3RandomBlockRegressionTest {
         Bo3BlockSpec.RandomBlock[] variants = new Bo3BlockSpec.RandomBlock[3];
         for (int i = 0; i < 3; i++) variants[i] = new Bo3BlockSpec.RandomBlock(materials[i], null, chances[i]);
         Bo3BlockSpec spec = new Bo3BlockSpec(new Point3i(-2, 3, 7), variants);
-        var field = Bo3BlockSpec.class.getDeclaredField("RANDOM");
-        field.setAccessible(true);
-        Random actual = (Random) field.get(null), expected = new Random(93841);
-        synchronized (actual) {
-            actual.setSeed(93841);
-            for (int sample = 0; sample < 1000; sample++) {
-                Material selected = materials[2];
-                for (int i = 0; i < 3; i++) {
-                    if (chances[i] >= 100 || expected.nextInt(100) < chances[i]) { selected = materials[i]; break; }
-                }
-                assertSame(selected, spec.getMaterial());
+        Bo3BlockSpec.setSeed(93841);
+        Random actual = Bo3BlockSpec.random(), expected = new Random(93841);
+        for (int sample = 0; sample < 1000; sample++) {
+            Material selected = materials[2];
+            for (int i = 0; i < 3; i++) {
+                if (chances[i] >= 100 || expected.nextInt(100) < chances[i]) { selected = materials[i]; break; }
             }
-            assertEquals(expected.nextLong(), actual.nextLong());
+            assertSame(selected, spec.getMaterial());
         }
+        assertEquals(expected.nextLong(), actual.nextLong());
     }
 
     @Test public void certainAlternativesDoNotConsumeRandomDraws() throws Exception {
-        var field = Bo3BlockSpec.class.getDeclaredField("RANDOM");
-        field.setAccessible(true);
-        Random actual = (Random) field.get(null);
-        synchronized (actual) {
-            actual.setSeed(7331);
-            Bo3BlockSpec spec = new Bo3BlockSpec(new Point3i(), new Bo3BlockSpec.RandomBlock[]{
-                    new Bo3BlockSpec.RandomBlock(Material.STONE, null, 100),
-                    new Bo3BlockSpec.RandomBlock(Material.get(35, 4), null, 100)});
-            assertSame(Material.STONE, spec.getMaterial());
-            assertEquals(new Random(7331).nextLong(), actual.nextLong());
-        }
+        Bo3BlockSpec.setSeed(7331);
+        Random actual = Bo3BlockSpec.random();
+        Bo3BlockSpec spec = new Bo3BlockSpec(new Point3i(), new Bo3BlockSpec.RandomBlock[]{
+                new Bo3BlockSpec.RandomBlock(Material.STONE, null, 100),
+                new Bo3BlockSpec.RandomBlock(Material.get(35, 4), null, 100)});
+        assertSame(Material.STONE, spec.getMaterial());
+        assertEquals(new Random(7331).nextLong(), actual.nextLong());
     }
 
     @Test public void randomVariantsAndTheirTileEntitiesSurviveProjectSerialization() throws Exception {

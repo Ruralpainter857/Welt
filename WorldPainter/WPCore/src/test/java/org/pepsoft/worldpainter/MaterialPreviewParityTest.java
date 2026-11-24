@@ -1,10 +1,8 @@
 package org.pepsoft.worldpainter;
 
 import java.awt.image.BufferedImage;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 import java.util.concurrent.Executors;
 import org.junit.Test;
 import org.pepsoft.minecraft.Material;
@@ -45,23 +43,18 @@ public class MaterialPreviewParityTest {
         compare(new MixedMaterial("large", rows(), -1, null, 1f), 1025, 5, false);
         compare(new MixedMaterial("tiny", rows(), -1, null, 1f), 16, 16, false);
     }
-    @Test public void randomModePreservesEveryDraw() throws Exception {
+    @Test public void noiseModeStaysInJavaAndIsDeterministic() throws Exception {
         requireLibrary();
         MixedMaterial material = new MixedMaterial("random", rows(), -1, null);
-        Field field = MixedMaterial.class.getDeclaredField("random");
-        field.setAccessible(true);
-        Random random = (Random) field.get(material);
-        random.setSeed(12345);
+        // Drawn from the position, so the same preview comes out every time
         BufferedImage expected = original(material, 97, 67, ColourScheme.DEFAULT);
-        long next = random.nextLong();
-        random.setSeed(12345);
+        assertImage(expected, original(material, 97, 67, ColourScheme.DEFAULT));
         String oldGen = System.getProperty(Native.GEN_KEY), oldFlag = System.getProperty("welt.native.materialPreview");
         try {
             System.setProperty(Native.GEN_KEY, "true"); System.setProperty("welt.native.materialPreview", "true");
             long before = MaterialPreviewAccess.nativeTransactions();
             assertImage(expected, material.createPreview(97, 67, ColourScheme.DEFAULT));
             assertEquals(before, MaterialPreviewAccess.nativeTransactions());
-            assertEquals(next, random.nextLong());
         } finally { restore(Native.GEN_KEY, oldGen); restore("welt.native.materialPreview", oldFlag); }
     }
     @Test public void framesRemainIndependentAcrossWorkers() throws Exception {

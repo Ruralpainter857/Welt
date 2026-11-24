@@ -67,7 +67,7 @@ public class Bo3BlockSpec extends Bo2BlockSpec {
     public Material getMaterial() {
         if (randomBlocks != null) {
             for (RandomBlock randomBlock: randomBlocks) {
-                if ((randomBlock.chance >= 100) || (RANDOM.nextInt(100) < randomBlock.chance)) {
+                if ((randomBlock.chance >= 100) || (random().nextInt(100) < randomBlock.chance)) {
                     return randomBlock.material;
                 }
             }
@@ -81,7 +81,21 @@ public class Bo3BlockSpec extends Bo2BlockSpec {
     private final TileEntity tileEntity;
     private final RandomBlock[] randomBlocks;
 
-    private static final Random RANDOM = new Random();
+    /**
+     * Seed the choices between the variants of the blocks chosen on the current thread from now on. Objects are
+     * seeded from their position as they are exported, so that a world comes out the same on every export and on any
+     * number of threads.
+     */
+    public static void setSeed(long seed) {
+        RANDOM.get().setSeed(seed);
+    }
+
+    /** The generator of the current thread; package private for tests. */
+    static Random random() {
+        return RANDOM.get();
+    }
+
+    private static final ThreadLocal<Random> RANDOM = ThreadLocal.withInitial(Random::new);
 
     private static final long serialVersionUID = 1L;
 

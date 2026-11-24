@@ -4,7 +4,6 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.lang.reflect.Field;
 import java.util.Arrays;
-import java.util.Random;
 import org.junit.Test;
 import org.pepsoft.minecraft.Material;
 import org.pepsoft.worldpainter.biomeschemes.CustomBiomeManager;
@@ -83,10 +82,10 @@ public class CustomTerrainViewportParityTest {
             Terrain.setCustomMaterial(0,fixed(0xb13973));Terrain.setCustomMaterial(1,MixedMaterial.create("Changed simple",Material.SAND));
             compare(d,java,rust,0,true);assertFalse(Arrays.equals(previous,draw(d,rust,true,0)));
             MixedMaterial randomMaterial=new MixedMaterial("Uncoloured random",rows(),-1,null);Terrain.setCustomMaterial(0,randomMaterial);
-            Field field=MixedMaterial.class.getDeclaredField("random");field.setAccessible(true);Random random=(Random)field.get(randomMaterial);
-            random.setSeed(12345);int[] expected=draw(d,java,false,0);long next=random.nextLong();
-            random.setSeed(12345);long before=rust.completedNativeViewportTiles();assertArrayEquals(expected,draw(d,rust,true,0));
-            assertEquals(before,rust.completedNativeViewportTiles());assertEquals(next,random.nextLong());
+            // Drawn from the position: deterministic, and still rendered in Java
+            int[] expected=draw(d,java,false,0);
+            long before=rust.completedNativeViewportTiles();assertArrayEquals(expected,draw(d,rust,true,0));
+            assertEquals(before,rust.completedNativeViewportTiles());
             Terrain.setCustomMaterial(0,fixed(0x3719cb));compare(d,java,rust,0,true);
         }
     }
