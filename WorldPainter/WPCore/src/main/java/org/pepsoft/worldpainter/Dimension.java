@@ -2881,8 +2881,9 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
     }
 
     private synchronized void prepareForSaving() {
-        // Make sure all buffers are current, otherwise we may save out of date data to disk
-        ensureAllReadable();
+        // Make sure all buffers are current, otherwise we may save out of date data to disk. Each tile does so itself as
+        // it is written, after which it is parked again, so that saving does not bring every idle tile back at once
+        ensureManagedAttributesReadable();
     }
 
     @Serial

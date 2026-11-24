@@ -373,6 +373,27 @@ public class TileStorageTest {
     }
 
     @Test
+    public void savingADimensionLeavesItsTilesParked() throws Exception {
+        // Each tile brings its planes up to date as it is written, and is parked again afterwards
+        final Dimension dimension = new Dimension(new World2(TestData.PLATFORM, -64, 320), "Surface", 5L,
+                TileFactoryFactory.createNoiseTileFactory(5L, Terrain.GRASS, -64, 320, 58, 62, false, true, 20f, 1.0),
+                Dimension.Anchor.NORMAL_DETAIL);
+        final Tile tile = paintedTile(4, 320), reference = paintedTile(4, 320);
+        dimension.addTile(tile);
+        tile.parkPlanes(0);
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+            out.writeObject(dimension);
+        }
+        assertTrue(tile.isParked());
+        final Dimension loaded;
+        try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
+            loaded = (Dimension) in.readObject();
+        }
+        assertSameContent(reference, loaded.getTiles().iterator().next());
+    }
+
+    @Test
     public void tilesOfALoadedDimensionAreIdleFromTheStart() throws Exception {
         assumeTrue(TileStorage.isParkingOnLoad());
         // Loading a dimension reads its tiles, which must not count as using them
