@@ -85,17 +85,27 @@ pub fn encode(width: CellWidth, cells: &[i32]) -> Vec<u8> {
     }
     let raw_size = 2 + CELLS * width.bytes();
     let residuals = residuals(width, cells);
-    let best = [
-        Some(encode_predicted(width, &residuals)),
-        Some(encode_rice(width, &residuals)),
-        encode_palette(width, cells),
-    ]
-    .into_iter()
-    .flatten()
-    .min_by_key(Vec::len)
-    .expect("there are candidates");
-    if best.len() < raw_size {
-        best
+    // Work out the size of every representation first and only write the
+    // smallest, preferring them in this order when sizes are equal
+    let parameters = rice_parameters(&residuals);
+    let candidates = [
+        (Representation::Predicted, predicted_size(&residuals)),
+        (Representation::Rice, rice_size(&parameters)),
+        (
+            Representation::Palette,
+            palette_size(width, cells).unwrap_or(usize::MAX),
+        ),
+    ];
+    let (best, size) = candidates
+        .into_iter()
+        .min_by_key(|&(_, size)| size)
+        .expect("there are candidates");
+    if size < raw_size {
+        match best {
+            Representation::Predicted => encode_predicted(width, &residuals),
+            Representation::Rice => encode_rice(width, &residuals, &parameters),
+            Representation::Palette => encode_palette(width, cells).expect("the palette fits"),
+        }
     } else {
         let mut out = Vec::with_capacity(raw_size);
         out.push(width as u8);
@@ -105,6 +115,13 @@ pub fn encode(width: CellWidth, cells: &[i32]) -> Vec<u8> {
         }
         out
     }
+}
+
+#[derive(Clone, Copy)]
+enum Representation {
+    Predicted,
+    Rice,
+    Palette,
 }
 
 /// The cell width recorded in an encoded plane.
@@ -145,6 +162,30 @@ pub fn decode(data: &[u8], mut put: impl FnMut(usize, i32)) -> Result<CellWidth,
     } else {
         Err(MalformedPlane)
     }
+}
+
+/// The size of the palette representation, or `None` if the plane has more
+/// than 256 distinct values.
+fn palette_size(width: CellWidth, cells: &[i32]) -> Option<usize> {
+    let mut palette: Vec<i32> = Vec::new();
+    let mut last = 0usize;
+    for &cell in cells {
+        let value = width.normalise(cell);
+        if palette.get(last) != Some(&value) {
+            last = match palette.iter().position(|&known| known == value) {
+                Some(position) => position,
+                None => {
+                    if palette.len() == 256 {
+                        return None;
+                    }
+                    palette.push(value);
+                    palette.len() - 1
+                }
+            };
+        }
+    }
+    let bits = index_bits(palette.len());
+    Some(3 + palette.len() * width.bytes() + CELLS * bits / 8)
 }
 
 fn encode_palette(width: CellWidth, cells: &[i32]) -> Option<Vec<u8>> {
@@ -222,18 +263,6 @@ fn index_bits(count: usize) -> usize {
     }
 }
 
-/// The median edge detector prediction from the left, upper and upper-left
-/// neighbours, with the edges of the plane predicted from the one neighbour
-/// they have.
-fn predict(x: usize, y: usize, left: i64, up: i64, up_left: i64) -> i64 {
-    match (x, y) {
-        (0, 0) => 0,
-        (_, 0) => left,
-        (0, _) => up,
-        _ => median_edge(left, up, up_left),
-    }
-}
-
 /// The median edge detector for an interior cell: the lower of the left and
 /// upper neighbours where the upper-left one is at least the higher of them,
 /// the higher where it is at most the lower, and the planar estimate
@@ -246,15 +275,52 @@ fn median_edge(left: i64, up: i64, up_left: i64) -> i64 {
 
 /// The zig-zag coded prediction residual of every cell, in row-major order.
 fn residuals(width: CellWidth, cells: &[i32]) -> Vec<u64> {
-    let value = |x: usize, y: usize| width.normalise(cells[x + y * SIDE]) as i64;
-    let mut residuals = Vec::with_capacity(CELLS);
+    let mut residuals = vec![0u64; CELLS];
+    let mut previous = [0i64; SIDE];
+    let mut current = [0i64; SIDE];
     for y in 0..SIDE {
-        for x in 0..SIDE {
-            let (left, up, up_left) = neighbours(x, y, value);
-            residuals.push(zigzag(value(x, y) - predict(x, y, left, up, up_left)));
+        let row = &cells[y * SIDE..(y + 1) * SIDE];
+        for (x, &cell) in row.iter().enumerate() {
+            current[x] = width.normalise(cell) as i64;
         }
+        for x in 0..SIDE {
+            // The edges of the plane are predicted from the one neighbour they have
+            let predicted = match (x, y) {
+                (0, 0) => 0,
+                (_, 0) => current[x - 1],
+                (0, _) => previous[0],
+                _ => median_edge(current[x - 1], previous[x], previous[x - 1]),
+            };
+            residuals[x + y * SIDE] = zigzag(current[x] - predicted);
+        }
+        std::mem::swap(&mut previous, &mut current);
     }
     residuals
+}
+
+/// The size of [`encode_predicted`]'s output.
+fn predicted_size(residuals: &[u64]) -> usize {
+    let mut size = 2;
+    let mut zeros = 0u64;
+    for &residual in residuals {
+        if residual == 0 {
+            zeros += 1;
+            continue;
+        }
+        if zeros > 0 {
+            size += 1 + varint_size(zeros - 1);
+            zeros = 0;
+        }
+        size += varint_size(residual);
+    }
+    if zeros > 0 {
+        size += 1 + varint_size(zeros - 1);
+    }
+    size
+}
+
+fn varint_size(value: u64) -> usize {
+    (64 - (value | 1).leading_zeros() as usize).div_ceil(7)
 }
 
 fn encode_predicted(width: CellWidth, residuals: &[u64]) -> Vec<u8> {
@@ -283,17 +349,26 @@ const PARAMETER_BITS: u32 = 6;
 
 /// Golomb-Rice coding of the residuals with one parameter per row: the
 /// quotient in unary, then the low `k` bits.
-fn encode_rice(width: CellWidth, residuals: &[u64]) -> Vec<u8> {
+fn encode_rice(width: CellWidth, residuals: &[u64], parameters: &[(u32, u64)]) -> Vec<u8> {
     let mut out = BitWriter::new(width, PREDICTED_RICE);
-    for row in residuals.chunks(SIDE) {
-        let k = rice_parameter(row);
+    for (row, &(k, _)) in residuals.chunks(SIDE).zip(parameters) {
         out.put(k as u64, PARAMETER_BITS);
         for &residual in row {
             let quotient = residual >> k;
             if quotient < ESCAPE {
-                out.put_ones(quotient as u32);
-                out.put(0, 1);
-                out.put(residual & ((1u64 << k) - 1), k);
+                let length = quotient as u32 + 1 + k;
+                if length <= 28 {
+                    // The ones, the terminating zero and the remainder at once
+                    let remainder = residual & ((1u64 << k) - 1);
+                    out.put(
+                        (remainder << (quotient + 1)) | ((1u64 << quotient) - 1),
+                        length,
+                    );
+                } else {
+                    out.put_ones(quotient as u32);
+                    out.put(0, 1);
+                    out.put(residual & ((1u64 << k) - 1), k);
+                }
             } else {
                 out.put_ones(ESCAPE as u32);
                 out.put(residual, ESCAPE_BITS);
@@ -303,9 +378,23 @@ fn encode_rice(width: CellWidth, residuals: &[u64]) -> Vec<u8> {
     out.finish()
 }
 
+/// The Rice parameter of every row and its coded size in bits.
+fn rice_parameters(residuals: &[u64]) -> Vec<(u32, u64)> {
+    residuals.chunks(SIDE).map(rice_parameter).collect()
+}
+
+/// The size of [`encode_rice`]'s output for the given row parameters.
+fn rice_size(parameters: &[(u32, u64)]) -> usize {
+    let bits: u64 = parameters
+        .iter()
+        .map(|&(_, cost)| PARAMETER_BITS as u64 + cost)
+        .sum();
+    2 + bits.div_ceil(8) as usize
+}
+
 /// The parameter with the smallest coded size for a row, searched around the
-/// estimate from the mean residual.
-fn rice_parameter(row: &[u64]) -> u32 {
+/// estimate from the mean residual, and that size in bits.
+fn rice_parameter(row: &[u64]) -> (u32, u64) {
     let mean = row
         .iter()
         .map(|&residual| residual.min(1 << 40))
@@ -325,19 +414,9 @@ fn rice_parameter(row: &[u64]) -> u32 {
             .sum()
     };
     (estimate.saturating_sub(2)..=(estimate + 1).min(ESCAPE_BITS))
-        .min_by_key(|&k| cost(k))
-        .unwrap_or(0)
-}
-
-fn neighbours(x: usize, y: usize, value: impl Fn(usize, usize) -> i64) -> (i64, i64, i64) {
-    let left = if x > 0 { value(x - 1, y) } else { 0 };
-    let up = if y > 0 { value(x, y - 1) } else { 0 };
-    let up_left = if x > 0 && y > 0 {
-        value(x - 1, y - 1)
-    } else {
-        0
-    };
-    (left, up, up_left)
+        .map(|k| (k, cost(k)))
+        .min_by_key(|&(_, cost)| cost)
+        .unwrap_or((0, cost(0)))
 }
 
 /// A run of zero residuals is written as a zero token followed by the run
