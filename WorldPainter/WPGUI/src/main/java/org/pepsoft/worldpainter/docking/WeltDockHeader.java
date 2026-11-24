@@ -13,13 +13,21 @@ final class WeltDockHeader extends JPanel implements DockingHeaderUI {
         this.controller = controller;
         this.model = model;
         controller.setUI(this);
-        setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 2));
+        // A thin line between the header and the panel, in the border colour of the theme
+        final Color line = UIManager.getColor("Component.borderColor");
+        setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, (line != null) ? line : UIManager.getColor("Separator.foreground")),
+                BorderFactory.createEmptyBorder(3, 8, 3, 3)));
+        title.setFont(title.getFont().deriveFont(Font.BOLD));
+        title.setIconTextGap(6);
         add(title, BorderLayout.CENTER);
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
         actions.setOpaque(false);
         for (JButton button : new JButton[] {floating, pin}) {
             button.setFocusable(false);
-            button.setMargin(new Insets(0, 3, 0, 3));
+            // Flat until hovered, as tool bar buttons are
+            button.putClientProperty("JButton.buttonType", "toolBarButton");
+            button.setMargin(new Insets(2, 2, 2, 2));
             actions.add(button);
         }
         floating.setToolTipText("Float panel");
@@ -37,7 +45,7 @@ final class WeltDockHeader extends JPanel implements DockingHeaderUI {
         title.setIcon(model.icon());
         floating.setVisible(model.isFloatingAllowed());
         pin.setVisible(model.isAutoHideAllowed());
-        pin.setText(model.isAutoHideEnabled() ? "●" : "○");
+        pin.setIcon(model.isAutoHideEnabled() ? PINNED_ICON : PIN_ICON);
         revalidate(); repaint();
     }
     @Override public void displaySettingsMenu(JButton button) {
@@ -62,5 +70,8 @@ final class WeltDockHeader extends JPanel implements DockingHeaderUI {
     private final HeaderController controller;
     private final HeaderModel model;
     private final JLabel title = new JLabel();
-    private final JButton floating = new JButton("↗"), pin = new JButton("○");
+    private final JButton floating = new JButton(new HeaderIcon(HeaderIcon.Shape.FLOAT)), pin = new JButton(PIN_ICON);
+
+    private static final Icon PIN_ICON = new HeaderIcon(HeaderIcon.Shape.PIN);
+    private static final Icon PINNED_ICON = new HeaderIcon(HeaderIcon.Shape.PINNED);
 }

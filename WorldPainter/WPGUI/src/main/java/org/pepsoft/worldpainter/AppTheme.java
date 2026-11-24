@@ -48,6 +48,8 @@ public final class AppTheme {
         UIManager.put("ScrollBar.showButtons", false);
         UIManager.put("TabbedPane.showTabSeparators", true);
         UIManager.put("TabbedPane.tabHeight", 28);
+        // Unselected tabs with an icon show only the icon, so that narrow tool panels keep all their tabs in view
+        UIManager.put("TabbedPane.tabWidthMode", "compact");
         UIManager.put("ToolBar.separatorWidth", 9);
         UIManager.put("SplitPane.dividerSize", 6);
         darkInstalled = dark;
