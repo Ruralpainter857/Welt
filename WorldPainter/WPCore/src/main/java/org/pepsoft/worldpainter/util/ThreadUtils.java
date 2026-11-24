@@ -70,6 +70,22 @@ public final class ThreadUtils {
     }
 
     /**
+     * The number of threads each region being exported may use to create its chunks, when fewer regions are exported
+     * at once than there are threads: the regions share the processors, or the configured maximum number of threads,
+     * between them. Creating more chunks at once for the same region needs little more memory, since they all end up
+     * in that region anyway.
+     *
+     * @param regionThreads The number of regions exported at once.
+     */
+    public static int chooseChunkThreadCount(int regionThreads) {
+        final String sysProp = System.getProperty("org.pepsoft.worldpainter.threads");
+        final Integer configProp = (Configuration.getInstance() != null) ? Configuration.getInstance().getMaxThreadCount() : null;
+        final int maxThreads = (sysProp != null) ? Integer.parseInt(sysProp)
+                : ((configProp != null) ? configProp : Runtime.getRuntime().availableProcessors());
+        return Math.max(maxThreads / Math.max(regionThreads, 1), 1);
+    }
+
+    /**
      * Get the value most recently returned by {@link #chooseThreadCountForExport(String, int)}, if any.
      */
     public static Integer getMostRecentThreadCount() {

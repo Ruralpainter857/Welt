@@ -24,6 +24,7 @@ import org.pepsoft.worldpainter.vo.AttributeKeyVO;
 import org.pepsoft.worldpainter.vo.EventVO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 import java.awt.*;
 import java.io.File;
@@ -33,12 +34,18 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.List;
 import java.util.Map.Entry;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+
+import java.util.function.BiConsumer;
 
 import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.toMap;
@@ -54,7 +61,9 @@ import static org.pepsoft.worldpainter.Dimension.Role.MASTER;
 import static org.pepsoft.worldpainter.Platform.Capability.POPULATE;
 import static org.pepsoft.worldpainter.exporting.WorldExportSettings.Step.*;
 import static org.pepsoft.worldpainter.layers.tunnel.TunnelLayer.Mode.CUSTOM_DIMENSION;
+import static org.pepsoft.worldpainter.util.ThreadUtils.chooseChunkThreadCount;
 import static org.pepsoft.worldpainter.util.ThreadUtils.chooseThreadCountForExport;
+import static org.pepsoft.worldpainter.util.ThreadUtils.getMostRecentThreadCount;
 
 /**
  * An abstract {@link WorldExporter} for block based platforms.
@@ -227,6 +236,7 @@ public abstract class AbstractWorldExporter implements WorldExporter {
 
             final Map<Point, List<Fixup>> fixups = new HashMap<>();
             final ExecutorService executor = createExecutorService("exporting", sortedRegions.size());
+            chunkThreads = chooseChunkThreadCount(getMostRecentThreadCount());
             final RuntimeException[] exception = new RuntimeException[1];
             final ParallelProgressManager parallelProgressManager = (progressReceiver != null) ? new ParallelProgressManager(progressReceiver, regions.size()) : null;
             final AtomicBoolean abort = new AtomicBoolean();
@@ -532,9 +542,17 @@ public abstract class AbstractWorldExporter implements WorldExporter {
         final Dimension oppositeDimension = dimension.getWorld().getDimension(new Anchor(anchor.dim, anchor.role, ! anchor.invert, anchor.id));
         int chunkNo = 0;
         final int ceilingDelta = dimension.getMaxHeight() - dimension.getCeilingHeight();
+        final int side = highestChunkX - lowestChunkX + 1;
+        // Each chunk only depends on its own coordinates, so they may be created on several threads; they are added to
+        // the region, and their statistics collected, here in the usual order
+        final ChunkFactory.ChunkCreationResult[] created = ((chunkThreads > 1) && (! ceiling) && (chunkFactory instanceof WorldPainterChunkFactory))
+                ? createChunks(dimension, regionCoords, tiles, tileSelection, exporters, chunkFactory, lowestChunkX, lowestChunkY, side)
+                : null;
         for (int chunkX = lowestChunkX; chunkX <= highestChunkX; chunkX++) {
             for (int chunkY = lowestChunkY; chunkY <= highestChunkY; chunkY++) {
-                final ChunkFactory.ChunkCreationResult chunkCreationResult = createChunk(dimension, chunkFactory, tiles, chunkX, chunkY, tileSelection, exporters, ceiling);
+                final ChunkFactory.ChunkCreationResult chunkCreationResult = (created != null)
+                        ? created[(chunkX - lowestChunkX) * side + (chunkY - lowestChunkY)]
+                        : createChunk(dimension, chunkFactory, tiles, chunkX, chunkY, tileSelection, exporters, ceiling);
                 if (chunkCreationResult != null) {
                     if ((chunkX >= lowestRegionChunkX) && (chunkX <= highestRegionChunkX) && (chunkY >= lowestRegionChunkY) && (chunkY <= highestRegionChunkY)) {
                         exportResults.chunksGenerated = true;
@@ -566,6 +584,67 @@ public abstract class AbstractWorldExporter implements WorldExporter {
             logger.debug("End of first pass for region {},{}", regionCoords.x, regionCoords.y);
         }
         return exportResults;
+    }
+
+    /**
+     * Create the chunks of the first pass of a region on {@link #chunkThreads} threads, the current one included. Each
+     * other thread has its own chunk factory and layer exporters, as each region has. The chunks are indexed by
+     * {@code (chunkX - lowestChunkX) * side + (chunkY - lowestChunkY)}.
+     */
+    private ChunkFactory.ChunkCreationResult[] createChunks(Dimension dimension, Point regionCoords, Map<Point, Tile> tiles,
+                                                            boolean tileSelection, Map<Layer, LayerExporter> exporters,
+                                                            ChunkFactory chunkFactory, int lowestChunkX, int lowestChunkY,
+                                                            int side) {
+        final ChunkFactory.ChunkCreationResult[] created = new ChunkFactory.ChunkCreationResult[side * side];
+        final AtomicInteger nextColumn = new AtomicInteger();
+        final BiConsumer<ChunkFactory, Map<Layer, LayerExporter>> work = (factory, columnExporters) -> {
+            for (int column = nextColumn.getAndIncrement(); column < side; column = nextColumn.getAndIncrement()) {
+                for (int row = 0; row < side; row++) {
+                    created[column * side + row] = createChunk(dimension, factory, tiles, lowestChunkX + column,
+                            lowestChunkY + row, tileSelection, columnExporters, false);
+                }
+            }
+        };
+        final ExecutorService executor = Executors.newFixedThreadPool(chunkThreads - 1, runnable -> {
+            final Thread thread = new Thread(runnable, Thread.currentThread().getName() + "-chunks");
+            thread.setPriority(Thread.MIN_PRIORITY);
+            thread.setDaemon(true);
+            return thread;
+        });
+        try {
+            final List<Future<?>> helpers = new ArrayList<>(chunkThreads - 1);
+            final Map<String, String> mdcContext = MDC.getCopyOfContextMap();
+            for (int i = 1; i < chunkThreads; i++) {
+                helpers.add(executor.submit(() -> {
+                    if (mdcContext != null) {
+                        MDC.setContextMap(mdcContext);
+                    }
+                    final Map<Layer, LayerExporter> helperExporters = getExportersForRegion(dimension, regionCoords);
+                    work.accept(new WorldPainterChunkFactory(dimension, helperExporters, platform, dimension.getMaxHeight()),
+                            helperExporters);
+                }));
+            }
+            work.accept(chunkFactory, exporters);
+            for (Future<?> helper: helpers) {
+                try {
+                    helper.get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new MDCCapturingRuntimeException("Interrupted while creating chunks", e);
+                } catch (ExecutionException e) {
+                    final Throwable cause = e.getCause();
+                    if (cause instanceof RuntimeException runtimeException) {
+                        throw runtimeException;
+                    } else if (cause instanceof Error error) {
+                        throw error;
+                    }
+                    throw new MDCCapturingRuntimeException(cause.getClass().getSimpleName() + " while creating chunks", cause);
+                }
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        return created;
     }
 
     protected List<Fixup> secondPass(List<Layer> secondaryPassLayers, Dimension dimension, MinecraftWorld minecraftWorld,
@@ -1274,6 +1353,8 @@ public abstract class AbstractWorldExporter implements WorldExporter {
     protected final Semaphore performingFixups = new Semaphore(1);
     protected final Platform platform;
     protected final WorldExportSettings worldExportSettings;
+    /** The number of threads with which each region creates its chunks; see {@link #createChunks}. */
+    private volatile int chunkThreads = 1;
     protected final boolean populateSupported;
 
     public static final DateFormat DATE_FORMAT = new SimpleDateFormat("yyyyMMddHHmmss");
