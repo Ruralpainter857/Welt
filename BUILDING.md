@@ -1108,7 +1108,7 @@ The second pass of the export light calculation starts with a complete sweep of 
 
 The final step of the light calculation now passes over sections whose palette holds no material it could change (floating leaves when they are removed, and blocks that receive light without transmitting it). On the generated test world the light calculation of a 1.18 export drops from about 0.9 s to 0.6 s.
 
-The sweep leaves the block light of a section alone when no block light can reach it: when there is none in the section, in the sections just above (as the sweep has left them) and below, or along the faces next to it. A block only takes the brightest light of its neighbours less its opacity, and an opaque light source keeps the light it has, so nothing in such a section could change. Underground lava pockets aside, most sections are dark, and the native sweep of the generated test world takes about 30% less time.
+The sweep leaves the block light of a section alone when no block light can reach it: when there is none in the section, in the sections just above (as the sweep has left them) and below, or along the faces next to it. A block only takes the brightest light of its neighbours less its opacity, and an opaque light source keeps the light it has, so nothing in such a section could change. Underground lava pockets aside, most sections are dark, and the native sweep of the generated test world takes about 30% less time. Sky light is left alone in the same way in sections that no daylight can reach, counting a section without sky light above the highest lit one, and the space above the world, as lit; on the generated test world more than half of the swept sections skip each kind of light.
 
 ### Reproducible fluid ticks
 

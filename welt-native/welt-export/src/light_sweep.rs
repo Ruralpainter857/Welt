@@ -221,18 +221,46 @@ impl Chunk {
         (min_x, max_x, min_z, max_z): (i32, i32, i32, i32),
     ) {
         let mut level = i32::MIN;
-        let mut lit = BLOCK_LIGHT;
+        let (mut daylight, mut lit) = (SKY_LIGHT, BLOCK_LIGHT);
         for y in (self.bottom..=top).rev() {
-            if BLOCK_LIGHT && y >> 4 != level {
+            if y >> 4 != level {
                 level = y >> 4;
-                lit = self.block_light_near(frame, level, top);
+                daylight = SKY_LIGHT && self.sky_light_near(frame, level, top);
+                lit = BLOCK_LIGHT && self.block_light_near(frame, level, top);
             }
             for z in min_z..max_z {
                 for x in min_x..max_x {
-                    self.process::<SKY_LIGHT, BLOCK_LIGHT, LEAF_DISTANCE>(frame, x, y, z, lit);
+                    self.process::<SKY_LIGHT, BLOCK_LIGHT, LEAF_DISTANCE>(
+                        frame, x, y, z, daylight, lit,
+                    );
                 }
             }
         }
+    }
+
+    /// Whether any sky light can reach the blocks of a section during the
+    /// sweep, in the same way as [`Self::block_light_near`]: from above the
+    /// world, from the sections just above and below it (where a section
+    /// without sky light above the highest one with sky light counts as lit),
+    /// or along the faces next to it.
+    fn sky_light_near(&self, frame: &[u8], level: i32, top: i32) -> bool {
+        if ((level << 4) | 15).min(top) + 1 >= self.max_height {
+            return true;
+        }
+        let last_level = self.first_level + (self.palettes.len() as i32) - 1;
+        let sections = (level - 1).max(self.first_level)..=(level + 1).min(last_level);
+        let in_sections = sections.into_iter().any(|level| {
+            let base = self.base(level << 4);
+            if read(frame, base + STATE) & (STATE_PRESENT | STATE_SKY) == STATE_PRESENT | STATE_SKY
+            {
+                frame[base + SKY..base + SKY + 2048]
+                    .iter()
+                    .any(|&light| light != 0)
+            } else {
+                default_sky(level, self.highest) != 0
+            }
+        });
+        in_sections || self.faces_lit(frame, level, top, 0)
     }
 
     /// Whether any block light can reach the blocks of a section during the
@@ -251,14 +279,20 @@ impl Chunk {
                     .iter()
                     .any(|&light| light != 0)
         });
-        in_sections
-            || ((level << 4).max(self.bottom)..=((level << 4) | 15).min(top)).any(|y| {
-                let row = (y - self.bottom) as usize;
-                (0..4).any(|face| {
-                    let first = HEADER + (face * self.rows + row) * 16 * FACE_ENTRY;
-                    (0..16).any(|position| frame[first + position * FACE_ENTRY + 1] != 0)
-                })
+        in_sections || self.faces_lit(frame, level, top, 1)
+    }
+
+    /// Whether any face entry next to the rows of a section that the sweep
+    /// visits has a nonzero value at `field` (0 for sky light, 1 for block
+    /// light).
+    fn faces_lit(&self, frame: &[u8], level: i32, top: i32, field: usize) -> bool {
+        ((level << 4).max(self.bottom)..=((level << 4) | 15).min(top)).any(|y| {
+            let row = (y - self.bottom) as usize;
+            (0..4).any(|face| {
+                let first = HEADER + (face * self.rows + row) * 16 * FACE_ENTRY;
+                (0..16).any(|position| frame[first + position * FACE_ENTRY + field] != 0)
             })
+        })
     }
 
     /// `BlockPropertiesCalculator.processSecondPassCell`.
@@ -268,6 +302,7 @@ impl Chunk {
         x: i32,
         y: i32,
         z: i32,
+        daylight: bool,
         lit: bool,
     ) {
         let base = self.base(y);
@@ -292,7 +327,7 @@ impl Chunk {
         } else {
             0
         };
-        if SKY_LIGHT {
+        if SKY_LIGHT && daylight {
             let current = self.sky(frame, base, block, y);
             let new = if opaque {
                 0
@@ -1025,6 +1060,28 @@ mod tests {
                 *block = 0;
             }
             assert_sweep_matches(seed, model, bottom, top, area, flags | FLAG_BLOCK_LIGHT);
+        }
+    }
+
+    #[test]
+    fn chunks_dark_below_ground_match_the_java_model() {
+        // No sky light in the lower sections, so that the sweep skips their sky light
+        for seed in 0..300 {
+            let (mut model, bottom, top, area, flags) = random_model(seed);
+            let dark = 1 + (seed as usize) % (model.sky.len() - 1);
+            model.highest = model.highest.max(model.first_level + dark as i32);
+            for section in 0..dark {
+                if let Some(sky) = &mut model.sky[section] {
+                    sky.fill(0);
+                }
+            }
+            let dark_top = ((model.first_level + dark as i32) << 4) - 1;
+            for ((_, y, _), (sky, _, _)) in model.faces.iter_mut() {
+                if *y <= dark_top {
+                    *sky = 0;
+                }
+            }
+            assert_sweep_matches(seed, model, bottom, top, area, flags | FLAG_SKY_LIGHT);
         }
     }
 
