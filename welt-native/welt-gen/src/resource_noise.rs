@@ -5,7 +5,7 @@
 //! and vertical order as the original exporter.
 
 use std::cell::RefCell;
-use welt_core::noise::perlin::{PerlinAxis3D, PerlinColumn3D};
+use welt_core::noise::perlin::{PerlinAxis3D, PerlinColumn3D, PerlinColumnBounds};
 use welt_core::noise::PerlinNoise;
 
 thread_local! {
@@ -295,6 +295,9 @@ fn fill_resource_materials_into_impl<const PROFILE: bool>(
                 continue;
             }
             let resource_value = resource_values[column] as usize;
+            // The bound tables depend only on the position, so the materials sampled
+            // at the same scale share them
+            let (mut tiny_bounds, mut dirt_bounds) = (None, None);
             for material in 0..seeds.len() {
                 let chance = chances[material * 16 + resource_value];
                 let material_start_y = start_y.max(material_min_z[material]);
@@ -318,8 +321,15 @@ fn fill_resource_materials_into_impl<const PROFILE: bool>(
                 let first = (material_start_y - min_z) as usize;
                 let last = (material_end_y - min_z) as usize;
                 let axes = if is_dirt { &dirt_z[..] } else { &tiny_z[..] };
-                let samples = noises[material].mark_column_3d_descending(
+                let bounds = if is_dirt {
+                    &mut dirt_bounds
+                } else {
+                    &mut tiny_bounds
+                };
+                let bounds = bounds.get_or_insert_with(|| PerlinColumnBounds::new(x, y));
+                let samples = noises[material].mark_column_3d_descending_with(
                     &mut slot.context,
+                    bounds,
                     &axes[first..=last],
                     chance,
                     (material + 1) as i8,
