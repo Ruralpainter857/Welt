@@ -5,6 +5,7 @@ import org.pepsoft.worldpainter.layers.Layer;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -100,6 +101,11 @@ final class ParkedLayerMap {
             return (byte[]) planes.get(layer).peek();
         }
         return values;
+    }
+
+    /** The layers of the map, parked or not. The set must not be modified. */
+    Set<Layer> layers() {
+        return map.keySet();
     }
 
     /** Free the native storage. */

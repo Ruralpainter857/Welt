@@ -97,6 +97,23 @@ final class TileHistoryStorage {
         return (buffer instanceof LayerDataVersion version) && version.park();
     }
 
+    /**
+     * The layers held by a layer data buffer, without restoring parked layers or assembling the history.
+     *
+     * @return The layers, which must not be modified, or {@code null} if they cannot be had that way.
+     */
+    static Set<Layer> layers(Object buffer) {
+        if (buffer instanceof LayerDataVersion version) {
+            return version.layers();
+        } else if (buffer instanceof Map<?, ?> map) {
+            @SuppressWarnings("unchecked") // Layer maps are the only maps in the history
+            final Set<Layer> layers = ((Map<Layer, ?>) map).keySet();
+            return layers;
+        } else {
+            return null;
+        }
+    }
+
     static boolean isLayerDataVersion(Object buffer) {
         return buffer instanceof LayerDataVersion;
     }
@@ -345,6 +362,17 @@ final class TileHistoryStorage {
         LayerDataVersion(Map<Layer, byte[]> map, LayerDataVersion parent) {
             this.map = map;
             this.parent = (parent != null) ? new WeakReference<>(parent) : null;
+        }
+
+        /** The layers of this version if they are known without assembling the history, otherwise {@code null}. */
+        synchronized Set<Layer> layers() {
+            if (map != null) {
+                return map.keySet();
+            } else if (parkedLayers != null) {
+                return parkedLayers.layers();
+            }
+            final Map<Layer, byte[]> cached = (inflated != null) ? inflated.get() : null;
+            return (cached != null) ? cached.keySet() : null;
         }
 
         /** Whether {@link #peek(Layer)} can answer without assembling the history. */

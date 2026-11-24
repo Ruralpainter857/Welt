@@ -308,6 +308,28 @@ public class TileStorageTest {
         assertArrayEquals(resident.flood, parked.flood);
     }
 
+    @Test
+    public void wholeTileReadsLeaveTheTileParked() {
+        // As the dimension wide statistics and layer queries do, with and without an undo history
+        for (boolean history: new boolean[] {false, true}) {
+            final Tile tile = paintedTile(10, 320), reference = paintedTile(10, 320);
+            if (history) {
+                tile.register(new UndoManager(4));
+            }
+            tile.parkPlanes(0);
+            assertEquals(reference.getLowestRawHeight(), tile.getLowestRawHeight());
+            assertEquals(reference.getHighestRawHeight(), tile.getHighestRawHeight());
+            assertArrayEquals(reference.getRawHeightRange(), tile.getRawHeightRange());
+            assertEquals(reference.getAllTerrains(), tile.getAllTerrains());
+            assertEquals(reference.getHighestWaterLevel(), tile.getHighestWaterLevel());
+            assertTrue(tile.hasLayer(Biome.INSTANCE));
+            assertTrue(tile.containsOneOf(Biome.INSTANCE));
+            assertFalse(tile.containsOneOf(org.pepsoft.worldpainter.layers.Caves.INSTANCE));
+            assertEquals(reference.getLayers(), tile.getLayers());
+            assertTrue("history " + history, tile.isParked());
+        }
+    }
+
     private record BulkReads(float[] heights, int[] biomes, byte[] fluids, byte[] flood) {
         static BulkReads of(Tile tile) {
             final float[] heights = new float[40 * 30];

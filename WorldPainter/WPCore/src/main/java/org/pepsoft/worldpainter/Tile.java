@@ -1198,15 +1198,15 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized int getLowestRawHeight() {
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         if (getClass() == Tile.class && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
-            ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
             long nativeBounds = NativeSlices.heightStatistics(tall ? null : heightMap, tall ? tallHeightMap : null,
                     (maxHeight - 1 - minHeight) * 256, 1);
             if (nativeBounds != Long.MIN_VALUE) { return (int) nativeBounds; }
         }
         int lowestRawHeight = Integer.MAX_VALUE;
         if (tall) {
-            ensureReadable(TALL_HEIGHTMAP);
             for (int height: tallHeightMap) {
                 if (height < lowestRawHeight) {
                     lowestRawHeight = height;
@@ -1216,7 +1216,6 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 }
             }
         } else {
-            ensureReadable(HEIGHTMAP);
             for (short height: heightMap) {
                 if ((height & 0xFFFF) < lowestRawHeight) {
                     lowestRawHeight = (height & 0xFFFF);
@@ -1230,8 +1229,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized int getHighestRawHeight() {
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         if (getClass() == Tile.class && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
-            ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
             long nativeBounds = NativeSlices.heightStatistics(tall ? null : heightMap, tall ? tallHeightMap : null,
                     (maxHeight - 1 - minHeight) * 256, 2);
             if (nativeBounds != Long.MIN_VALUE) { return (int) nativeBounds; }
@@ -1239,7 +1239,6 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         int highestRawHeight = Integer.MIN_VALUE;
         final int maxRawHeight = (maxHeight - 1 - minHeight) * 256;
         if (tall) {
-            ensureReadable(TALL_HEIGHTMAP);
             for (int height: tallHeightMap) {
                 if (height > highestRawHeight) {
                     highestRawHeight = height;
@@ -1249,7 +1248,6 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 }
             }
         } else {
-            ensureReadable(HEIGHTMAP);
             for (short height: heightMap) {
                 if ((height & 0xFFFF) > highestRawHeight) {
                     highestRawHeight = (height & 0xFFFF);
@@ -1263,8 +1261,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized int[] getRawHeightRange() {
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         if (getClass() == Tile.class && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
-            ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
             long nativeBounds = NativeSlices.heightStatistics(tall ? null : heightMap, tall ? tallHeightMap : null,
                     (maxHeight - 1 - minHeight) * 256, 0);
             if (nativeBounds != Long.MIN_VALUE) { return new int[] {(int) nativeBounds, (int) (nativeBounds >>> 32)}; }
@@ -1273,7 +1272,6 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         int highestRawHeight = Integer.MIN_VALUE;
         final int maxRawHeight = (maxHeight - 1 - minHeight) * 256;
         if (tall) {
-            ensureReadable(TALL_HEIGHTMAP);
             for (int height: tallHeightMap) {
                 if (height < lowestRawHeight) {
                     lowestRawHeight = height;
@@ -1286,7 +1284,6 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 }
             }
         } else {
-            ensureReadable(HEIGHTMAP);
             for (short height: heightMap) {
                 if ((height & 0xFFFF) < lowestRawHeight) {
                     lowestRawHeight = (height & 0xFFFF);
@@ -1350,9 +1347,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized Set<Terrain> getAllTerrains() {
-        ensureReadable(TERRAIN);
         BitSet terrainIndices = new BitSet(256);
-        for (byte terrainIndex: terrain) {
+        for (byte terrainIndex: (byte[]) readGrid(TERRAIN)) {
             terrainIndices.set(terrainIndex & 0xff);
         }
         return terrainIndices.stream().mapToObj(i -> TERRAIN_VALUES[i]).collect(toSet());
@@ -1370,11 +1366,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     public synchronized int getHighestWaterLevel() {
         if (tall) {
-            ensureReadable(TALL_WATERLEVEL);
-            return unsignedMax(tallWaterLevel) + minHeight;
+            return unsignedMax((short[]) readGrid(TALL_WATERLEVEL)) + minHeight;
         } else {
-            ensureReadable(WATERLEVEL);
-            return unsignedMax(waterLevel) + minHeight;
+            return unsignedMax((byte[]) readGrid(WATERLEVEL)) + minHeight;
         }
     }
 
@@ -1393,10 +1387,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     public synchronized List<Layer> getLayers() {
         if (cachedLayers == null) {
-            ensureReadable(LAYER_DATA);
             ensureReadable(BIT_LAYER_DATA);
             List<Layer> layers = new ArrayList<>();
-            layers.addAll(layerData.keySet());
+            layers.addAll(readLayerKeys());
             layers.addAll(bitLayerData.keySet());
             Collections.sort(layers);
             cachedLayers = Collections.unmodifiableList(layers);
@@ -1410,8 +1403,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             ensureReadable(BIT_LAYER_DATA);
             return bitLayerData.containsKey(layer);
         } else {
-            ensureReadable(LAYER_DATA);
-            return layerData.containsKey(layer);
+            return readLayerKeys().contains(layer);
         }
     }
 
@@ -1726,8 +1718,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             throw new IllegalArgumentException("Requested area not contained entirely on tile");
         }
         if (tall) {
-            ensureReadable(TALL_HEIGHTMAP);
-            ensureReadable(TALL_WATERLEVEL);
+            final int[] tallHeightMap = (int[]) readGrid(TALL_HEIGHTMAP);
+            final short[] tallWaterLevel = (short[]) readGrid(TALL_WATERLEVEL);
             ensureReadable(BIT_LAYER_DATA);
             final BitSet floodWithLava = bitLayerData.get(FloodWithLava.INSTANCE);
             int count = 0;
@@ -1743,8 +1735,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
             return count;
         } else {
-            ensureReadable(HEIGHTMAP);
-            ensureReadable(WATERLEVEL);
+            final short[] heightMap = (short[]) readGrid(HEIGHTMAP);
+            final byte[] waterLevel = (byte[]) readGrid(WATERLEVEL);
             ensureReadable(BIT_LAYER_DATA);
             final BitSet floodWithLava = bitLayerData.get(FloodWithLava.INSTANCE);
             int count = 0;
@@ -2556,7 +2548,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized boolean containsOneOf(Layer... layers) {
-        boolean bitLayersAvailable = false, nonBitLayersAvailable = false;
+        boolean bitLayersAvailable = false;
+        Set<Layer> numericLayers = null;
         for (Layer layer: layers) {
             switch (layer.getDataSize()) {
                 case BIT:
@@ -2571,11 +2564,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     break;
                 case BYTE:
                 case NIBBLE:
-                    if (! nonBitLayersAvailable) {
-                        ensureReadable(LAYER_DATA);
-                        nonBitLayersAvailable = true;
+                    if (numericLayers == null) {
+                        numericLayers = readLayerKeys();
                     }
-                    if (layerData.containsKey(layer)) {
+                    if (numericLayers.contains(layer)) {
                         return true;
                     }
                     break;
@@ -3165,6 +3157,35 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         ensureReadable(LAYER_DATA);
         return layerData.get(layer);
+    }
+
+    /**
+     * The byte and nibble layers this tile holds, for reading only, without bringing a parked tile back into Java, in
+     * the same way as {@link #readLayer(Layer)}.
+     */
+    private Set<Layer> readLayerKeys() {
+        if (getClass() == Tile.class) {
+            if (undoManager == null) {
+                if (layerData != null) {
+                    if (! planesParked) {
+                        lastAccess = TileStorage.now();
+                    }
+                    return layerData.keySet();
+                } else if (parkedLayerData != null) {
+                    return parkedLayerData.layers();
+                }
+            } else if (readableBuffers.contains(LAYER_DATA)) {
+                lastAccess = TileStorage.now();
+                return layerData.keySet();
+            } else {
+                final Set<Layer> layers = TileHistoryStorage.layers(undoManager.getBuffer(LAYER_DATA_BUFFER_KEY));
+                if (layers != null) {
+                    return layers;
+                }
+            }
+        }
+        ensureReadable(LAYER_DATA);
+        return layerData.keySet();
     }
 
     /**
