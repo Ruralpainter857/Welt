@@ -38,9 +38,32 @@ public class GlassPane extends javax.swing.JPanel {
             jLabel1.setIcon(IconUtils.loadScaledIcon("org/pepsoft/worldpainter/scale_bar.png")); // NOI18N
             jLabel2.setIcon(IconUtils.loadScaledIcon("org/pepsoft/worldpainter/north_arrow_up.png")); // NOI18N
         }
+        if (AppTheme.isDarkInstalled()) {
+            // The scale bar and north arrow are drawn in black, which would vanish into the dark background
+            jLabel1.setIcon(inverted(jLabel1.getIcon()));
+            jLabel2.setIcon(inverted(jLabel2.getIcon()));
+        }
 //        jPanel2.add(miniMap, BorderLayout.CENTER);
     }
     
+    /** An icon with its colours inverted and its transparency kept. */
+    private static Icon inverted(Icon icon) {
+        final BufferedImage image = new BufferedImage(icon.getIconWidth(), icon.getIconHeight(), BufferedImage.TYPE_INT_ARGB);
+        final Graphics2D g2 = image.createGraphics();
+        try {
+            icon.paintIcon(null, g2, 0, 0);
+        } finally {
+            g2.dispose();
+        }
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                final int argb = image.getRGB(x, y);
+                image.setRGB(x, y, (argb & 0xff000000) | (~argb & 0x00ffffff));
+            }
+        }
+        return new ImageIcon(image);
+    }
+
     public void setScale(float scale) {
         int scaleBarSize = (int) (100 / scale * getUIScale());
         jLabel1.setText(SCALE_FORMAT.format(scaleBarSize));
