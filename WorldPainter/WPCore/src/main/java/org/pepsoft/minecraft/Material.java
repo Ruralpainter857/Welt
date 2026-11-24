@@ -1300,14 +1300,19 @@ public final class Material implements Serializable {
      * Get the fully qualified names of all realised materials.
      */
     public static Set<String> getAllNames() {
-        return ALL_MATERIALS.values().stream().map(material -> material.name).collect(toSet());
+        // Other threads, such as those exporting, may be realising materials meanwhile
+        synchronized (ALL_MATERIALS) {
+            return ALL_MATERIALS.values().stream().map(material -> material.name).collect(toSet());
+        }
     }
 
     /**
-     * Get all realised materials.
+     * Get all materials realised so far. The result is a copy, which does not change as more are realised.
      */
     public static Collection<Material> getAllMaterials() {
-        return Collections.unmodifiableCollection(ALL_MATERIALS.values());
+        synchronized (ALL_MATERIALS) {
+            return Collections.unmodifiableList(new ArrayList<>(ALL_MATERIALS.values()));
+        }
     }
 
     /**
