@@ -49,6 +49,15 @@ impl CellWidth {
         self as usize
     }
 
+    /// The smallest and largest normalised value of this width.
+    fn range(self) -> (i64, i64) {
+        match self {
+            Self::Byte => (0, 0xff),
+            Self::Short => (0, 0xffff),
+            Self::Int => (i32::MIN as i64, i32::MAX as i64),
+        }
+    }
+
     /// Normalises a value to the range of this width (unsigned for bytes and
     /// shorts), so that encoding never depends on bits above the cell width.
     fn normalise(self, value: i32) -> i32 {
@@ -221,17 +230,18 @@ fn predict(x: usize, y: usize, left: i64, up: i64, up_left: i64) -> i64 {
         (0, 0) => 0,
         (_, 0) => left,
         (0, _) => up,
-        _ => {
-            let (low, high) = if left < up { (left, up) } else { (up, left) };
-            if up_left >= high {
-                low
-            } else if up_left <= low {
-                high
-            } else {
-                left + up - up_left
-            }
-        }
+        _ => median_edge(left, up, up_left),
     }
+}
+
+/// The median edge detector for an interior cell: the lower of the left and
+/// upper neighbours where the upper-left one is at least the higher of them,
+/// the higher where it is at most the lower, and the planar estimate
+/// `left + up - up_left` otherwise. That is the planar estimate clamped
+/// between the two neighbours, which needs no branches.
+#[inline]
+fn median_edge(left: i64, up: i64, up_left: i64) -> i64 {
+    (left + up - up_left).clamp(left.min(up), left.max(up))
 }
 
 /// The zig-zag coded prediction residual of every cell, in row-major order.
@@ -380,6 +390,9 @@ fn decode_rice(
                 return Err(MalformedPlane);
             }
         }
+        if let Some(residual) = reader.rice(k) {
+            return Ok(residual);
+        }
         let quotient = reader.ones(ESCAPE as u32)? as u64;
         if quotient == ESCAPE {
             reader.bits(ESCAPE_BITS)
@@ -397,22 +410,32 @@ fn reconstruct(
     put: &mut impl FnMut(usize, i32),
     mut residual: impl FnMut(usize) -> Result<u64, MalformedPlane>,
 ) -> Result<(), MalformedPlane> {
+    // Every value is checked against the width's range as it is decoded, so
+    // the neighbours fit in an i32 and the predictions cannot overflow
+    let (low, high) = width.range();
     let mut previous = [0i64; SIDE];
     let mut current = [0i64; SIDE];
     for y in 0..SIDE {
         for x in 0..SIDE {
-            let left = if x > 0 { current[x - 1] } else { 0 };
-            let up = if y > 0 { previous[x] } else { 0 };
-            let up_left = if x > 0 && y > 0 { previous[x - 1] } else { 0 };
-            let value = predict(x, y, left, up, up_left)
+            let predicted = if y == 0 {
+                if x == 0 {
+                    0
+                } else {
+                    current[x - 1]
+                }
+            } else if x == 0 {
+                previous[0]
+            } else {
+                median_edge(current[x - 1], previous[x], previous[x - 1])
+            };
+            let value = predicted
                 .checked_add(unzigzag(residual(x)?))
                 .ok_or(MalformedPlane)?;
-            let cell = i32::try_from(value).map_err(|_| MalformedPlane)?;
-            if width.normalise(cell) != cell {
+            if value < low || value > high {
                 return Err(MalformedPlane);
             }
             current[x] = value;
-            put(x + y * SIDE, cell);
+            put(x + y * SIDE, value as i32);
         }
         std::mem::swap(&mut previous, &mut current);
     }
@@ -514,6 +537,26 @@ impl<'a> BitReader<'a> {
         self.pending >>= bits;
         self.count -= bits;
         Ok(value)
+    }
+
+    /// A Golomb-Rice code with parameter `k` and a quotient below the escape,
+    /// read in one step when its bits are already loaded; otherwise `None`,
+    /// with nothing consumed, and the code is read by [`Self::ones`] and
+    /// [`Self::bits`].
+    #[inline]
+    fn rice(&mut self, k: u32) -> Option<u64> {
+        if self.count <= 56 {
+            self.refill();
+        }
+        let quotient = self.pending.trailing_ones();
+        let length = quotient + 1 + k;
+        if (quotient as u64) >= ESCAPE || length > self.count {
+            return None;
+        }
+        let remainder = (self.pending >> (quotient + 1)) & ((1u64 << k) - 1);
+        self.pending >>= length;
+        self.count -= length;
+        Some(((quotient as u64) << k) | remainder)
     }
 
     /// Counts one bits up to `limit`, consuming the terminating zero bit if
@@ -733,6 +776,38 @@ mod tests {
         assert_eq!(round_trip(CellWidth::Int, &cells), 2 + CELLS * 4);
         let bytes: Vec<i32> = (0..CELLS).map(|_| (next() & 0xff) as i32).collect();
         assert!(round_trip(CellWidth::Byte, &bytes) <= 2 + CELLS);
+    }
+
+    #[test]
+    fn median_edge_matches_the_loco_i_definition() {
+        let definition = |left: i64, up: i64, up_left: i64| {
+            let (low, high) = if left < up { (left, up) } else { (up, left) };
+            if up_left >= high {
+                low
+            } else if up_left <= low {
+                high
+            } else {
+                left + up - up_left
+            }
+        };
+        let mut next = noise(7);
+        let extremes = [i32::MIN as i64, -1, 0, 1, 255, 65535, i32::MAX as i64];
+        for _ in 0..200_000 {
+            let mut value = || {
+                let bits = next();
+                if bits % 5 == 0 {
+                    extremes[(bits >> 8) as usize % extremes.len()]
+                } else {
+                    (bits >> 8) as i64 % 1000 - 500
+                }
+            };
+            let (left, up, up_left) = (value(), value(), value());
+            assert_eq!(
+                median_edge(left, up, up_left),
+                definition(left, up, up_left),
+                "left {left} up {up} up_left {up_left}"
+            );
+        }
     }
 
     #[test]
