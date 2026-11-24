@@ -215,15 +215,15 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     /** Snapshot storage words under one lock without changing undo or notification state. */
     synchronized void copyRawImageHeights(java.nio.IntBuffer destination) {
         if (destination.remaining() != TILE_SIZE * TILE_SIZE) throw new IllegalArgumentException("Expected one tile plane");
-        ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
-        if (tall) destination.put(tallHeightMap);
-        else for (short value : heightMap) destination.put(value & 0xffff);
+        if (tall) destination.put((int[]) readGrid(TALL_HEIGHTMAP));
+        else for (short value : (short[]) readGrid(HEIGHTMAP)) destination.put(value & 0xffff);
     }
 
     /** Copies the rounded heights in storage order, under a single lock. */
     public synchronized void copyQuantisedHeights(int[] destination) {
         if (destination.length != TILE_SIZE * TILE_SIZE) throw new IllegalArgumentException("Expected one height per cell");
-        ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int i = 0; i < destination.length; i++) {
             destination[i] = Math.round((tall ? tallHeightMap[i] : heightMap[i] & 0xffff) / 256f + minHeight);
         }
@@ -314,7 +314,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     synchronized void copyHeightRegion(int x, int y, int width, int height,
                                      float[] destination, int offset, int columnStride) {
         checkHeightRegion(x, y, width, height, destination.length, offset, columnStride);
-        ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int dx = 0; dx < width; dx++) {
             for (int dy = 0; dy < height; dy++) {
                 final int index = (x + dx) | ((y + dy) << TILE_SIZE_BITS);
@@ -540,7 +541,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private void copyRiverPlanes(int x, int y, int width, int height, ByteBuffer data, int offset, int stride, int area,
                                  int roundedBase, int waterBase) {
         checkHeightRegion(x, y, width, height, area, offset, stride);
-        ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP); ensureReadable(tall ? TALL_WATERLEVEL : WATERLEVEL);
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
+        final short[] tallWaterLevel = tall ? (short[]) readGrid(TALL_WATERLEVEL) : null;
+        final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
         for (int dx = 0; dx < width; dx++) for (int dy = 0; dy < height; dy++) {
             int cell = (x + dx) | ((y + dy) << TILE_SIZE_BITS), i = offset + dx * stride + dy;
             float heightValue = (tall ? tallHeightMap[cell] : heightMap[cell] & 0xffff) / 256f + minHeight;
@@ -557,9 +561,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     private void copyFloodPaintPlanes(ByteBuffer buffer, int offset, int stride, int valueBase, int flagsBase, Layer layer) {
         boolean bit = layer != null && layer.dataSize == DataSize.BIT;
-        ensureReadable(layer == null ? TERRAIN : bit ? BIT_LAYER_DATA : LAYER_DATA);
+        if (bit) ensureReadable(BIT_LAYER_DATA);
         BitSet bits = bit ? bitLayerData.get(layer) : null;
-        byte[] values = layer == null ? terrain : bit ? null : layerData.get(layer);
+        byte[] values = layer == null ? (byte[]) readGrid(TERRAIN) : bit ? null : readLayer(layer);
         int defaults = layer == null || bit ? 0 : layer.getDefaultValue();
         boolean nibble = layer != null && layer.dataSize == NIBBLE;
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
@@ -614,7 +618,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     /** Copies the quantised heights under a single lock, without exposing the internal storage. */
     synchronized void copyHeightFlood(ByteBuffer data) {
-        ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++)
             data.putInt(64 + i * 4, Math.round((tall ? tallHeightMap[i] : heightMap[i] & 65535) / 256f + minHeight));
     }
@@ -650,7 +655,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     /** Copies the three planes the flood fill needs under a single lock. */
     synchronized void copyFluidFlood(ByteBuffer data, int offset, int stride, int area) {
-        ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP); ensureReadable(tall ? TALL_WATERLEVEL : WATERLEVEL); ensureReadable(BIT_LAYER_DATA);
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
+        final short[] tallWaterLevel = tall ? (short[]) readGrid(TALL_WATERLEVEL) : null;
+        final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
+        ensureReadable(BIT_LAYER_DATA);
         BitSet lava = bitLayerData.get(FloodWithLava.INSTANCE);
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
             int cell = x | y << 7, i = offset + x + y * stride;
@@ -736,7 +745,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     synchronized void copyErosionRegion(int x, int y, int width, int height, ByteBuffer buffer, int offset, int stride, int types) {
         checkHeightRegion(x, y, width, height, (types - 32) / 4, offset, stride);
-        ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int dx = 0; dx < width; dx++) for (int dy = 0; dy < height; dy++) {
             int cell = (x + dx) | ((y + dy) << TILE_SIZE_BITS), i = offset + dx * stride + dy;
             buffer.putInt(32 + i * 4, tall ? tallHeightMap[cell] : heightMap[cell] & 0xffff);
@@ -776,7 +786,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     synchronized void copyHeightRegionDirect(int x, int y, int width, int height, java.nio.FloatBuffer output, int offset, int stride) {
         checkHeightRegion(x, y, width, height, output.limit(), offset, stride);
-        ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
+        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int dx = 0; dx < width; dx++) for (int dy = 0; dy < height; dy++) {
             int cell = (x + dx) | ((y + dy) << TILE_SIZE_BITS);
             output.put(offset + dx * stride + dy, (tall ? tallHeightMap[cell] : heightMap[cell] & 0xffff) / 256f + minHeight);
@@ -1513,8 +1524,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             throw new IllegalArgumentException("Can't get bits using this method");
         }
         final int area = checkedLayerCopyArea(x, y, width, height, destination.length, offset);
-        ensureReadable(LAYER_DATA);
-        final byte[] layerValues = layerData.get(layer);
+        final byte[] layerValues = readLayer(layer);
         if (layerValues == null) {
             Arrays.fill(destination, offset, offset + area, layer.getDefaultValue());
             return;
@@ -3680,20 +3690,22 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             int base = meta+32+offsets[p], role = roles[p], kind = kinds[p], length = SelectionCopyAccess.length(kind);
             Layer layer = layers[p]; boolean exists = true;
             if (role == 0) {
-                ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
+                final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+                final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
                 for (int i = 0; i < 16384; i++) data.putInt(base+i*4, tall ? tallHeightMap[i] : heightMap[i] & 65535);
             } else if (role == 1) {
-                ensureReadable(tall ? TALL_WATERLEVEL : WATERLEVEL);
+                final short[] tallWaterLevel = tall ? (short[]) readGrid(TALL_WATERLEVEL) : null;
+                final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
                 for (int i = 0; i < 16384; i++) data.putInt(base+i*4, (tall ? tallWaterLevel[i] & 65535 : waterLevel[i] & 255) + minHeight);
             } else if (role == 2) {
-                ensureReadable(TERRAIN); data.position(base); data.put(terrain);
+                data.position(base); data.put((byte[]) readGrid(TERRAIN));
             } else if (kind >= 3) {
                 ensureReadable(BIT_LAYER_DATA); BitSet bits = bitLayerData.get(layer); exists = bits != null;
                 for (int i = 0; i < length; i += 8) data.putLong(base+i, 0);
                 if (bits != null) for (int b = bits.nextSetBit(0); b >= 0 && b < length*8; b = bits.nextSetBit(b+1))
                     data.put(base+b/8, (byte) (data.get(base+b/8) | (1 << (b%8))));
             } else {
-                ensureReadable(LAYER_DATA); byte[] values = layerData.get(layer); exists = values != null;
+                byte[] values = readLayer(layer); exists = values != null;
                 if (exists) { data.position(base); data.put(values); }
                 else {
                     int value = layer.getDefaultValue(); if (kind == 2) value |= value << 4;

@@ -296,6 +296,33 @@ public class TileStorageTest {
     }
 
     @Test
+    public void bulkReadsLeaveTheTileParked() {
+        // As the brush, flood and export transactions read the tiles around the ones they change
+        final Tile tile = paintedTile(8, 320), reference = paintedTile(8, 320);
+        tile.parkPlanes(0);
+        final BulkReads parked = BulkReads.of(tile), resident = BulkReads.of(reference);
+        assertTrue(tile.isParked());
+        assertArrayEquals(resident.heights, parked.heights, 0f);
+        assertArrayEquals(resident.biomes, parked.biomes);
+        assertArrayEquals(resident.fluids, parked.fluids);
+        assertArrayEquals(resident.flood, parked.flood);
+    }
+
+    private record BulkReads(float[] heights, int[] biomes, byte[] fluids, byte[] flood) {
+        static BulkReads of(Tile tile) {
+            final float[] heights = new float[40 * 30];
+            tile.copyHeightRegion(20, 50, 40, 30, heights, 0, 30);
+            final int[] biomes = new int[16 * 16];
+            tile.copyLayerValues(Biome.INSTANCE, 32, 48, 16, 16, biomes, 0);
+            final ByteBuffer fluids = ByteBuffer.allocate(64 + 16384 * 9);
+            tile.copyFluidFlood(fluids, 0, 128, 16384);
+            final ByteBuffer flood = ByteBuffer.allocate(64 + 16384 * 4);
+            tile.copyHeightFlood(flood);
+            return new BulkReads(heights, biomes, fluids.array(), flood.array());
+        }
+    }
+
+    @Test
     public void tilesReadFromAStreamAreIdleFromTheStart() throws Exception {
         assumeTrue(TileStorage.isParkingOnLoad());
         final Tile reference = paintedTile(6, 320);
