@@ -283,7 +283,7 @@ public abstract class AbstractWorldExporter implements WorldExporter {
                             } finally {
                                 if ((exportResults != null) && exportResults.chunksGenerated) {
                                     long saveStart = System.nanoTime();
-                                    worldRegion.save(worldDir, dim);
+                                    worldRegion.save(worldDir, dim, chunkThreads);
                                     long saveDuration = System.nanoTime() - saveStart;
                                     collectedStats.timings.computeIfAbsent(DISK_WRITING, k -> new AtomicLong()).addAndGet(saveDuration);
                                     if (logger.isDebugEnabled()) {

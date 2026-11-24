@@ -5,11 +5,18 @@
 package org.pepsoft.worldpainter.exporting;
 
 import org.pepsoft.minecraft.*;
+import org.pepsoft.util.mdc.MDCCapturingRuntimeException;
 import org.pepsoft.worldpainter.Platform;
 import org.pepsoft.worldpainter.plugins.BlockBasedPlatformProvider;
 import org.pepsoft.worldpainter.plugins.PlatformManager;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.pepsoft.minecraft.Constants.BLK_AIR;
 
@@ -255,8 +262,20 @@ public class WorldRegion implements MinecraftWorld {
     }
 
     public void save(File worldDir, int dimension) {
+        save(worldDir, dimension, 1);
+    }
+
+    /**
+     * Save the chunks of this region, serialising and compressing them on {@code threads} threads. They are written to
+     * the region files one after the other in the usual order either way, so the files come out the same.
+     */
+    public void save(File worldDir, int dimension, int threads) {
         final boolean profileChunkCapture = Boolean.getBoolean("welt.export.profileChunkCapture");
         try (ChunkStore chunkStore = platformProvider.getChunkStore(platform, worldDir, dimension)) {
+            if ((threads > 1) && (! profileChunkCapture) && (chunkStore instanceof JavaChunkStore javaChunkStore)) {
+                saveInParallel(javaChunkStore, threads);
+                return;
+            }
             chunkStore.doInTransaction(() -> {
                 for (int x = 0; x < CHUNKS_PER_SIDE; x++) {
                     for (int z = 0; z < CHUNKS_PER_SIDE; z++) {
@@ -270,6 +289,53 @@ public class WorldRegion implements MinecraftWorld {
                     }
                 }
             });
+        }
+    }
+
+    private void saveInParallel(JavaChunkStore chunkStore, int threads) {
+        final List<Chunk> toSave = new ArrayList<>(CHUNKS_PER_SIDE * CHUNKS_PER_SIDE);
+        for (int x = 0; x < CHUNKS_PER_SIDE; x++) {
+            for (int z = 0; z < CHUNKS_PER_SIDE; z++) {
+                if (chunks[x + 1][z + 1] != null) {
+                    toSave.add(chunks[x + 1][z + 1]);
+                }
+            }
+        }
+        final ExecutorService executor = Executors.newFixedThreadPool(threads, runnable -> {
+            final Thread thread = new Thread(runnable, Thread.currentThread().getName() + "-save");
+            thread.setPriority(Thread.MIN_PRIORITY);
+            thread.setDaemon(true);
+            return thread;
+        });
+        try {
+            final List<Future<JavaChunkStore.PreparedChunk>> prepared = new ArrayList<>(toSave.size());
+            for (Chunk chunk: toSave) {
+                prepared.add(executor.submit(() -> chunkStore.prepareChunk(chunk)));
+            }
+            chunkStore.doInTransaction(() -> {
+                for (Future<JavaChunkStore.PreparedChunk> chunk: prepared) {
+                    chunkStore.savePreparedChunk(get(chunk));
+                }
+            });
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private static <T> T get(Future<T> future) {
+        try {
+            return future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new MDCCapturingRuntimeException("Interrupted while saving chunks", e);
+        } catch (ExecutionException e) {
+            final Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            } else if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new MDCCapturingRuntimeException(cause.getClass().getSimpleName() + " while saving chunks", cause);
         }
     }
 

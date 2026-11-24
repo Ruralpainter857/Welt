@@ -176,15 +176,39 @@ public class JavaChunkStore implements ChunkStore {
 
     @Override
     public void saveChunk(Chunk chunk) {
+        savePreparedChunk(prepareChunk(chunk));
+    }
+
+    /**
+     * Serialise and compress a chunk for {@link #savePreparedChunk(PreparedChunk)}, without touching any file, so
+     * that several chunks may be prepared at once on different threads.
+     */
+    public PreparedChunk prepareChunk(Chunk chunk) {
         final int x = chunk.getxPos(), z = chunk.getzPos();
         final Map<DataType, ? extends Tag> tags = ((NBTItem) chunk).toMultipleNBT();
+        final Map<DataType, byte[]> data = new EnumMap<>(DataType.class);
+        for (Map.Entry<DataType, ? extends Tag> entry: tags.entrySet()) {
+            try {
+                data.put(entry.getKey(), RegionFile.compressChunkData(out -> {
+                    try (NBTOutputStream nbtOut = new NBTOutputStream(out)) {
+                        nbtOut.writeTag(entry.getValue());
+                    }
+                }));
+            } catch (IOException e) {
+                throw new MDCCapturingRuntimeException("I/O error compressing chunk @" + x + "," + z + " for region of type " + entry.getKey(), e);
+            }
+        }
+        return new PreparedChunk(x, z, data);
+    }
+
+    /** Write a chunk prepared by {@link #prepareChunk(Chunk)}, exactly as {@link #saveChunk(Chunk)} would. */
+    public void savePreparedChunk(PreparedChunk chunk) {
+        final int x = chunk.x(), z = chunk.z();
         platformProvider.getDataTypes(platform).forEach(type -> {
             try {
-                if (tags.containsKey(type)) {
-                    final RegionFile regionFile = getOrCreateRegionFile(new Point(x >> 5, z >> 5), type);
-                    try (NBTOutputStream out = new NBTOutputStream(regionFile.getChunkDataOutputStream(x & 31, z & 31))) {
-                        out.writeTag(tags.get(type));
-                    }
+                final byte[] data = chunk.data().get(type);
+                if (data != null) {
+                    getOrCreateRegionFile(new Point(x >> 5, z >> 5), type).writeCompressedChunk(x & 31, z & 31, data);
                 } else {
                     final RegionFile regionFile = getRegionFile(new Point(x >> 5, z >> 5), type);
                     if ((regionFile != null) && regionFile.containsChunk(x & 31, z & 31)) {
@@ -196,6 +220,9 @@ public class JavaChunkStore implements ChunkStore {
             }
         });
     }
+
+    /** The compressed data of a chunk for each type of region it has data for. */
+    public record PreparedChunk(int x, int z, Map<DataType, byte[]> data) {}
 
     @Override
     public void doInTransaction(Runnable task) {

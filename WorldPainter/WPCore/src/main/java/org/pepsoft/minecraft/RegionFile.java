@@ -270,6 +270,35 @@ public final class RegionFile implements AutoCloseable {
         return new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(new ChunkBuffer(x, z)), 16384));
     }
 
+    /**
+     * The compressed form of the data of a chunk, exactly as {@link #getChunkDataOutputStream(int, int)} would write
+     * it, for {@link #writeCompressedChunk(int, int, byte[])}. Needs no region file, so chunks can be compressed on
+     * several threads and written one after the other.
+     */
+    public static byte[] compressChunkData(ChunkDataWriter writer) throws IOException {
+        final ByteArrayOutputStream compressed = new ByteArrayOutputStream(8096);
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(compressed), 16384))) {
+            writer.write(out);
+        }
+        return compressed.toByteArray();
+    }
+
+    /** Write chunk data compressed by {@link #compressChunkData(ChunkDataWriter)}. */
+    public void writeCompressedChunk(int x, int z, byte[] data) throws IOException {
+        if (readOnly) {
+            throw new IllegalStateException("Read only mode");
+        }
+        if (! outOfBounds(x, z)) {
+            write(x, z, data, data.length);
+        }
+    }
+
+    /** Writes the uncompressed data of a chunk. */
+    @FunctionalInterface
+    public interface ChunkDataWriter {
+        void write(DataOutputStream out) throws IOException;
+    }
+
     public boolean containsChunk(int x, int z) {
         if (outOfBounds(x, z)) {
             return false;
