@@ -2334,9 +2334,16 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     public synchronized void unregister() {
         if (undoManager != null) {
+            // The history hands its buffers back as plain arrays. A tile with planes parked in the history is parked
+            // again straight away, so that leaving an undo manager (as the temporary one installed for an export)
+            // does not keep every tile that was read meanwhile in Java
+            final boolean parked = hasPlanesParkedInHistory();
             undoManager.removeListener(this);
             unregisterUndoBuffers();
             undoManager = null;
+            if (parked) {
+                parkPlanes(0);
+            }
         }
     }
 
@@ -3022,6 +3029,18 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             parkedPlanes[buffer.ordinal()].release();
             parkedPlanes[buffer.ordinal()] = null;
         }
+    }
+
+    /** Whether the current history version of any plane of this tile is parked, or keeps a parked copy. */
+    private boolean hasPlanesParkedInHistory() {
+        final TileBuffer[] buffers = tall ? new TileBuffer[] {TALL_HEIGHTMAP, TALL_WATERLEVEL, TERRAIN, LAYER_DATA}
+                : new TileBuffer[] {HEIGHTMAP, WATERLEVEL, TERRAIN, LAYER_DATA};
+        for (TileBuffer buffer: buffers) {
+            if (TileHistoryStorage.hasParkedCopy(undoManager.getBuffer(undoBufferKey(buffer)))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether every plane this tile holds in Java is an unmodified copy of a parked plane. */

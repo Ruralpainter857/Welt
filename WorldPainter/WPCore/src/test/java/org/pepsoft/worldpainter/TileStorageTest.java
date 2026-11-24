@@ -367,6 +367,28 @@ public class TileStorageTest {
     }
 
     @Test
+    public void unregisteringAnUndoManagerLeavesParkedTilesParked() throws Exception {
+        // As an export does with a temporary undo manager: read the tile, roll back what was written, unregister
+        final Tile tile = paintedTile(6, 320), reference = paintedTile(6, 320);
+        tile.parkPlanes(0);
+        final UndoManager undo = new UndoManager(2);
+        tile.register(undo);
+        undo.armSavePoint();
+        assertEquals(reference.getHeight(5, 6), tile.getHeight(5, 6), 0f);
+        tile.setLayerValue(Biome.INSTANCE, 5, 6, 9);
+        assertTrue(undo.undo());
+        tile.unregister();
+        assertTrue(tile.isParked());
+        assertSameContent(reference, tile);
+
+        // A tile that was in Java when it was registered stays there
+        final Tile resident = paintedTile(7, 320);
+        resident.register(new UndoManager(2));
+        resident.unregister();
+        assertFalse(resident.isParked());
+    }
+
+    @Test
     public void registeringAnUndoManagerOnARestoredTileKeepsWrites() throws Exception {
         final Tile tile = paintedTile(9, 320), reference = paintedTile(9, 320);
         tile.parkPlanes(0);
