@@ -1108,6 +1108,8 @@ The second pass of the export light calculation starts with a complete sweep of 
 
 The final step of the light calculation now passes over sections whose palette holds no material it could change (floating leaves when they are removed, and blocks that receive light without transmitting it). On the generated test world the light calculation of a 1.18 export drops from about 0.9 s to 0.6 s.
 
+The sweep leaves the block light of a section alone when no block light can reach it: when there is none in the section, in the sections just above (as the sweep has left them) and below, or along the faces next to it. A block only takes the brightest light of its neighbours less its opacity, and an opaque light source keeps the light it has, so nothing in such a section could change. Underground lava pockets aside, most sections are dark, and the native sweep of the generated test world takes about 30% less time.
+
 ### Reproducible fluid ticks
 
 Exported 1.15+ chunks schedule a tick for fluids that must flow, with a delay of 1 to 30 game ticks so that neighbouring fluid blocks do not all update at once. The delay used to come from a shared unseeded random generator, so two exports of the same world never wrote the same chunks. It is now derived from the position by a hash, which spreads neighbouring blocks just as well (`ScheduledTicksTest`). A single-threaded 1.18 export of the generated test world is now reproducible within one JVM. Some plant properties, such as the age of the top of kelp and the facing of some plants, still come from shared random generators.

@@ -220,13 +220,45 @@ impl Chunk {
         top: i32,
         (min_x, max_x, min_z, max_z): (i32, i32, i32, i32),
     ) {
+        let mut level = i32::MIN;
+        let mut lit = BLOCK_LIGHT;
         for y in (self.bottom..=top).rev() {
+            if BLOCK_LIGHT && y >> 4 != level {
+                level = y >> 4;
+                lit = self.block_light_near(frame, level, top);
+            }
             for z in min_z..max_z {
                 for x in min_x..max_x {
-                    self.process::<SKY_LIGHT, BLOCK_LIGHT, LEAF_DISTANCE>(frame, x, y, z);
+                    self.process::<SKY_LIGHT, BLOCK_LIGHT, LEAF_DISTANCE>(frame, x, y, z, lit);
                 }
             }
         }
+    }
+
+    /// Whether any block light can reach the blocks of a section during the
+    /// sweep: whether there is any in it, in the sections just above (as the
+    /// sweep has left it) and below, or along the faces next to it. A block only
+    /// takes the brightest light of its neighbours less its opacity, and a light
+    /// source that is opaque keeps the light it has, so without any light
+    /// around, the block light of the whole section stays as it is.
+    fn block_light_near(&self, frame: &[u8], level: i32, top: i32) -> bool {
+        let last_level = self.first_level + (self.palettes.len() as i32) - 1;
+        let sections = (level - 1).max(self.first_level)..=(level + 1).min(last_level);
+        let in_sections = sections.into_iter().any(|level| {
+            let base = self.base(level << 4);
+            read(frame, base + STATE) & (STATE_PRESENT | STATE_BLOCK) == STATE_PRESENT | STATE_BLOCK
+                && frame[base + BLOCK..base + BLOCK + 2048]
+                    .iter()
+                    .any(|&light| light != 0)
+        });
+        in_sections
+            || ((level << 4).max(self.bottom)..=((level << 4) | 15).min(top)).any(|y| {
+                let row = (y - self.bottom) as usize;
+                (0..4).any(|face| {
+                    let first = HEADER + (face * self.rows + row) * 16 * FACE_ENTRY;
+                    (0..16).any(|position| frame[first + position * FACE_ENTRY + 1] != 0)
+                })
+            })
     }
 
     /// `BlockPropertiesCalculator.processSecondPassCell`.
@@ -236,6 +268,7 @@ impl Chunk {
         x: i32,
         y: i32,
         z: i32,
+        lit: bool,
     ) {
         let base = self.base(y);
         let block = block_index(x, y, z);
@@ -283,7 +316,7 @@ impl Chunk {
                 changed = true;
             }
         }
-        if BLOCK_LIGHT {
+        if BLOCK_LIGHT && lit {
             let current = self.block_light(frame, base, block);
             let new = if opaque {
                 if (code >> CODE_BLOCK_LIGHT_SHIFT) & 15 > 0 {
@@ -975,75 +1008,126 @@ mod tests {
     #[test]
     fn sweep_matches_the_java_model() {
         for seed in 0..300 {
-            let (mut model, bottom, top, area, flags) = random_model(seed);
-            let mut frame = build_frame(&model, bottom, top, area, flags);
-            sweep(&mut frame).unwrap();
+            let (model, bottom, top, area, flags) = random_model(seed);
+            assert_sweep_matches(seed, model, bottom, top, area, flags);
+        }
+    }
 
-            let rows = (top - bottom + 1) as usize;
-            let sections = sections_offset(rows);
-            let mut changed = 0;
-            let mut leaves = 0;
-            for y in (bottom..=top).rev() {
-                for z in area.2..area.3 {
-                    for x in area.0..area.1 {
-                        let (expected_change, expected_leaf) = model.process(x, y, z, flags);
-                        let base = sections + model.section(y) * SECTION;
-                        let block = block_index(x, y, z);
-                        let reported = frame[base + CHANGED + block / 8] & (1 << (block % 8)) != 0;
-                        assert_eq!(
-                            expected_change, reported,
-                            "seed {seed} change at {x},{y},{z}"
-                        );
-                        let leaf = frame[base + LEAF + block];
-                        assert_eq!(
-                            expected_leaf.unwrap_or(0),
-                            leaf,
-                            "seed {seed} leaf at {x},{y},{z}"
-                        );
-                        changed += i32::from(expected_change);
-                        leaves += i32::from(expected_leaf.is_some());
+    #[test]
+    fn dark_chunks_match_the_java_model() {
+        // Without any block light the sweep skips the block light of every section
+        for seed in 0..300 {
+            let (mut model, bottom, top, area, flags) = random_model(seed);
+            for block in model.block.iter_mut().flatten() {
+                block.fill(0);
+            }
+            for (_, block, _) in model.faces.values_mut() {
+                *block = 0;
+            }
+            assert_sweep_matches(seed, model, bottom, top, area, flags | FLAG_BLOCK_LIGHT);
+        }
+    }
+
+    #[test]
+    fn partly_lit_chunks_match_the_java_model() {
+        // Light in one section only, so that the sections far from it are skipped and
+        // the ones next to it, or reached by it during the sweep, are not
+        for seed in 0..300 {
+            let (mut model, bottom, top, area, flags) = random_model(seed);
+            let lit = (seed as usize) % model.block.len();
+            for (section, block) in model.block.iter_mut().enumerate() {
+                if section != lit {
+                    if let Some(block) = block {
+                        block.fill(0);
                     }
                 }
             }
-            assert_eq!(changed, read(&frame, OUT_CHANGED), "seed {seed}");
-            assert_eq!(leaves, read(&frame, OUT_LEAVES), "seed {seed}");
+            let lit_rows = (model.first_level + lit as i32) << 4
+                ..=((model.first_level + lit as i32) << 4) | 15;
+            for ((_, y, _), (_, block, _)) in model.faces.iter_mut() {
+                if !lit_rows.contains(y) {
+                    *block = 0;
+                }
+            }
+            assert_sweep_matches(seed, model, bottom, top, area, flags | FLAG_BLOCK_LIGHT);
+        }
+    }
+
+    fn assert_sweep_matches(
+        seed: u64,
+        mut model: Model,
+        bottom: i32,
+        top: i32,
+        area: (i32, i32, i32, i32),
+        flags: i32,
+    ) {
+        let mut frame = build_frame(&model, bottom, top, area, flags);
+        sweep(&mut frame).unwrap();
+
+        let rows = (top - bottom + 1) as usize;
+        let sections = sections_offset(rows);
+        let mut changed = 0;
+        let mut leaves = 0;
+        for y in (bottom..=top).rev() {
+            for z in area.2..area.3 {
+                for x in area.0..area.1 {
+                    let (expected_change, expected_leaf) = model.process(x, y, z, flags);
+                    let base = sections + model.section(y) * SECTION;
+                    let block = block_index(x, y, z);
+                    let reported = frame[base + CHANGED + block / 8] & (1 << (block % 8)) != 0;
+                    assert_eq!(
+                        expected_change, reported,
+                        "seed {seed} change at {x},{y},{z}"
+                    );
+                    let leaf = frame[base + LEAF + block];
+                    assert_eq!(
+                        expected_leaf.unwrap_or(0),
+                        leaf,
+                        "seed {seed} leaf at {x},{y},{z}"
+                    );
+                    changed += i32::from(expected_change);
+                    leaves += i32::from(expected_leaf.is_some());
+                }
+            }
+        }
+        assert_eq!(changed, read(&frame, OUT_CHANGED), "seed {seed}");
+        assert_eq!(leaves, read(&frame, OUT_LEAVES), "seed {seed}");
+        assert_eq!(
+            model.highest,
+            read(&frame, HIGHEST_SKY_SECTION),
+            "seed {seed}"
+        );
+        for section in 0..model.count as usize {
+            let base = sections + section * SECTION;
+            let state = read(&frame, base + STATE);
             assert_eq!(
-                model.highest,
-                read(&frame, HIGHEST_SKY_SECTION),
-                "seed {seed}"
+                model.present[section],
+                state & STATE_PRESENT != 0,
+                "seed {seed} section {section}"
             );
-            for section in 0..model.count as usize {
-                let base = sections + section * SECTION;
-                let state = read(&frame, base + STATE);
+            assert_eq!(
+                model.sky[section].is_some(),
+                state & STATE_SKY != 0,
+                "seed {seed} sky {section}"
+            );
+            assert_eq!(
+                model.block[section].is_some(),
+                state & STATE_BLOCK != 0,
+                "seed {seed} block {section}"
+            );
+            if let Some(sky) = &model.sky[section] {
                 assert_eq!(
-                    model.present[section],
-                    state & STATE_PRESENT != 0,
-                    "seed {seed} section {section}"
-                );
-                assert_eq!(
-                    model.sky[section].is_some(),
-                    state & STATE_SKY != 0,
+                    &sky[..],
+                    &frame[base + SKY..base + SKY + 2048],
                     "seed {seed} sky {section}"
                 );
+            }
+            if let Some(block) = &model.block[section] {
                 assert_eq!(
-                    model.block[section].is_some(),
-                    state & STATE_BLOCK != 0,
+                    &block[..],
+                    &frame[base + BLOCK..base + BLOCK + 2048],
                     "seed {seed} block {section}"
                 );
-                if let Some(sky) = &model.sky[section] {
-                    assert_eq!(
-                        &sky[..],
-                        &frame[base + SKY..base + SKY + 2048],
-                        "seed {seed} sky {section}"
-                    );
-                }
-                if let Some(block) = &model.block[section] {
-                    assert_eq!(
-                        &block[..],
-                        &frame[base + BLOCK..base + BLOCK + 2048],
-                        "seed {seed} block {section}"
-                    );
-                }
             }
         }
     }
