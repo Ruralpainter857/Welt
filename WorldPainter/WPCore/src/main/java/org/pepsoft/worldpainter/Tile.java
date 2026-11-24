@@ -4382,6 +4382,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             // A freshly loaded tile counts as long idle, so that the next compaction pass parks it in the background
             // instead of slowing down loading
             lastAccess = Integer.MIN_VALUE / 2;
+            if (TileStorage.isHeapUnderPressure()) {
+                // Unless the world does not fit: the stream does not keep the planes (see serialPersistentFields), so
+                // parking the tile right away lets them go while the rest of the world is read
+                parkPlanes(0);
+            }
         }
     }
     
@@ -4587,6 +4592,29 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     
     @Serial
     private static final long serialVersionUID = 2011040101L;
+
+    /**
+     * The serialized fields, which are the default ones, with the planes read and written unshared. No two tiles share
+     * a plane in the serialized form (see {@link #writeTile(ObjectOutputStream)}), so this changes nothing in the
+     * stream, but an {@link ObjectInputStream} keeps a reference to every shared object it reads until it is closed,
+     * which would keep every plane of a world in memory until the whole world has been read.
+     */
+    @Serial
+    private static final ObjectStreamField[] serialPersistentFields = {
+        new ObjectStreamField("x", int.class),
+        new ObjectStreamField("y", int.class),
+        new ObjectStreamField("minHeight", int.class),
+        new ObjectStreamField("maxHeight", int.class),
+        new ObjectStreamField("tall", boolean.class),
+        new ObjectStreamField("heightMap", short[].class, true),
+        new ObjectStreamField("tallHeightMap", int[].class, true),
+        new ObjectStreamField("terrain", byte[].class, true),
+        new ObjectStreamField("waterLevel", byte[].class, true),
+        new ObjectStreamField("tallWaterLevel", short[].class, true),
+        new ObjectStreamField("layerData", Map.class),
+        new ObjectStreamField("bitLayerData", Map.class),
+        new ObjectStreamField("seeds", HashSet.class)
+    };
 
     public interface Listener {
         void heightMapChanged(Tile tile);

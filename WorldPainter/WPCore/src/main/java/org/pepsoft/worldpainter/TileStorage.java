@@ -136,7 +136,8 @@ final class TileStorage {
         }
     }
 
-    private static boolean isHeapUnderPressure() {
+    /** Whether more than 70% of the maximum heap is in use. */
+    static boolean isHeapUnderPressure() {
         final Runtime runtime = Runtime.getRuntime();
         final long used = runtime.totalMemory() - runtime.freeMemory();
         return used > runtime.maxMemory() * PRESSURE_THRESHOLD;

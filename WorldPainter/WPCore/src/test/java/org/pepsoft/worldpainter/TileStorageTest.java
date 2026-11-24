@@ -584,6 +584,41 @@ public class TileStorageTest {
         }
     }
 
+    @Test
+    public void serializedFieldsAreTheDeclaredOnes() {
+        // The serialized fields are listed explicitly, so a field added to Tile must be added there too
+        final Set<String> declared = new TreeSet<>();
+        for (java.lang.reflect.Field field: Tile.class.getDeclaredFields()) {
+            final int modifiers = field.getModifiers();
+            if (! java.lang.reflect.Modifier.isStatic(modifiers) && ! java.lang.reflect.Modifier.isTransient(modifiers)) {
+                declared.add(field.getName());
+            }
+        }
+        final Set<String> serialized = new TreeSet<>();
+        for (java.io.ObjectStreamField field: java.io.ObjectStreamClass.lookup(Tile.class).getFields()) {
+            serialized.add(field.getName());
+        }
+        assertEquals(declared, serialized);
+    }
+
+    @Test
+    public void readingTilesDoesNotKeepTheirPlanes() throws Exception {
+        // A stream keeps every shared object it has read; the planes are read unshared, so that a tile parked while
+        // the rest of a world is still being read really lets them go
+        final java.io.ObjectInputStream in = new java.io.ObjectInputStream(
+                new java.io.ByteArrayInputStream(serialize(paintedTile(11, 320))));
+        final Tile tile = (Tile) in.readObject();
+        final java.lang.ref.WeakReference<int[]> heights = new java.lang.ref.WeakReference<>(tile.tallHeightMap);
+        assertNotNull(heights.get());
+        tile.parkPlanes(0);
+        for (int attempt = 0; (attempt < 50) && (heights.get() != null); attempt++) {
+            System.gc();
+            Thread.sleep(10);
+        }
+        assertNull(heights.get());
+        in.close();
+    }
+
     private static byte[] serialize(Tile tile) throws Exception {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
