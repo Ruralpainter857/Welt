@@ -98,17 +98,17 @@ final class TileHistoryStorage {
     }
 
     /**
-     * The layers held by a layer data buffer, without restoring parked layers or assembling the history.
+     * The map of a layer data buffer for its layers, their order and its class, without restoring parked layers or
+     * assembling the history; the values of parked layers are placeholders.
      *
-     * @return The layers, which must not be modified, or {@code null} if they cannot be had that way.
+     * @return The map, which must not be modified, or {@code null} if it cannot be had that way.
      */
-    static Set<Layer> layers(Object buffer) {
+    @SuppressWarnings("unchecked") // Layer maps are the only maps in the history
+    static Map<Layer, byte[]> layerMap(Object buffer) {
         if (buffer instanceof LayerDataVersion version) {
-            return version.layers();
+            return version.structure();
         } else if (buffer instanceof Map<?, ?> map) {
-            @SuppressWarnings("unchecked") // Layer maps are the only maps in the history
-            final Set<Layer> layers = ((Map<Layer, ?>) map).keySet();
-            return layers;
+            return (Map<Layer, byte[]>) map;
         } else {
             return null;
         }
@@ -364,15 +364,17 @@ final class TileHistoryStorage {
             this.parent = (parent != null) ? new WeakReference<>(parent) : null;
         }
 
-        /** The layers of this version if they are known without assembling the history, otherwise {@code null}. */
-        synchronized Set<Layer> layers() {
+        /**
+         * The map of this version for its layers, their order and its class, if that is known without assembling the
+         * history, otherwise {@code null}. The values of parked layers are placeholders.
+         */
+        synchronized Map<Layer, byte[]> structure() {
             if (map != null) {
-                return map.keySet();
+                return map;
             } else if (parkedLayers != null) {
-                return parkedLayers.layers();
+                return parkedLayers.map();
             }
-            final Map<Layer, byte[]> cached = (inflated != null) ? inflated.get() : null;
-            return (cached != null) ? cached.keySet() : null;
+            return (inflated != null) ? inflated.get() : null;
         }
 
         /** Whether {@link #peek(Layer)} can answer without assembling the history. */

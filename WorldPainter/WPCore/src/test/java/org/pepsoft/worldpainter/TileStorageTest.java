@@ -326,8 +326,24 @@ public class TileStorageTest {
             assertTrue(tile.containsOneOf(Biome.INSTANCE));
             assertFalse(tile.containsOneOf(org.pepsoft.worldpainter.layers.Caves.INSTANCE));
             assertEquals(reference.getLayers(), tile.getLayers());
+            // Against the same tile brought back first, as the selection copy used to do
+            final Tile restored = paintedTile(10, 320);
+            if (history) {
+                restored.register(new UndoManager(4));
+            }
+            restored.parkPlanes(0);
+            restored.ensureAllReadable();
+            assertEquals(blendOrder(restored), blendOrder(tile));
             assertTrue("history " + history, tile.isParked());
         }
+    }
+
+    /** What the selection copy learns about the order of the layers of a tile. */
+    private static ByteBuffer blendOrder(Tile tile) {
+        final ByteBuffer data = ByteBuffer.allocate(512);
+        final org.pepsoft.worldpainter.layers.Layer[] layers = {Biome.INSTANCE, Frost.INSTANCE};
+        assertTrue(tile.copySelectionBlendOrder(data, 0, layers, new int[] {3, 3}, new int[] {1, 1}, false));
+        return data.rewind();
     }
 
     private record BulkReads(float[] heights, int[] biomes, byte[] fluids, byte[] flood) {

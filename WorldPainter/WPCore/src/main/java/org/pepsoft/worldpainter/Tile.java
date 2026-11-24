@@ -3164,28 +3164,37 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
      * the same way as {@link #readLayer(Layer)}.
      */
     private Set<Layer> readLayerKeys() {
+        return readLayerMapStructure().keySet();
+    }
+
+    /**
+     * The byte layer map of this tile for its layers, their order and its class only, without bringing a parked tile
+     * back into Java: where layers are parked, the map holds placeholders instead of their values. It must not be
+     * modified.
+     */
+    private Map<Layer, byte[]> readLayerMapStructure() {
         if (getClass() == Tile.class) {
             if (undoManager == null) {
                 if (layerData != null) {
                     if (! planesParked) {
                         lastAccess = TileStorage.now();
                     }
-                    return layerData.keySet();
+                    return layerData;
                 } else if (parkedLayerData != null) {
-                    return parkedLayerData.layers();
+                    return parkedLayerData.map();
                 }
             } else if (readableBuffers.contains(LAYER_DATA)) {
                 lastAccess = TileStorage.now();
-                return layerData.keySet();
+                return layerData;
             } else {
-                final Set<Layer> layers = TileHistoryStorage.layers(undoManager.getBuffer(LAYER_DATA_BUFFER_KEY));
-                if (layers != null) {
-                    return layers;
+                final Map<Layer, byte[]> map = TileHistoryStorage.layerMap(undoManager.getBuffer(LAYER_DATA_BUFFER_KEY));
+                if (map != null) {
+                    return map;
                 }
             }
         }
         ensureReadable(LAYER_DATA);
-        return layerData.keySet();
+        return layerData;
     }
 
     /**
@@ -3740,7 +3749,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     /** Snapshot both current and post-COW map order without changing undo state. */
     synchronized boolean copySelectionBlendOrder(ByteBuffer data, int extension, Layer[] layers, int[] roles, int[] operations, boolean copyLayers) {
-        ensureReadable(LAYER_DATA); ensureReadable(BIT_LAYER_DATA);
+        // Only the layers, their order and the class of the map matter here
+        final Map<Layer, byte[]> layerData = readLayerMapStructure();
+        ensureReadable(BIT_LAYER_DATA);
         for (int i = 0; i < 64; i++) {
             data.putInt(extension+i*4, 0); data.put(extension+256+i, (byte) 0);
             data.put(extension+320+i, (byte) 255); data.put(extension+384+i, (byte) 255);
