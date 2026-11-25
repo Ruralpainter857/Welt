@@ -220,6 +220,20 @@ impl Chunk {
         top: i32,
         (min_x, max_x, min_z, max_z): (i32, i32, i32, i32),
     ) {
+        // The blocks of a layer within the area, as a 256 bit set
+        let mut area = [0u64; 4];
+        for z in min_z..max_z {
+            for x in min_x..max_x {
+                let block = ((z << 4) | x) as usize;
+                area[block / 64] |= 1 << (block % 64);
+            }
+        }
+        // Visiting a block that cannot change has no effect at all. Each visit
+        // only writes to its own block, and the values that decide this are
+        // those of the block itself, so they are the same before the layer as
+        // when its turn comes, and those blocks are left out where the area is
+        // large enough to make finding them worth it
+        let masked = (max_x - min_x) * (max_z - min_z) >= MASKED_AREA;
         let mut level = i32::MIN;
         let (mut daylight, mut lit) = (SKY_LIGHT, BLOCK_LIGHT);
         for y in (self.bottom..=top).rev() {
@@ -228,14 +242,90 @@ impl Chunk {
                 daylight = SKY_LIGHT && self.sky_light_near(frame, level, top);
                 lit = BLOCK_LIGHT && self.block_light_near(frame, level, top);
             }
-            for z in min_z..max_z {
-                for x in min_x..max_x {
+            let unchanged = if masked {
+                self.unchanged::<SKY_LIGHT, BLOCK_LIGHT, LEAF_DISTANCE>(frame, y, daylight, lit)
+            } else {
+                [0; 4]
+            };
+            for (index, (mut bits, unchanged)) in area.into_iter().zip(unchanged).enumerate() {
+                bits &= !unchanged;
+                while bits != 0 {
+                    let block = (index * 64 + bits.trailing_zeros() as usize) as i32;
                     self.process::<SKY_LIGHT, BLOCK_LIGHT, LEAF_DISTANCE>(
-                        frame, x, y, z, daylight, lit,
+                        frame,
+                        block & 15,
+                        y,
+                        block >> 4,
+                        daylight,
+                        lit,
                     );
+                    bits &= bits - 1;
                 }
             }
         }
+    }
+
+    /// The blocks of a layer that [`Self::process`] would leave as they are
+    /// whatever their neighbours, as a 256 bit set: blocks that are not leaves
+    /// whose distance is calculated, whose sky light is either not calculated,
+    /// none in an opaque block or full in any other, and whose block light is
+    /// either not calculated, or kept or none in an opaque block.
+    fn unchanged<const SKY_LIGHT: bool, const BLOCK_LIGHT: bool, const LEAF_DISTANCE: bool>(
+        &self,
+        frame: &[u8],
+        y: i32,
+        daylight: bool,
+        lit: bool,
+    ) -> [u64; 4] {
+        let section = ((y >> 4) - self.first_level) as usize;
+        let base = self.sections + section * SECTION;
+        let state = read(frame, base + STATE);
+        let sky_array = state & (STATE_PRESENT | STATE_SKY) == STATE_PRESENT | STATE_SKY;
+        let block_array = state & (STATE_PRESENT | STATE_BLOCK) == STATE_PRESENT | STATE_BLOCK;
+        let default_sky = default_sky(y >> 4, self.highest);
+        let first = ((y & 15) as usize) << 8;
+        let palette = &self.palettes[section];
+        let indexes = &frame[base + INDEXES + first..base + INDEXES + first + 256];
+        let (kind, uniform) = match read(frame, base + KIND) {
+            KIND_INDEXED => (KIND_INDEXED, 0),
+            KIND_UNIFORM => (
+                KIND_UNIFORM,
+                read(frame, base + UNIFORM_CODE_OR_PALETTE_SIZE) as u32,
+            ),
+            _ => (KIND_ABSENT, self.air),
+        };
+        let sky = &frame[base + SKY + first / 2..base + SKY + first / 2 + 128];
+        let block_light = &frame[base + BLOCK + first / 2..base + BLOCK + first / 2 + 128];
+        let mut unchanged = [0u64; 4];
+        for i in 0..256 {
+            let code = if kind == KIND_INDEXED {
+                palette[usize::from(indexes[i])]
+            } else {
+                uniform
+            };
+            if LEAF_DISTANCE && code & CODE_LEAF != 0 {
+                continue;
+            }
+            let opaque = code & CODE_OPAQUE != 0;
+            let nibble_at = |array: &[u8]| (array[i / 2] >> ((i & 1) * 4)) & 0x0f;
+            let sky_kept = !daylight || {
+                let current = if sky_array {
+                    nibble_at(sky)
+                } else {
+                    default_sky
+                };
+                current == if opaque { 0 } else { 15 }
+            };
+            let block_kept = !lit
+                || (opaque
+                    && ((code >> CODE_BLOCK_LIGHT_SHIFT) & 15 > 0
+                        || !block_array
+                        || nibble_at(block_light) == 0));
+            if sky_kept && block_kept {
+                unchanged[i / 64] |= 1 << (i % 64);
+            }
+        }
+        unchanged
     }
 
     /// Whether any sky light can reach the blocks of a section during the
@@ -545,6 +635,10 @@ impl Chunk {
         }
     }
 }
+
+/// The smallest area of a layer, in blocks, for the blocks that cannot change
+/// to be looked for before visiting the others.
+const MASKED_AREA: i32 = 96;
 
 /// The neighbours other than the one above. The order does not matter: the result is their maximum.
 const NEIGHBOURS_BELOW_LAST: [(i32, i32, i32); 5] =
