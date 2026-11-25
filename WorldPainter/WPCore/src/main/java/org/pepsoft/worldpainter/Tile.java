@@ -3304,16 +3304,50 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
      * @return The height in the upper 32 bits and the water level in the lower 32 bits.
      */
     synchronized long getRenderPoint(int x, int y) {
-        final int cell = x | (y << TILE_SIZE_BITS);
         final int height, water;
         if (tall) {
-            height = Math.round(((int[]) readGrid(TALL_HEIGHTMAP))[cell] / 256f + minHeight);
-            water = (((short[]) readGrid(TALL_WATERLEVEL))[cell] & 0xFFFF) + minHeight;
+            height = Math.round(gridCell(TALL_HEIGHTMAP, x, y) / 256f + minHeight);
+            water = gridCell(TALL_WATERLEVEL, x, y) + minHeight;
         } else {
-            height = Math.round((((short[]) readGrid(HEIGHTMAP))[cell] & 0xFFFF) / 256f + minHeight);
-            water = (((byte[]) readGrid(WATERLEVEL))[cell] & 0xFF) + minHeight;
+            height = Math.round(gridCell(HEIGHTMAP, x, y) / 256f + minHeight);
+            water = gridCell(WATERLEVEL, x, y) + minHeight;
         }
         return ((long) height << 32) | (water & 0xFFFFFFFFL);
+    }
+
+    /**
+     * One cell of a grid buffer, unsigned for byte and short cells, as {@link #readGrid(TileBuffer)} would give it. A
+     * cell along the edge of a parked plane is read from the edges the plane keeps, without decoding the plane: the
+     * views read those cells from the tiles next to the one they draw.
+     */
+    private int gridCell(TileBuffer buffer, int x, int y) {
+        if ((((x + 1) & 127) < 2) || (((y + 1) & 127) < 2)) {
+            final long cell = parkedEdgeCell(buffer, x, y);
+            if (cell != Long.MIN_VALUE) {
+                return (int) cell;
+            }
+        }
+        return TileHistoryStorage.cell(readGrid(buffer), x | (y << TILE_SIZE_BITS));
+    }
+
+    /**
+     * A cell along an edge of a grid buffer of a stock tile, if the buffer is parked, here or in the undo history, and
+     * the cell can be read from the edges of the parked plane; {@link Long#MIN_VALUE} otherwise. Follows the same
+     * cases as {@link #readGrid(TileBuffer)}.
+     */
+    private long parkedEdgeCell(TileBuffer buffer, int x, int y) {
+        if (getClass() != Tile.class) {
+            return Long.MIN_VALUE;
+        } else if (undoManager == null) {
+            final ParkedPlane plane = ((gridArray(buffer) == null) && (parkedPlanes != null))
+                    ? parkedPlanes[buffer.ordinal()] : null;
+            return (plane != null) ? plane.edgeCell(x, y) : Long.MIN_VALUE;
+        } else if (readableBuffers.contains(buffer)) {
+            return Long.MIN_VALUE;
+        } else {
+            final Object version = undoManager.getBuffer(undoBufferKey(buffer));
+            return (version instanceof TileHistoryStorage.GridVersion grid) ? grid.edgeCell(x, y) : Long.MIN_VALUE;
+        }
     }
 
     private Object gridArray(TileBuffer buffer) {

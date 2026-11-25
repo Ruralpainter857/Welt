@@ -70,6 +70,85 @@ impl CellWidth {
     }
 }
 
+/// The four edges of a plane, as numbered by [`encode_edges`].
+pub const EDGES: usize = 4;
+
+/// Encodes the cells along the four edges of a plane, so that they can be read
+/// without decoding the whole plane: edge 0 is the first row, 1 the last row,
+/// 2 the first column and 3 the last column, each from its first cell. Each
+/// cell is written as the zig-zag coded difference from the one before it (the
+/// first from zero) in a varint, after normalising it as [`encode`] does.
+pub fn encode_edges(width: CellWidth, cells: &[i32]) -> Vec<u8> {
+    assert_eq!(cells.len(), CELLS, "a tile plane has {CELLS} cells");
+    let mut out = Vec::with_capacity(EDGES * SIDE * 2);
+    for edge in 0..EDGES {
+        let mut previous = 0i64;
+        for position in 0..SIDE {
+            let value = width.normalise(cells[edge_cell(edge, position)]) as i64;
+            put_varint(&mut out, zigzag(value - previous));
+            previous = value;
+        }
+    }
+    out
+}
+
+/// Decodes one edge written by [`encode_edges`] into `out`, one value per cell
+/// from the first, in the same form as [`decode`] gives them.
+pub fn decode_edge(
+    width: CellWidth,
+    data: &[u8],
+    edge: usize,
+    out: &mut [i32; SIDE],
+) -> Result<(), MalformedPlane> {
+    if edge >= EDGES {
+        return Err(MalformedPlane);
+    }
+    let (low, high) = width.range();
+    let mut at = 0;
+    for current in 0..=edge {
+        let mut value = 0i64;
+        for position in 0..SIDE {
+            let (delta, length) = varint(&data[at..]).ok_or(MalformedPlane)?;
+            at += length;
+            value += unzigzag(delta);
+            if current == edge {
+                if !(low..=high).contains(&value) {
+                    return Err(MalformedPlane);
+                }
+                out[position] = value as i32;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The index of a cell along an edge, as numbered by [`encode_edges`].
+fn edge_cell(edge: usize, position: usize) -> usize {
+    match edge {
+        0 => position,
+        1 => position + (SIDE - 1) * SIDE,
+        2 => position * SIDE,
+        _ => (SIDE - 1) + position * SIDE,
+    }
+}
+
+/// Reads a varint written by `put_varint`, with the number of bytes it takes.
+fn varint(data: &[u8]) -> Option<(u64, usize)> {
+    let mut value = 0u64;
+    for (index, &byte) in data.iter().enumerate().take(10) {
+        value |= u64::from(byte & 0x7f) << (7 * index);
+        if byte & 0x80 == 0 {
+            return Some((value, index + 1));
+        }
+    }
+    None
+}
+
+/// Whether an encoded plane holds a single value, which decodes at once.
+pub fn is_uniform(data: &[u8]) -> bool {
+    data.get(1) == Some(&UNIFORM)
+}
+
 /// An encoded plane is malformed or truncated.
 #[derive(Debug, PartialEq, Eq)]
 pub struct MalformedPlane;
@@ -868,6 +947,62 @@ impl Reader<'_> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn edges_read_back_without_decoding_the_plane() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for (width, round) in [CellWidth::Short, CellWidth::Int, CellWidth::Byte]
+            .into_iter()
+            .flat_map(|width| (0..20).map(move |round| (width, round)))
+        {
+            // Smooth planes, noisy planes and the extreme values of each width
+            let cells: Vec<i32> = (0..CELLS)
+                .map(|cell| match round % 3 {
+                    0 => ((cell % SIDE) * 37 + (cell / SIDE) * 11) as i32 * 256,
+                    1 => next() as i32,
+                    _ => {
+                        if next() % 2 == 0 {
+                            i32::MIN
+                        } else {
+                            i32::MAX
+                        }
+                    }
+                })
+                .collect();
+            let edges = encode_edges(width, &cells);
+            let mut decoded = vec![0i32; CELLS];
+            decode(&encode(width, &cells), |index, value| {
+                decoded[index] = value
+            })
+            .unwrap();
+            let mut out = [0i32; SIDE];
+            for edge in 0..EDGES {
+                decode_edge(width, &edges, edge, &mut out).unwrap();
+                for (position, &value) in out.iter().enumerate() {
+                    assert_eq!(
+                        decoded[edge_cell(edge, position)],
+                        value,
+                        "{width:?} edge {edge}"
+                    );
+                }
+            }
+            assert_eq!(
+                Err(MalformedPlane),
+                decode_edge(width, &edges, EDGES, &mut out)
+            );
+            assert_eq!(
+                Err(MalformedPlane),
+                decode_edge(width, &edges[..edges.len() - 1], EDGES - 1, &mut out)
+            );
+        }
+    }
+
     use super::*;
 
     /// The parameter search, written out as one pass per candidate.

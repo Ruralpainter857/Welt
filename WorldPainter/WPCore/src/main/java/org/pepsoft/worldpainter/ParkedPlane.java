@@ -159,6 +159,51 @@ final class ParkedPlane {
         return cells;
     }
 
+    /**
+     * The cell at {@code x}, {@code y} if it lies along an edge of a plane of two or four byte cells, which is read
+     * without decoding the plane, as an unsigned value for two byte cells. The thread keeps the last edge it read, so
+     * reading more cells of the same edge costs next to nothing.
+     *
+     * @return The cell, or {@link Long#MIN_VALUE} if it cannot be read this way, in which case {@link #peek()} can.
+     */
+    long edgeCell(int x, int y) {
+        if (((kind != Kind.SHORTS) && (kind != Kind.INTS)) || (handle.address == 0)) {
+            return Long.MIN_VALUE;
+        }
+        final int edge, position;
+        if (y == 0) {
+            edge = 0;
+            position = x;
+        } else if (y == 127) {
+            edge = 1;
+            position = x;
+        } else if (x == 0) {
+            edge = 2;
+            position = y;
+        } else if (x == 127) {
+            edge = 3;
+            position = y;
+        } else {
+            return Long.MIN_VALUE;
+        }
+        final LastEdge last = LAST_EDGE.get();
+        if ((last.plane != this) || (last.edge != edge)) {
+            if (! NativeTileStore.loadEdge(handle.address, edge, last.cells)) {
+                last.plane = null;
+                return Long.MIN_VALUE;
+            }
+            last.plane = this;
+            last.edge = edge;
+            EDGE_READS.increment();
+        }
+        return last.cells[position];
+    }
+
+    /** The number of edges read by {@link #edgeCell(int, int)}, for tests and diagnostics. */
+    static long edgeReadCount() {
+        return EDGE_READS.sum();
+    }
+
     /** The number of planes decoded by {@link #peek()}, for tests and diagnostics. */
     static long peekCount() {
         return PEEKS.sum();
@@ -209,6 +254,18 @@ final class ParkedPlane {
     private static final int PEEK_CACHE = 8;
     private static final ThreadLocal<Peeked[]> PEEKED = ThreadLocal.withInitial(() -> new Peeked[PEEK_CACHE]);
     private static final java.util.concurrent.atomic.LongAdder PEEKS = new java.util.concurrent.atomic.LongAdder();
+    private static final LongAdder EDGE_READS = new LongAdder();
+    private static final ThreadLocal<LastEdge> LAST_EDGE = ThreadLocal.withInitial(LastEdge::new);
+
+    /**
+     * The last edge a thread read with {@link #edgeCell(int, int)}. It refers to the plane only while the plane is in
+     * use, as the thread reads the next edge of another plane soon after.
+     */
+    private static final class LastEdge {
+        ParkedPlane plane;
+        int edge;
+        final int[] cells = new int[128];
+    }
 
     /** A plane decoded by {@link #peek()}, with the unpacked cells of a nibble plane for reuse. */
     private record Peeked(ParkedPlane plane, Kind kind, Object cells, Object unpacked) {}

@@ -235,6 +235,17 @@ final class TileHistoryStorage {
     /** Below this many bytes of new pages a history version is never stored as a new base plane. */
     private static final int MIN_COMPACT_HISTORY_BYTES = 8 * 1024;
 
+    /** One cell of a grid array, unsigned for byte and short cells. */
+    static int cell(Object array, int index) {
+        if (array instanceof int[] ints) {
+            return ints[index];
+        } else if (array instanceof short[] shorts) {
+            return shorts[index] & 0xffff;
+        } else {
+            return ((byte[]) array)[index] & 0xff;
+        }
+    }
+
     static final class GridVersion implements org.pepsoft.util.undo.Cloneable<GridVersion> {
         GridVersion(Object array, boolean owned, GridVersion parent) {
             this.array = array;
@@ -271,6 +282,22 @@ final class TileHistoryStorage {
                 return parked.peek();
             } else {
                 return (inflated != null) ? inflated.get() : null;
+            }
+        }
+
+        /**
+         * The cell at {@code x}, {@code y} of this version if it can be read without decoding a parked plane: from its
+         * array, or from the edges its parked plane keeps (see {@link ParkedPlane#edgeCell(int, int)}).
+         *
+         * @return The cell (unsigned for byte and short cells), or {@link Long#MIN_VALUE} if it cannot be read this way.
+         */
+        synchronized long edgeCell(int x, int y) {
+            if (array != null) {
+                return cell(array, x | (y << 7));
+            } else if (parked != null) {
+                return parked.edgeCell(x, y);
+            } else {
+                return Long.MIN_VALUE;
             }
         }
 

@@ -82,6 +82,27 @@ public final class NativeTileStore {
         return (handle != 0) && (cells != null) && (cells.length == CELLS) && (nativeLoadInts(handle, cells) == 0);
     }
 
+    /**
+     * Read the cells along one edge of a stored plane of two or four byte cells, without decoding the plane: edge 0 is
+     * the first row, 1 the last row, 2 the first column and 3 the last column, each from its first cell.
+     *
+     * @param cells Receives the 128 cells, as {@link #load(long, short[])} or {@link #load(long, int[])} would give
+     *     them (two byte cells unsigned).
+     * @return {@code true} if the cells were read, {@code false} if the plane keeps no edges or they could not be read,
+     *     in which case {@code cells} may have been changed.
+     */
+    public static boolean loadEdge(long handle, int edge, int[] cells) {
+        if ((handle == 0) || (cells == null) || (cells.length != 128) || (edge < 0) || (edge > 3) || edgesUnavailable) {
+            return false;
+        }
+        try {
+            return nativeLoadEdge(handle, edge, cells) == 0;
+        } catch (UnsatisfiedLinkError e) {
+            edgesUnavailable = true;
+            return false;
+        }
+    }
+
     /** Free a stored plane. The handle must not be used afterwards. */
     public static void release(long handle) {
         if (handle != 0) {
@@ -112,11 +133,14 @@ public final class NativeTileStore {
     private static native int nativeLoadBytes(long handle, byte[] cells);
     private static native int nativeLoadShorts(long handle, short[] cells);
     private static native int nativeLoadInts(long handle, int[] cells);
+    private static native int nativeLoadEdge(long handle, int edge, int[] cells);
     private static native void nativeRelease(long handle);
     private static native int nativeEncodedSize(long handle);
     private static native long nativeStoredBytes();
 
     private static final boolean ENABLED = ! "false".equalsIgnoreCase(System.getProperty("welt.tileStorage.native"));
+    /** Set when the loaded library predates {@link #loadEdge(long, int, int[])}. */
+    private static volatile boolean edgesUnavailable;
 
     private static volatile boolean unavailable;
 }

@@ -91,6 +91,38 @@ public class TileStorageTest {
     }
 
     @Test
+    public void edgesOfParkedTilesAreReadWithoutDecodingTheirPlanes() throws Exception {
+        for (int maxHeight: new int[] {256, 320}) {
+            for (boolean history: new boolean[] {false, true}) {
+                final String context = "maxHeight " + maxHeight + (history ? " with undo" : "");
+                final Tile tile = paintedTile(0, maxHeight), reference = paintedTile(0, maxHeight);
+                if (history) {
+                    final UndoManager undo = new UndoManager(8);
+                    tile.register(undo);
+                    undo.armSavePoint();
+                }
+                assertTrue(context, tile.parkPlanes(0) > 0);
+                final long peeksBefore = ParkedPlane.peekCount(), edgesBefore = ParkedPlane.edgeReadCount();
+                // The cells the views read from the tiles next to the one they draw, along all four edges
+                for (int i = 0; i < 128; i++) {
+                    for (int[] cell: new int[][] {{i, 0}, {i, 127}, {0, i}, {127, i}}) {
+                        final long point = tile.getRenderPoint(cell[0], cell[1]);
+                        assertEquals(context, reference.getIntHeight(cell[0], cell[1]), (int) (point >> 32));
+                        assertEquals(context, reference.getWaterLevel(cell[0], cell[1]), (int) point);
+                    }
+                }
+                assertTrue(context, tile.isParked());
+                assertTrue(context, ParkedPlane.edgeReadCount() > edgesBefore);
+                if (maxHeight > 256) {
+                    // Heights and water levels of tall tiles are two and four byte planes, which keep their edges
+                    assertEquals(context, peeksBefore, ParkedPlane.peekCount());
+                }
+                assertSameContent(reference, tile);
+            }
+        }
+    }
+
+    @Test
     public void renderingParkedTilesLeavesThemParked() throws Exception {
         for (int maxHeight: new int[] {256, 320}) {
             for (boolean history: new boolean[] {false, true}) {
