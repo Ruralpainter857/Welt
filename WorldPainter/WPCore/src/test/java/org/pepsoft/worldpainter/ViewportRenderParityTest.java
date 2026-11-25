@@ -195,7 +195,7 @@ public class ViewportRenderParityTest {
                 }
             }
             tile.setHeight(3, 3, p.minZ); tile.setWaterLevel(3, 3, p.minZ);
-            if (unsupported) tile.setTerrain(64, 64, Terrain.MESA);
+            if (unsupported) tile.setTerrain(64, 64, Terrain.RESOURCES);
             tile.releaseEvents(); d.addTile(tile);
         }
         return d;

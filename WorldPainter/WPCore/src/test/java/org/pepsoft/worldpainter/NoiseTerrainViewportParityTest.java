@@ -11,8 +11,8 @@ import static org.junit.Assert.*;
 
 /**
  * Checks that tiles with the stock terrains that pick their surface material by noise (the beach terrains, rock, the
- * stone mix and the netherlike terrain), and the dirt path, whose material depends on the platform, are drawn by the
- * native viewport renderer exactly as Java draws them.
+ * stone mix, the netherlike terrain and the mesa, whose layers depend on the seed), and the dirt path, whose material
+ * depends on the platform, are drawn by the native viewport renderer exactly as Java draws them.
  */
 public class NoiseTerrainViewportParityTest {
     @Test
@@ -55,7 +55,7 @@ public class NoiseTerrainViewportParityTest {
         final Dimension dimension = new Dimension(new World2(platform, platform.minZ, platform.standardMaxHeight),
                 "Surface", 4_224_455_121L, factory, Dimension.Anchor.NORMAL_DETAIL);
         final Terrain[] terrains = {Terrain.BEACHES, Terrain.BARE_BEACHES, Terrain.ROCK, Terrain.STONE_MIX,
-                Terrain.NETHERLIKE, Terrain.GRASS_PATH, Terrain.GRASS};
+                Terrain.NETHERLIKE, Terrain.MESA, Terrain.GRASS_PATH, Terrain.GRASS};
         for (int tileY = -1; tileY <= 0; tileY++) {
             for (int tileX = -1; tileX <= 0; tileX++) {
                 final Tile tile = factory.createTile(tileX, tileY);

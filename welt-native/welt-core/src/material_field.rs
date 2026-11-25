@@ -2,7 +2,8 @@
 //!
 //! Mode 2 picks a row by blob noise and mode 3 by layer, as `MixedMaterial` does; mode 4 is the clay, sand,
 //! gravel and grass choice of the beach terrains, with rows in that order; mode 5 picks the first row whose noise
-//! exceeds its threshold, as the rock, stone mix and netherlike terrains do.
+//! exceeds its threshold, as the rock, stone mix and netherlike terrains do; mode 6 picks one of the layers of the
+//! mesa terrain by the surface height shifted by two dimensional noise.
 use crate::noise::PerlinNoise;
 
 pub const HEADER: usize = 96;
@@ -96,7 +97,7 @@ impl<'a> Field<'a> {
             int(data, 20),
             int(data, 28),
         );
-        if !matches!(mode, 2..=5)
+        if !matches!(mode, 2..=6)
             || !(2..=256).contains(&rows)
             || !(0..=1).contains(&repeat)
             || !(0..=10).contains(&octaves)
@@ -104,7 +105,20 @@ impl<'a> Field<'a> {
         {
             return None;
         }
-        if mode == 5 {
+        if mode == 6 {
+            // One noise with its seed offset at 32, sampled at the four blob sizes at 56, 60, 64 and 68; a row per
+            // layer
+            if count != 0
+                || repeat != 0
+                || octaves != 0
+                || (0..4).any(|index| {
+                    let blob = float(data, 56 + index * 4);
+                    !(blob.is_finite() && blob > 0.0)
+                })
+            {
+                return None;
+            }
+        } else if mode == 5 {
             // Up to three noises: the seed offset of the noise of row r at 32 + 8r and its blob size at 56 + 4r,
             // its threshold as a double at the start of the row; the last row has no noise. Repeat 1 selects the
             // second colour of the rows below the surface fade of the stone mix.
@@ -186,7 +200,11 @@ impl<'a> Field<'a> {
         if !maximum_coordinate.is_finite() || maximum_coordinate < 0.0 {
             return false;
         }
-        if self.mode == 5 {
+        if self.mode == 6 {
+            (0..4).all(|index| {
+                maximum_coordinate / float(self.data, 56 + index * 4) as f64 <= (1_u64 << 30) as f64
+            })
+        } else if self.mode == 5 {
             (0..self.rows - 1).all(|row| {
                 maximum_coordinate / float(self.data, 56 + row * 4) as f64 <= (1_u64 << 30) as f64
             })
@@ -210,7 +228,9 @@ impl<'a> Field<'a> {
         }
     }
     pub fn noise_count(&self) -> usize {
-        if self.mode == 5 {
+        if self.mode == 6 {
+            1
+        } else if self.mode == 5 {
             self.rows - 1
         } else if self.mode == 4 {
             2
@@ -230,7 +250,7 @@ impl<'a> Field<'a> {
             worker.noises = (0..count).map(|_| PerlinNoise::new(0)).collect();
         }
         worker.seed = seed;
-        if matches!(self.mode, 4 | 5) {
+        if matches!(self.mode, 4..=6) {
             for (index, noise) in worker.noises.iter_mut().enumerate() {
                 let offset = i64::from_le_bytes(
                     self.data[32 + index * 8..40 + index * 8]
@@ -266,6 +286,11 @@ impl<'a> Field<'a> {
             );
         } else if self.mode == 5 {
             return self.cascade_colour(worker, x, y, round(surface));
+        } else if self.mode == 6 {
+            return int(
+                self.data,
+                HEADER + self.mesa_row(worker, x, y, surface) * 16 + 8,
+            );
         }
         if self.mode == 2 {
             let xx = (x as f32 / 4.099_f32) as f64;
@@ -332,6 +357,18 @@ impl<'a> Field<'a> {
     }
 }
 impl Field<'_> {
+    /// The layer of the mesa terrain at a position, in the Java order of float operations: the surface height plus
+    /// eight times the noise at four scales, truncated and wrapped around the layers.
+    fn mesa_row(&self, worker: &Workspace, x: i32, y: i32, surface: f32) -> usize {
+        let noise = &worker.noises[0];
+        let sample = |index: usize| {
+            let blob = float(self.data, 56 + index * 4);
+            noise.get_perlin_noise_2d((x as f32 / blob) as f64, (y as f32 / blob) as f64)
+        };
+        let shift = sample(0) * 4.0 + sample(1) + sample(2) + sample(3) / 4.0 + 3.125;
+        ((surface + shift * 8.0) as i32).rem_euclid(self.rows as i32) as usize
+    }
+
     /// The colour of the first row whose noise exceeds its threshold at a block, or of the last row, in the second
     /// colour below the surface fade of the stone mix.
     fn cascade_colour(&self, worker: &Workspace, x: i32, y: i32, z: i32) -> i32 {
@@ -639,6 +676,55 @@ mod tests {
             seen, [[true; 3]; 2],
             "the samples should reach every row above and below the fade"
         );
+    }
+    #[test]
+    fn mesa_layers_follow_the_shifted_surface_height() {
+        let mut data = vec![0; HEADER + 64 * 16];
+        for (p, v) in [
+            (0, 0x31464d57),
+            (4, 1),
+            (8, 6),
+            (12, 64),
+            (72, (HEADER + 64 * 16) as i32),
+        ] {
+            data[p..p + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        data[32..40].copy_from_slice(&110_335_839_i64.to_le_bytes());
+        let blobs = [524.309_f32, 131.101, 65.537, 16.411];
+        for (index, blob) in blobs.iter().enumerate() {
+            data[56 + index * 4..60 + index * 4].copy_from_slice(&blob.to_le_bytes());
+        }
+        for row in 0..64 {
+            let p = HEADER + row * 16 + 8;
+            data[p..p + 4].copy_from_slice(&(0x1000 + row as i32).to_le_bytes());
+        }
+        let field = Field::read(&data).expect("valid mesa model");
+        assert_eq!(field.noise_count(), 1);
+        let seed = -77_i64;
+        let mut worker = Workspace::default();
+        field.prepare(seed, &mut worker);
+        let noise = PerlinNoise::new(seed + 110_335_839);
+        for x in (-2000..2000).step_by(37) {
+            for y in (-1500..1500).step_by(53) {
+                let surface = -40.0 + ((x ^ y) & 255) as f32 * 0.7;
+                let sample = |blob: f32| {
+                    noise.get_perlin_noise_2d((x as f32 / blob) as f64, (y as f32 / blob) as f64)
+                };
+                let shift = sample(blobs[0]) * 4.0
+                    + sample(blobs[1])
+                    + sample(blobs[2])
+                    + sample(blobs[3]) / 4.0
+                    + 3.125;
+                let layer = ((surface + shift * 8.0) as i32).rem_euclid(64);
+                assert_eq!(
+                    field.colour(&worker, x, y, surface, surface as i32, false),
+                    0x1000 + layer
+                );
+            }
+        }
+        let mut malformed = data.clone();
+        malformed[64..68].copy_from_slice(&0.0_f32.to_le_bytes());
+        assert!(Field::read(&malformed).is_none());
     }
     #[test]
     fn malformed_beach_models_are_rejected() {

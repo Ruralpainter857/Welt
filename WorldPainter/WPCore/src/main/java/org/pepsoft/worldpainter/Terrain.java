@@ -1056,15 +1056,8 @@ public enum Terrain {
         }
 
         private void init(long seed) {
-            perlinNoise.setSeed(seed + NOISE_SEED_OFFSET);
-            final Random random = new Random(seed);
-            Arrays.fill(LAYERS, Material.HARDENED_CLAY);
-            for (int i = 0; i < LAYER_COUNT / 2; i++) {
-                final int index = random.nextInt(LAYER_COUNT - 1);
-                final Material material = MATERIALS[random.nextInt(MATERIALS.length)];
-                LAYERS[index] = material;
-                LAYERS[index + 1] = material;
-            }
+            perlinNoise.setSeed(seed + MESA_NOISE_SEED_OFFSET);
+            System.arraycopy(mesaLayers(seed), 0, LAYERS, 0, LAYER_COUNT);
         }
 
         private final Material[] LAYERS = new Material[LAYER_COUNT];
@@ -1072,11 +1065,9 @@ public enum Terrain {
         /** The layers and their noise are seeded together, before any thread uses them for a new seed. */
         private final SeedGuard layersSeeding = new SeedGuard();
 
-        private final Material[] MATERIALS = {Material.RED_SAND, Material.HARDENED_CLAY, Material.WHITE_CLAY, Material.LIGHT_GREY_CLAY, Material.YELLOW_CLAY, Material.ORANGE_CLAY, Material.RED_CLAY, Material.BROWN_CLAY};
 
-        private static final int LAYER_COUNT = 64;
+        private static final int LAYER_COUNT = MESA_LAYER_COUNT;
         private static final int SHRUB_CHANCE = 500;
-        private static final long NOISE_SEED_OFFSET = 110335839L;
     },
     RED_DESERT("Red Desert", Material.RED_SAND, Material.RED_SAND, "red sand with here and there a cactus or dead shrub", BIOME_MESA) {
         @Override
@@ -3098,6 +3089,31 @@ public enum Terrain {
     static final float BEACH_CLAY_CHANCE   = PerlinNoise.getLevelForPromillage(40);
     /** The seed offsets of the sand and clay noise of the beach terrains. */
     static final long BEACH_SAND_SEED_OFFSET = 26796036, BEACH_CLAY_SEED_OFFSET = 161603308;
+    /** The seed offset of the noise that shifts the layers of the mesa terrain. */
+    static final long MESA_NOISE_SEED_OFFSET = 110335839L;
+    /** The number of layers of the mesa terrain, which repeat up and down. */
+    static final int MESA_LAYER_COUNT = 64;
+
+    /**
+     * The layers of the mesa terrain for a seed, from the bottom up: hardened clay with bands of two layers of red
+     * sand and coloured clays.
+     */
+    static Material[] mesaLayers(long seed) {
+        final Material[] materials = {Material.RED_SAND, Material.HARDENED_CLAY, Material.WHITE_CLAY,
+                Material.LIGHT_GREY_CLAY, Material.YELLOW_CLAY, Material.ORANGE_CLAY, Material.RED_CLAY,
+                Material.BROWN_CLAY};
+        final Material[] layers = new Material[MESA_LAYER_COUNT];
+        final Random random = new Random(seed);
+        Arrays.fill(layers, Material.HARDENED_CLAY);
+        for (int i = 0; i < MESA_LAYER_COUNT / 2; i++) {
+            final int index = random.nextInt(MESA_LAYER_COUNT - 1);
+            final Material material = materials[random.nextInt(materials.length)];
+            layers[index] = material;
+            layers[index + 1] = material;
+        }
+        return layers;
+    }
+
     /** The seed offset of the noise that mixes stone and cobblestone in rock. */
     static final long ROCK_STONE_SEED_OFFSET = 188434540;
     /** The seed offsets of the granite, diorite and andesite noise of the stone mix. */

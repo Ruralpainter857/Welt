@@ -62,6 +62,10 @@ final class ViewportRenderAccess {
     /** The terrain ordinals already planned for the current tile. */
     private final boolean[] plannedInTile = new boolean[256];
     private final int[] wetRow = new int[128];
+    /** The seed of the dimension of the current tile. */
+    private long seed;
+    private byte[] mesaModel;
+    private long mesaModelSeed;
     private byte[] sampledTerrains = new byte[0];
     private final Platform platform;
     private ByteBuffer data;
@@ -80,7 +84,7 @@ final class ViewportRenderAccess {
         return planTerrain(i);
     }
     private boolean planTerrain(int i) {
-        if (NOISE_MODELS[i] != null) {
+        if (noiseModel(i) != null) {
             // The material is picked by noise at the rounded surface height, as the model does
             if (! boundedSurfaceHeights) return false;
             noiseTerrains[i] = true;
@@ -152,6 +156,27 @@ final class ViewportRenderAccess {
                 new long[] {Terrain.NETHERLIKE_GLOWSTONE_SEED_OFFSET, Terrain.NETHERLIKE_SOUL_SAND_SEED_OFFSET, Terrain.NETHERLIKE_LAVA_SEED_OFFSET},
                 new float[] {Constants.SMALL_BLOBS, Constants.SMALL_BLOBS, Constants.SMALL_BLOBS}, new double[] {.4, .4, .4},
                 new Material[] {Material.GLOWSTONE, Material.SOUL_SAND, Material.LAVA, Material.NETHERRACK}, null);
+    }
+
+    /**
+     * The WMF1 model of a terrain that picks its surface material by noise, or {@code null}. The layers of the mesa
+     * terrain depend on the seed of the dimension, so its model (mode 6) is made for the seed of the current tile.
+     */
+    private byte[] noiseModel(int terrain) {
+        if (TERRAINS[terrain] != Terrain.MESA) {
+            return NOISE_MODELS[terrain];
+        }
+        if ((mesaModel == null) || (mesaModelSeed != seed)) {
+            final Material[] layers = Terrain.mesaLayers(seed);
+            final byte[] model = model(6, layers.length, 0);
+            ByteBuffer.wrap(model).order(ByteOrder.LITTLE_ENDIAN).putLong(32, Terrain.MESA_NOISE_SEED_OFFSET)
+                    .putFloat(56, Constants.GIGANTIC_BLOBS).putFloat(60, Constants.HUGE_BLOBS)
+                    .putFloat(64, Constants.LARGE_BLOBS).putFloat(68, Constants.SMALL_BLOBS);
+            rows(model, layers, null);
+            mesaModel = model;
+            mesaModelSeed = seed;
+        }
+        return mesaModel;
     }
 
     /** A WMF1 model of the given mode with {@code rows} rows and its header filled in, apart from the settings. */
@@ -243,6 +268,7 @@ final class ViewportRenderAccess {
         // The stored raw height is at most a signed int divided by 256.
         // This min-height bound therefore keeps rounded surfaces away from int saturation.
         boundedSurfaceHeights = tile.getMinHeight() >= -(1 << 24) && tile.getMinHeight() <= (1 << 24);
+        seed = ((Dimension) provider).getSeed();
         Arrays.fill(mixtures, null);
         Arrays.fill(noiseTerrains, false);
         try {
@@ -258,7 +284,7 @@ final class ViewportRenderAccess {
             for (int cell = 0; cell < area; cell++) if (!planTerrainOnce(planningTerrains[cell] & 255)) return false;
             int mixtureCount = 0, mixtureBytes = 0;
             for (MixedMaterial mixture : mixtures) if (mixture != null) { mixtureCount++; mixtureBytes += 12 + mixture.viewportModelBytes(); }
-            for (int terrain = 0; terrain < noiseTerrains.length; terrain++) if (noiseTerrains[terrain]) { mixtureCount++; mixtureBytes += 12 + NOISE_MODELS[terrain].length; }
+            for (int terrain = 0; terrain < noiseTerrains.length; terrain++) if (noiseTerrains[terrain]) { mixtureCount++; mixtureBytes += 12 + noiseModel(terrain).length; }
             List<Model> models = new ArrayList<>();
             for (int i = 0; i < layers.length; i++) {
                 if (renderers[i] == null) return false;
@@ -388,11 +414,11 @@ final class ViewportRenderAccess {
                 int entries = offset; offset += mixtureCount * 12; int modelIndex = 0;
                 for (int terrain = 0; terrain < mixtures.length; terrain++) if (mixtures[terrain] != null || noiseTerrains[terrain]) {
                     MixedMaterial mixture = mixtures[terrain];
-                    int size = (mixture != null) ? mixture.viewportModelBytes() : NOISE_MODELS[terrain].length;
+                    int size = (mixture != null) ? mixture.viewportModelBytes() : noiseModel(terrain).length;
                     if (mixture != null) {
                         if (size == 0 || !mixture.writeViewportModel(data, offset)) return false;
                     } else {
-                        data.put(offset, NOISE_MODELS[terrain]);
+                        data.put(offset, noiseModel(terrain));
                     }
                     data.putInt(entries + modelIndex * 12, terrain).putInt(entries + modelIndex * 12 + 4, offset)
                             .putInt(entries + modelIndex * 12 + 8, size);
