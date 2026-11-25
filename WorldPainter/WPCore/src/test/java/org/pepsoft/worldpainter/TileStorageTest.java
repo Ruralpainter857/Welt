@@ -350,6 +350,77 @@ public class TileStorageTest {
         assertSameContent(reference, tile);
     }
 
+    @Test
+    public void bitLayersWithHistoryAreParkedAndUndone() throws Exception {
+        final Tile tile = bitLayerTile(), reference = bitLayerTile(), edited = bitLayerTile();
+        edited.setBitLayerValue(River.INSTANCE, 7, 8, true);
+        edited.setBitLayerValue(Frost.INSTANCE, 30, 40, true);
+        final UndoManager undo = new UndoManager(8);
+        tile.register(undo);
+        undo.armSavePoint();
+        tile.setBitLayerValue(River.INSTANCE, 7, 8, true);
+        tile.setBitLayerValue(Frost.INSTANCE, 30, 40, true);
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertNull("the bit layers are parked in the history", bitLayerMap(tile));
+        // Listing and drawing the layers reads them in place
+        assertEquals(edited.getLayers(), tile.getLayers());
+        assertTrue(tile.hasLayer(Frost.INSTANCE));
+        final ByteBuffer parked = ByteBuffer.allocate(2048), resident = ByteBuffer.allocate(2048);
+        assertTrue(tile.copyCombinedLayerPlane(River.INSTANCE, 1, parked, 0));
+        assertTrue(edited.copyCombinedLayerPlane(River.INSTANCE, 1, resident, 0));
+        assertArrayEquals(resident.array(), parked.array());
+        assertNull(bitLayerMap(tile));
+        assertTrue(tile.getBitLayerValue(River.INSTANCE, 7, 8));
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertTrue(undo.undo());
+        assertSameContent(reference, tile);
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertTrue(undo.redo());
+        assertSameContent(edited, tile);
+        // Edits after parking go to the current version and can be undone
+        tile.parkPlanes(0);
+        undo.armSavePoint();
+        tile.setBitLayerValue(Dirty.INSTANCE, 100, 100, true);
+        tile.setBitLayerValue(River.INSTANCE, 7, 8, false);
+        assertFalse(tile.getBitLayerValue(River.INSTANCE, 7, 8));
+        tile.parkPlanes(0);
+        assertTrue(undo.undo());
+        assertSameContent(edited, tile);
+        assertTrue(undo.undo());
+        tile.parkPlanes(0);
+        assertSameContent(reference, tile);
+        tile.unregister();
+        assertSameContent(reference, tile);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked") // The undo key of the tile, read by reflection
+    public void bitLayerHistoryIsKeptParkedAndSnapshotsStayValid() throws Exception {
+        final Tile tile = bitLayerTile(), reference = bitLayerTile();
+        final UndoManager undo = new UndoManager(8);
+        tile.register(undo);
+        final TileSnapshot snapshot = new TileSnapshot(tile, undo.getSnapshot());
+        undo.armSavePoint();
+        // Read through the snapshot before the tile is parked and edited
+        assertEquals(reference.getBitLayerValue(River.INSTANCE, 0, 0), snapshot.getBitLayerValue(River.INSTANCE, 0, 0));
+        tile.setBitLayerValue(River.INSTANCE, 0, 0, ! reference.getBitLayerValue(River.INSTANCE, 0, 0));
+        final java.lang.reflect.Field key = Tile.class.getDeclaredField("BIT_LAYER_DATA_BUFFER_KEY");
+        key.setAccessible(true);
+        final Object previous = undo.getSnapshot().getBuffer((org.pepsoft.util.undo.BufferKey<Object>) key.get(tile));
+        assertFalse("the editable version is live", TileHistoryStorage.hasParkedCopy(previous));
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertTrue(undo.undo());
+        final Object history = undo.getSnapshot().getBuffer((org.pepsoft.util.undo.BufferKey<Object>) key.get(tile));
+        assertTrue("the history version is parked", TileHistoryStorage.hasParkedCopy(history));
+        assertTrue(undo.redo());
+        for (int x = 0; x < 128; x++) {
+            for (int y = 0; y < 128; y++) {
+                assertEquals(reference.getBitLayerValue(River.INSTANCE, x, y), snapshot.getBitLayerValue(River.INSTANCE, x, y));
+                assertEquals(reference.getBitLayerValue(Dirty.INSTANCE, x, y), snapshot.getBitLayerValue(Dirty.INSTANCE, x, y));
+            }
+        }
+    }
+
     /** A tile with two per block bit layers, one of them scattered, and a bit per chunk layer. */
     private static Tile bitLayerTile() {
         final Tile tile = paintedTile(4, 320);

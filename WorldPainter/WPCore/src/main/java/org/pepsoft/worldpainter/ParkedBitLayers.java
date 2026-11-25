@@ -21,6 +21,9 @@ import java.util.Map;
  * <p>As long as the restored values are only read, the parked copies can be kept (see {@link #restoreCopy()}) and the
  * map parked again for free with {@link #repark()}.
  *
+ * <p>Detached instances (see {@link #parkDetached(Map)}) leave the map they were made from alone and hand out a new map
+ * on every {@link #restoreDetached()}, so that maps others may still be reading are never changed in place.
+ *
  * <p>Instances are not thread safe; their owners guard them with their own lock.
  */
 final class ParkedBitLayers {
@@ -59,6 +62,40 @@ final class ParkedBitLayers {
         return new ParkedBitLayers(map, parked);
     }
 
+    /**
+     * Park the values of the per block bit layers of {@code map} without changing it: the parked instance keeps its own
+     * copy of the map, and is only to be read through {@link #restoreDetached()}, {@link #peek(Layer)} and
+     * {@link #map()}.
+     *
+     * @return The parked map, or {@code null} if nothing could be parked.
+     */
+    static ParkedBitLayers parkDetached(Map<Layer, BitSet> map) {
+        final ParkedBitLayers parked = park(new HashMap<>(map));
+        if (parked != null) {
+            for (Map.Entry<Layer, BitSet> entry: parked.map.entrySet()) {
+                if (entry.getValue() != PLACEHOLDER) {
+                    entry.setValue((BitSet) entry.getValue().clone());
+                }
+            }
+        }
+        return parked;
+    }
+
+    /** A new map with the layers of the parked one and copies of their values, keeping the native storage. */
+    Map<Layer, BitSet> restoreDetached() {
+        final Map<Layer, BitSet> copy = new HashMap<>(map.size());
+        for (Map.Entry<Layer, BitSet> entry: map.entrySet()) {
+            final BitSet bits = entry.getValue();
+            if (bits == PLACEHOLDER) {
+                final Parked values = parked.get(entry.getKey());
+                copy.put(entry.getKey(), values.bits((byte[]) values.plane.peek()));
+            } else {
+                copy.put(entry.getKey(), (BitSet) bits.clone());
+            }
+        }
+        return copy;
+    }
+
     /** Put the parked values back, release the native storage and return the original map instance. */
     Map<Layer, BitSet> restore() {
         restoreCopy();
@@ -69,7 +106,7 @@ final class ParkedBitLayers {
     /** Put copies of the parked values back and return the original map instance, keeping the native storage. */
     Map<Layer, BitSet> restoreCopy() {
         for (Map.Entry<Layer, Parked> entry: parked.entrySet()) {
-            map.put(entry.getKey(), entry.getValue().bits((byte[]) entry.getValue().plane.copy()));
+            map.put(entry.getKey(), entry.getValue().bits((byte[]) entry.getValue().plane.peek()));
         }
         return map;
     }

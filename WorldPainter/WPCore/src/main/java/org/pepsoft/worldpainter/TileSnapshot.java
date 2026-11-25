@@ -9,9 +9,7 @@ import org.pepsoft.util.undo.Snapshot;
 import org.pepsoft.util.undo.UndoManager;
 import org.pepsoft.worldpainter.layers.Layer;
 
-import java.util.BitSet;
 import java.util.EnumSet;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -64,7 +62,7 @@ public final class TileSnapshot extends Tile {
                     layerData = TileHistoryStorage.read(snapshot.getBuffer(LAYER_DATA_BUFFER_KEY));
                     break;
                 case BIT_LAYER_DATA:
-                    bitLayerData = snapshot.getBuffer(BIT_LAYER_DATA_BUFFER_KEY);
+                    bitLayerData = TileHistoryStorage.read(snapshot.getBuffer(BIT_LAYER_DATA_BUFFER_KEY));
                     break;
             }
             readableBuffers.add(buffer);
@@ -129,14 +127,14 @@ public final class TileSnapshot extends Tile {
     private final Snapshot snapshot;
     private final Set<TileBuffer> readableBuffers = EnumSet.noneOf(TileBuffer.class);
 
-    // Grid and byte layer buffers are stored through TileHistoryStorage, hence the untyped keys
+    // Grid and layer buffers are stored through TileHistoryStorage, hence the untyped keys
     private transient BufferKey<Object>             HEIGHTMAP_BUFFER_KEY;
     private transient BufferKey<Object>             TALL_HEIGHTMAP_BUFFER_KEY;
     private transient BufferKey<Object>             TALL_WATERLEVEL_BUFFER_KEY;
     private transient BufferKey<Object>             TERRAIN_BUFFER_KEY;
     private transient BufferKey<Object>             WATERLEVEL_BUFFER_KEY;
     private transient BufferKey<Object>             LAYER_DATA_BUFFER_KEY;
-    private transient BufferKey<Map<Layer, BitSet>> BIT_LAYER_DATA_BUFFER_KEY;
+    private transient BufferKey<Object>             BIT_LAYER_DATA_BUFFER_KEY;
 
     private static final long serialVersionUID = 2011101501L;
 }

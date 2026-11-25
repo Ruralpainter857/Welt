@@ -1,5 +1,6 @@
 package org.pepsoft.worldpainter;
 
+import org.pepsoft.util.ObjectUtils;
 import org.pepsoft.worldpainter.layers.Layer;
 
 import java.lang.ref.WeakReference;
@@ -25,6 +26,8 @@ import java.util.*;
  *     version until the tile writes one of them, at which point only that layer is copied (see
  *     {@link #detachLayer(Object, Layer, byte[], boolean)}). History versions that no longer share an array with the
  *     editable version store it as pages or on top of a compact native base plane, like grids.
+ *     <li>{@link BitLayerDataVersion}: the per block bit layers of a history version, and of the editable version
+ *     while its tile is idle, are kept in compact native storage, one cell per block.
  * </ul>
  *
  * <p>The versions are owned by the undo manager's frames and by snapshots only, and are released with them. No global
@@ -61,11 +64,24 @@ final class TileHistoryStorage {
         return version;
     }
 
+    /**
+     * Wrap the bit layers of a tile parked without an undo manager (see {@link ParkedBitLayers#park(Map)}), whose map
+     * holds placeholders only and is not used by the tile any more, for the undo manager without restoring them. Only
+     * for use while compact history is {@link #ENABLED enabled}.
+     */
+    static Object wrapParkedBitLayers(ParkedBitLayers layers) {
+        final BitLayerDataVersion version = new BitLayerDataVersion(null);
+        version.parked = layers;
+        return version;
+    }
+
     /** Whether the readable data of an undo buffer is an unmodified copy of a parked plane or layer map. */
     static boolean hasParkedCopy(Object buffer) {
         if (buffer instanceof GridVersion version) {
             return version.hasParkedCopy();
         } else if (buffer instanceof LayerDataVersion version) {
+            return version.hasParkedCopy();
+        } else if (buffer instanceof BitLayerDataVersion version) {
             return version.hasParkedCopy();
         } else {
             return false;
@@ -75,6 +91,11 @@ final class TileHistoryStorage {
     /** Wrap the byte layer map of a tile for the undo manager. The map remains the tile's live map. */
     static Object wrapLayers(Map<Layer, byte[]> layerData) {
         return ENABLED ? new LayerDataVersion(layerData, null) : layerData;
+    }
+
+    /** Wrap the bit layer map of a tile for the undo manager. The map remains the tile's live map. */
+    static Object wrapBitLayers(Map<Layer, BitSet> bitLayerData) {
+        return ENABLED ? new BitLayerDataVersion(bitLayerData) : bitLayerData;
     }
 
     /**
@@ -95,6 +116,36 @@ final class TileHistoryStorage {
      */
     static boolean parkLayers(Object buffer) {
         return (buffer instanceof LayerDataVersion version) && version.park();
+    }
+
+    /**
+     * Move the per block bit layers of the editable bit layer version into compact native storage while its tile is
+     * idle.
+     *
+     * @return {@code true} if the tile may drop its reference to the bit layer map of this buffer.
+     */
+    static boolean parkBitLayers(Object buffer) {
+        return (buffer instanceof BitLayerDataVersion version) && version.park();
+    }
+
+    /**
+     * The map of a bit layer buffer for its layers, without restoring parked layers; the values of parked layers are
+     * placeholders.
+     *
+     * @return The map, which must not be modified.
+     */
+    @SuppressWarnings("unchecked") // Bit layer maps are the only maps under bit layer keys
+    static Map<Layer, BitSet> bitLayerMap(Object buffer) {
+        return (buffer instanceof BitLayerDataVersion version) ? version.structure() : (Map<Layer, BitSet>) buffer;
+    }
+
+    /**
+     * The values of one layer of a bit layer buffer, for reading only, without restoring parked layers.
+     *
+     * @return The values, or {@code null} if the buffer does not hold the layer.
+     */
+    static BitSet peekBitLayer(Object buffer, Layer layer) {
+        return (buffer instanceof BitLayerDataVersion version) ? version.peek(layer) : bitLayerMap(buffer).get(layer);
     }
 
     /**
@@ -125,6 +176,8 @@ final class TileHistoryStorage {
             return (T) version.read();
         } else if (buffer instanceof LayerDataVersion version) {
             return (T) version.read();
+        } else if (buffer instanceof BitLayerDataVersion version) {
+            return (T) version.read();
         } else {
             return (T) buffer;
         }
@@ -140,6 +193,8 @@ final class TileHistoryStorage {
         if (buffer instanceof GridVersion version) {
             return (T) version.edit();
         } else if (buffer instanceof LayerDataVersion version) {
+            return (T) version.edit();
+        } else if (buffer instanceof BitLayerDataVersion version) {
             return (T) version.edit();
         } else {
             return (T) buffer;
@@ -622,6 +677,109 @@ final class TileHistoryStorage {
         private Map<Layer, Object> cold;
         private WeakReference<Map<Layer, byte[]>> inflated;
         private final WeakReference<LayerDataVersion> parent;
+    }
+
+    /**
+     * A version of the bit layer map of a tile. The editable version holds the tile's live map. A history version, and
+     * the editable version while its tile is idle, keep their per block bit layers in compact native storage instead
+     * (see {@link ParkedBitLayers#parkDetached(Map)}), and reading them decodes a new map, which is cached weakly. Maps
+     * handed out are never changed in place by parking, so snapshots may go on reading them.
+     */
+    static final class BitLayerDataVersion implements org.pepsoft.util.undo.Cloneable<BitLayerDataVersion> {
+        BitLayerDataVersion(Map<Layer, BitSet> map) {
+            this.map = map;
+        }
+
+        /** The map of this version for its layers; the values of parked layers are placeholders. */
+        synchronized Map<Layer, BitSet> structure() {
+            if (map != null) {
+                return map;
+            }
+            final Map<Layer, BitSet> cached = (inflated != null) ? inflated.get() : null;
+            return (cached != null) ? cached : parked.map();
+        }
+
+        /**
+         * The values of one layer for reading only, without keeping decoded copies of parked layers.
+         *
+         * @return The values, or {@code null} if the version does not hold the layer.
+         */
+        synchronized BitSet peek(Layer layer) {
+            if (map != null) {
+                return map.get(layer);
+            }
+            final Map<Layer, BitSet> cached = (inflated != null) ? inflated.get() : null;
+            return (cached != null) ? cached.get(layer) : parked.peek(layer);
+        }
+
+        synchronized Map<Layer, BitSet> read() {
+            if (map != null) {
+                return map;
+            }
+            Map<Layer, BitSet> result = (inflated != null) ? inflated.get() : null;
+            if (result == null) {
+                result = parked.restoreDetached();
+                inflated = new WeakReference<>(result);
+            }
+            return result;
+        }
+
+        synchronized Map<Layer, BitSet> edit() {
+            if (map == null) {
+                // The editable version after its tile was idle, or a history version made editable again (an edit
+                // after an undo without a new save point), whose readers see the edits, as before
+                map = read();
+                inflated = null;
+            }
+            if (parked != null) {
+                parked.release();
+                parked = null;
+            }
+            return map;
+        }
+
+        @Override
+        public synchronized BitLayerDataVersion clone() {
+            final Map<Layer, BitSet> content = read();
+            final BitLayerDataVersion copy = new BitLayerDataVersion(ObjectUtils.copyObject(content));
+            // This version becomes history
+            if (parked == null) {
+                parked = ParkedBitLayers.parkDetached(content);
+            }
+            if (parked != null) {
+                map = null;
+                inflated = new WeakReference<>(content);
+            }
+            return copy;
+        }
+
+        /**
+         * Park the per block bit layers of the editable map. A version without a live map needs no parking: the tile
+         * only holds a decoded copy of its bit layers, which it may simply drop.
+         *
+         * @return {@code true} if the tile may drop its reference to the map of this version.
+         */
+        synchronized boolean park() {
+            if (map == null) {
+                return true;
+            }
+            parked = ParkedBitLayers.parkDetached(map);
+            if (parked == null) {
+                return false;
+            }
+            map = null;
+            return true;
+        }
+
+        synchronized boolean hasParkedCopy() {
+            return parked != null;
+        }
+
+        /** The live map of the editable version; {@code null} while the version is parked or is history. */
+        private Map<Layer, BitSet> map;
+        /** The per block bit layers in native storage, kept for as long as they are unmodified. */
+        private ParkedBitLayers parked;
+        private WeakReference<Map<Layer, BitSet>> inflated;
     }
 
     /**

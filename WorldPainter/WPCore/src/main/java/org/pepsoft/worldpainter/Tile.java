@@ -2839,9 +2839,20 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         } else {
             addUndoLayerData(layerData);
         }
-        // The history keeps the bit layers in Java
-        discardParkedBitLayers();
-        undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, bitLayerData, this);
+        if ((parkedBitLayerData != null) && TileHistoryStorage.ENABLED) {
+            // Hand the parked bit layers to the history as they are; a restored copy of them is simply dropped
+            if (bitLayerData != null) {
+                parkedBitLayerData.repark();
+                bitLayerData = null;
+            }
+            undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, TileHistoryStorage.wrapParkedBitLayers(parkedBitLayerData), this);
+            parkedBitLayerData = null;
+            readableBuffers.remove(BIT_LAYER_DATA);
+            writeableBuffers.remove(BIT_LAYER_DATA);
+        } else {
+            discardParkedBitLayers();
+            undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, TileHistoryStorage.wrapBitLayers(bitLayerData), this);
+        }
         if (seeds != null) {
             undoManager.addBuffer(SEEDS_BUFFER_KEY, seeds, this);
             readableBuffers.add(SEEDS);
@@ -2989,15 +3000,21 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     /**
-     * Park the per block bit layers of this tile, unless it has an undo manager, which keeps them in its history. They
-     * count as one plane, and come back on their own, without the rest of the tile, when they are next used (see
-     * {@link #restoreBitLayers()}).
+     * Park the per block bit layers of this tile, or of the current version in its undo history. They count as one
+     * plane, and come back on their own, without the rest of the tile, when they are next used.
      */
     private int parkBitLayerData() {
-        if ((undoManager != null) || (bitLayerData == null) || isSharedBuffer(BIT_LAYER_DATA)) {
+        if ((bitLayerData == null) || isSharedBuffer(BIT_LAYER_DATA)) {
             return 0;
         }
-        if (parkedBitLayerData != null) {
+        if (undoManager != null) {
+            if (readableBuffers.contains(BIT_LAYER_DATA)
+                    && (! TileHistoryStorage.parkBitLayers(undoManager.getBuffer(BIT_LAYER_DATA_BUFFER_KEY)))) {
+                return 0;
+            }
+            readableBuffers.remove(BIT_LAYER_DATA);
+            writeableBuffers.remove(BIT_LAYER_DATA);
+        } else if (parkedBitLayerData != null) {
             // The resident values are an unmodified copy of the parked ones
             parkedBitLayerData.repark();
         } else {
@@ -3033,6 +3050,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private Map<Layer, BitSet> readBitLayerStructure() {
         if ((bitLayerData == null) && (parkedBitLayerData != null)) {
             return parkedBitLayerData.map();
+        } else if ((undoManager != null) && (getClass() == Tile.class) && (! readableBuffers.contains(BIT_LAYER_DATA))) {
+            return TileHistoryStorage.bitLayerMap(undoManager.getBuffer(BIT_LAYER_DATA_BUFFER_KEY));
         }
         ensureReadable(BIT_LAYER_DATA);
         return bitLayerData;
@@ -3046,6 +3065,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private BitSet readBitLayer(Layer layer) {
         if ((bitLayerData == null) && (parkedBitLayerData != null)) {
             return parkedBitLayerData.peek(layer);
+        } else if ((undoManager != null) && (getClass() == Tile.class) && (! readableBuffers.contains(BIT_LAYER_DATA))) {
+            return TileHistoryStorage.peekBitLayer(undoManager.getBuffer(BIT_LAYER_DATA_BUFFER_KEY), layer);
         }
         ensureReadable(BIT_LAYER_DATA);
         return bitLayerData.get(layer);
@@ -3108,8 +3129,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     /** Whether the current history version of any plane of this tile is parked, or keeps a parked copy. */
     private boolean hasPlanesParkedInHistory() {
-        final TileBuffer[] buffers = tall ? new TileBuffer[] {TALL_HEIGHTMAP, TALL_WATERLEVEL, TERRAIN, LAYER_DATA}
-                : new TileBuffer[] {HEIGHTMAP, WATERLEVEL, TERRAIN, LAYER_DATA};
+        final TileBuffer[] buffers = tall ? new TileBuffer[] {TALL_HEIGHTMAP, TALL_WATERLEVEL, TERRAIN, LAYER_DATA, BIT_LAYER_DATA}
+                : new TileBuffer[] {HEIGHTMAP, WATERLEVEL, TERRAIN, LAYER_DATA, BIT_LAYER_DATA};
         for (TileBuffer buffer: buffers) {
             if (TileHistoryStorage.hasParkedCopy(undoManager.getBuffer(undoBufferKey(buffer)))) {
                 return true;
@@ -3128,7 +3149,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
         }
         return ((layerData == null) || isSharedBuffer(LAYER_DATA) || layerData.isEmpty() || isCleanCopy(LAYER_DATA))
-                && ((bitLayerData == null) || (parkedBitLayerData != null) || (undoManager != null)
+                && ((bitLayerData == null) || isSharedBuffer(BIT_LAYER_DATA) || isCleanCopy(BIT_LAYER_DATA)
                     || bitLayerData.keySet().stream().noneMatch(layer -> layer.getDataSize() == DataSize.BIT));
     }
 
@@ -3138,6 +3159,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     && TileHistoryStorage.hasParkedCopy(undoManager.getBuffer(undoBufferKey(buffer)));
         } else if (buffer == LAYER_DATA) {
             return parkedLayerData != null;
+        } else if (buffer == BIT_LAYER_DATA) {
+            return parkedBitLayerData != null;
         } else {
             return (parkedPlanes != null) && (parkedPlanes[buffer.ordinal()] != null);
         }
@@ -3147,6 +3170,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private boolean isParkedInHistory(TileBuffer buffer) {
         if (buffer == LAYER_DATA) {
             return layerData == null;
+        } else if (buffer == BIT_LAYER_DATA) {
+            return bitLayerData == null;
         }
         return isGridBuffer(buffer) && (gridArray(buffer) == null);
     }
@@ -3321,6 +3346,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             case WATERLEVEL -> WATERLEVEL_BUFFER_KEY;
             case TALL_WATERLEVEL -> TALL_WATERLEVEL_BUFFER_KEY;
             case LAYER_DATA -> LAYER_DATA_BUFFER_KEY;
+            case BIT_LAYER_DATA -> BIT_LAYER_DATA_BUFFER_KEY;
             default -> throw new IllegalArgumentException("Not a parkable buffer: " + buffer);
         };
     }
@@ -3356,7 +3382,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     layerData = readUndoBuffer(LAYER_DATA_BUFFER_KEY);
                     break;
                 case BIT_LAYER_DATA:
-                    bitLayerData = undoManager.getBuffer(BIT_LAYER_DATA_BUFFER_KEY);
+                    bitLayerData = readUndoBuffer(BIT_LAYER_DATA_BUFFER_KEY);
                     break;
                 case SEEDS:
                     seeds = undoManager.getBuffer(SEEDS_BUFFER_KEY);
@@ -3431,10 +3457,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                         }
                         break;
                     case BIT_LAYER_DATA:
-                        bitLayerData = undoManager.getBufferForEditing(BIT_LAYER_DATA_BUFFER_KEY);
+                        bitLayerData = editUndoBuffer(BIT_LAYER_DATA_BUFFER_KEY);
                         if (bitLayerData == DEFAULT_BIT_LAYER_DATA_BUFFER) {
                             bitLayerData = new HashMap<>();
-                            undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, bitLayerData, this);
+                            undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, TileHistoryStorage.wrapBitLayers(bitLayerData), this);
                         }
                         break;
                     default:
@@ -3466,7 +3492,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     layerData = editUndoBuffer(LAYER_DATA_BUFFER_KEY);
                     break;
                 case BIT_LAYER_DATA:
-                    bitLayerData = undoManager.getBufferForEditing(BIT_LAYER_DATA_BUFFER_KEY);
+                    bitLayerData = editUndoBuffer(BIT_LAYER_DATA_BUFFER_KEY);
                     break;
                 case SEEDS:
                     seeds = undoManager.getBufferForEditing(SEEDS_BUFFER_KEY);
@@ -4656,7 +4682,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private transient int maxY;
     private transient ParkedPlane[] parkedPlanes;
     private transient ParkedLayerMap parkedLayerData;
-    /** The per block bit layers in native storage, while the tile has no undo manager (see {@link #parkPlanes(int)}). */
+    /**
+     * The per block bit layers in native storage, while the tile has no undo manager (see {@link #parkPlanes(int)});
+     * with one, they are parked in its history.
+     */
     private transient ParkedBitLayers parkedBitLayerData;
     private transient boolean planesParked;
     private transient int lastAccess;
@@ -4669,7 +4698,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private transient BufferKey<Object>             WATERLEVEL_BUFFER_KEY;
     private transient BufferKey<Object>             TALL_WATERLEVEL_BUFFER_KEY;
     private transient BufferKey<Object>             LAYER_DATA_BUFFER_KEY;
-    private transient BufferKey<Map<Layer, BitSet>> BIT_LAYER_DATA_BUFFER_KEY;
+    private transient BufferKey<Object>             BIT_LAYER_DATA_BUFFER_KEY;
     private transient BufferKey<HashSet<Seed>>      SEEDS_BUFFER_KEY;
     
     private static final Terrain[] TERRAIN_VALUES = Terrain.values();
