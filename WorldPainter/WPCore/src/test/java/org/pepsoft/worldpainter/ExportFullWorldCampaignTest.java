@@ -14,7 +14,6 @@ import org.pepsoft.worldpainter.Tile;
 import org.pepsoft.worldpainter.layers.Frost;
 import org.pepsoft.worldpainter.layers.exporters.ResourcesExporter;
 import org.pepsoft.worldpainter.layers.exporters.FrostExporter;
-import org.pepsoft.worldpainter.layers.plants.Plants;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import org.pepsoft.worldpainter.platforms.NativeFluidFlow;
@@ -38,9 +37,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
-import java.lang.reflect.Field;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
@@ -91,8 +88,7 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
                 world = worldIO.getWorld();
             }
             if (paletteIndexCampaign) {
-                // Use the first palette-based writer and a single worker. The
-                // static Plants RNG otherwise changes kelp ages by schedule.
+                // Use the first palette-based writer and a single worker
                 world.setPlatform(modernPlatform());
             }
             for (int i = 0; i < Terrain.CUSTOM_TERRAIN_COUNT; i++) {
@@ -1157,7 +1153,6 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
 
     private static RunResult runExport(World2 world, Path root, Mode mode, String round,
                                        boolean recordJfr) throws Exception {
-        resetPlantRandomStream();
         Native.setExportEnabled(mode.export);
         System.setProperty(Native.FROST_EXPORT_KEY, Boolean.toString(mode.frost));
         System.setProperty(Native.RESOURCES_EXPORT_KEY, Boolean.toString(mode.resources));
@@ -1203,12 +1198,6 @@ public final class ExportFullWorldCampaignTest extends AbstractTool {
         return new RunResult(wallNanos, memorySampler.heapBeforeBytes(), memorySampler.peakHeapBytes(),
                 memorySampler.rssBeforeBytes(), memorySampler.peakRssBytes(),
                 output, stats, recordJfr ? jfrPath : null);
-    }
-
-    private static void resetPlantRandomStream() throws ReflectiveOperationException {
-        final Field randomField = Plants.class.getDeclaredField("RANDOM");
-        randomField.setAccessible(true);
-        ((Random) randomField.get(null)).setSeed(0x57454c54L);
     }
 
     private static void printTimings(String mode, int round, RunResult result) {
