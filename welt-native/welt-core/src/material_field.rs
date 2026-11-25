@@ -397,15 +397,19 @@ impl Field<'_> {
         let (sand, clay) = (&worker.noises[0], &worker.noises[1]);
         let small = float(self.data, 60);
         let huge = float(self.data, 64);
-        let xs = (x as f32 / small) as f64;
-        let ys = (y as f32 / small) as f64;
-        let zs = (z as f32 / small) as f64;
-        if clay.get_perlin_noise_3d(xs, ys, zs) >= float(self.data, 48) {
+        // The samples at the small scale share their coordinates, prepared once
+        let xs = PerlinNoise::prepare_axis_3d((x as f32 / small) as f64);
+        let ys = PerlinNoise::prepare_axis_3d((y as f32 / small) as f64);
+        let zs = PerlinNoise::prepare_axis_3d((z as f32 / small) as f64);
+        if clay.get_perlin_noise_3d_prepared(xs, ys, zs) >= float(self.data, 48) {
             return 0;
         }
-        let mut noise =
-            sand.get_perlin_noise_3d((x as f32 / huge) as f64, (y as f32 / huge) as f64, zs);
-        noise += sand.get_perlin_noise_3d(xs, ys, zs) / 2.0;
+        let mut noise = sand.get_perlin_noise_3d_prepared(
+            PerlinNoise::prepare_axis_3d((x as f32 / huge) as f64),
+            PerlinNoise::prepare_axis_3d((y as f32 / huge) as f64),
+            zs,
+        );
+        noise += sand.get_perlin_noise_3d_prepared(xs, ys, zs) / 2.0;
         if noise >= float(self.data, 52) {
             1
         } else if -noise >= float(self.data, 56) {

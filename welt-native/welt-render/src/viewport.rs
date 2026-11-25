@@ -442,7 +442,11 @@ pub fn render_with_noise(
             .max((ox + 127.0).abs())
             .max(oy.abs())
             .max((oy + 127.0).abs());
+        // Only the cells of terrains with a model read their surface height
         for cell in 0..area {
+            if !used[data[terrain + cell] as usize] {
+                continue;
+            }
             let value = f32::from_bits(int(data, surfaces + cell * 4) as u32);
             let x = (cell % width) << shift;
             let y = (cell / width) << shift;
@@ -587,6 +591,9 @@ pub fn render_with_noise(
         model.prepare(seed, &mut worker.materials[slot]);
         fields[selector_terrains[slot]] = Some((model, slot));
     }
+    // Most tiles have neither missing blocks nor an intersection, so those tests are skipped for every pixel
+    let missing_masks = masks[1] >= 0 || masks[2] >= 0;
+    let has_intersection = !matches!(intersection, Intersection::None);
     for row in 0..width {
         for col in 0..width {
             let x = col << shift;
@@ -599,21 +606,23 @@ pub fn render_with_noise(
             };
             let set =
                 |index: i32| index >= 0 && planes[index as usize].value(data, x, y, cell) != 0;
-            let colour = if set(masks[1]) || set(masks[2]) {
+            let colour = if missing_masks && (set(masks[1]) || set(masks[2])) {
                 int(data, 48)
-            } else if intersects(
-                &intersection,
-                data,
-                &worker.noise,
-                heights + halo * 4,
-                x,
-                y,
-                cell,
-            ) && (compact || CEILING_PATTERN[x & 7][y & 7])
+            } else if has_intersection
+                && intersects(
+                    &intersection,
+                    data,
+                    &worker.noise,
+                    heights + halo * 4,
+                    x,
+                    y,
+                    cell,
+                )
+                && (compact || CEILING_PATTERN[x & 7][y & 7])
             {
                 // Java writes opaque black without shading, the full block when zoomed out
                 0xff000000u32 as i32
-            } else if set(masks[0]) {
+            } else if masks[0] >= 0 && set(masks[0]) {
                 int(data, 44)
             } else {
                 let h = int(data, heights + halo * 4);
