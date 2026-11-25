@@ -62,6 +62,8 @@ import org.pepsoft.util.mdc.MDCCapturingRuntimeException;
 
 import java.io.*;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
@@ -276,12 +278,92 @@ public final class RegionFile implements AutoCloseable {
      * several threads and written one after the other.
      */
     public static byte[] compressChunkData(ChunkDataWriter writer) throws IOException {
-        final ByteArrayOutputStream compressed = new ByteArrayOutputStream(8096);
-        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(compressed), 16384))) {
-            writer.write(out);
+        // The data is written to a buffer of this thread first and compressed at once. Writing it through a buffered
+        // deflating stream instead took two monitors for every value written, such as every long of a block state
+        // array; zlib compresses the same input to the same output however it is handed over
+        final ChunkDataBuffers buffers = CHUNK_DATA_BUFFERS.get();
+        final ChunkDataOutputStream data = buffers.data;
+        data.reset();
+        writer.write(data);
+        final Deflater deflater = buffers.deflater;
+        deflater.reset();
+        deflater.setInput(data.buffer(), 0, data.length());
+        deflater.finish();
+        final ByteArrayOutputStream compressed = new ByteArrayOutputStream(Math.max(data.length() / 4, 512));
+        final byte[] block = buffers.block;
+        while (! deflater.finished()) {
+            compressed.write(block, 0, deflater.deflate(block));
         }
         return compressed.toByteArray();
     }
+
+    /** The buffers and deflater of the thread compressing chunk data. */
+    private static final class ChunkDataBuffers {
+        final ChunkDataOutputStream data = new ChunkDataOutputStream();
+        final Deflater deflater = new Deflater();
+        final byte[] block = new byte[16384];
+    }
+
+    /**
+     * A data output stream collecting what is written in a growable array, without the synchronisation of
+     * {@link DataOutputStream} and {@link ByteArrayOutputStream}; for use by one thread.
+     */
+    private static final class ChunkDataOutputStream extends DataOutputStream {
+        ChunkDataOutputStream() {
+            super(new GrowableBuffer());
+        }
+
+        @Override
+        public void write(int b) {
+            ((GrowableBuffer) out).write(b);
+            written++;
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+            ((GrowableBuffer) out).write(b, off, len);
+            written += len;
+        }
+
+        void reset() {
+            ((GrowableBuffer) out).length = 0;
+            written = 0;
+        }
+
+        byte[] buffer() {
+            return ((GrowableBuffer) out).bytes;
+        }
+
+        int length() {
+            return ((GrowableBuffer) out).length;
+        }
+    }
+
+    private static final class GrowableBuffer extends OutputStream {
+        @Override
+        public void write(int b) {
+            ensureCapacity(length + 1);
+            bytes[length++] = (byte) b;
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+            ensureCapacity(length + len);
+            System.arraycopy(b, off, bytes, length, len);
+            length += len;
+        }
+
+        private void ensureCapacity(int capacity) {
+            if (capacity > bytes.length) {
+                bytes = Arrays.copyOf(bytes, Math.max(capacity, bytes.length * 2));
+            }
+        }
+
+        byte[] bytes = new byte[65536];
+        int length;
+    }
+
+    private static final ThreadLocal<ChunkDataBuffers> CHUNK_DATA_BUFFERS = ThreadLocal.withInitial(ChunkDataBuffers::new);
 
     /** Write chunk data compressed by {@link #compressChunkData(ChunkDataWriter)}. */
     public void writeCompressedChunk(int x, int z, byte[] data) throws IOException {
