@@ -102,6 +102,7 @@ public final class Material implements Serializable {
         modded = (namespace != MINECRAFT);
         // TODO make this dynamic:
         leafBlock = simpleName.endsWith("_leaves");
+        distance = numericProperty(identity, MC_DISTANCE);
         // TODO make this dynamic:
         sustainsLeaves = simpleName.endsWith("_log") || simpleName.endsWith("_wood")
                 || simpleName == MC_CRIMSON_HYPHAE || simpleName == MC_CRIMSON_STEM
@@ -246,6 +247,7 @@ public final class Material implements Serializable {
         modded = (namespace != MINECRAFT);
         // TODO make this dynamic:
         leafBlock = simpleName.endsWith("_leaves");
+        distance = numericProperty(identity, MC_DISTANCE);
         // TODO make this dynamic:
         sustainsLeaves = simpleName.endsWith("_log") || simpleName.endsWith("_wood")
                 || simpleName == MC_CRIMSON_HYPHAE || simpleName == MC_CRIMSON_STEM
@@ -1383,6 +1385,20 @@ public final class Material implements Serializable {
         return identity.toString() + ((blockType != -1) ? (" (id=" + blockType + "; data=" + data + ")") : "");
     }
 
+    /** The value of a property of an identity as a non negative number, or -1 if it is not set or not such a number. */
+    private static int numericProperty(Identity identity, String property) {
+        final String value = (identity.properties != null) ? identity.properties.get(property) : null;
+        if (value == null) {
+            return -1;
+        }
+        try {
+            final int number = Integer.parseInt(value);
+            return (number >= 0) ? number : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     private Object readResolve() throws ObjectStreamException {
         // If identity is not set this is a legacy material with only a block ID
         // and data value, so in that case return the corresponding legacy
@@ -1617,6 +1633,12 @@ public final class Material implements Serializable {
      * The material should be treated as a leaf block for the purposes of leaf decay calculations.
      */
     public final transient boolean leafBlock;
+
+    /**
+     * The value of the {@code distance} property, which leaf blocks have, as a number; or -1 if the property is not set
+     * or is not a number. Taken once, as the light calculation asks for it for every leaf block it visits.
+     */
+    public final transient int distance;
 
     /**
      * Whether the material should keep connected leaf blocks from decaying for the purposes of leaf decay calculations.

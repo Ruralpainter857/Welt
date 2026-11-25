@@ -334,7 +334,7 @@ public class BlockPropertiesCalculator {
         boolean changedBlock = false;
         Material material = chunk.getMaterial(xInChunk, y, zInChunk);
         if (leafDistance && material.leafBlock) {
-            final int currentDistance = material.getProperty(DISTANCE, 8);
+            final int currentDistance = (material.distance >= 0) ? material.distance : material.getProperty(DISTANCE, 8);
             final int distance = Math.min(currentDistance, calculateDistance(chunk, x, y, z));
             if (distance != currentDistance) {
                 material = material.withProperty(DISTANCE, distance);
@@ -802,6 +802,8 @@ public class BlockPropertiesCalculator {
         }
         if (material.sustainsLeaves) {
             return 1;
+        } else if (material.leafBlock && (material.distance >= 0)) {
+            return material.distance + 1;
         } else if (material.leafBlock && material.isPropertySet(MC_DISTANCE)) {
             return material.getProperty(DISTANCE) + 1;
         } else {
