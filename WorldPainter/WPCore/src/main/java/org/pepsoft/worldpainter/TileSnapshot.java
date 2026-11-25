@@ -47,7 +47,7 @@ public final class TileSnapshot extends Tile {
                     heightMap = TileHistoryStorage.read(snapshot.getBuffer(HEIGHTMAP_BUFFER_KEY));
                     break;
                 case TALL_HEIGHTMAP:
-                    tallHeightMap = TileHistoryStorage.read(snapshot.getBuffer(TALL_HEIGHTMAP_BUFFER_KEY));
+                    tallHeights = TileHistoryStorage.read(snapshot.getBuffer(TALL_HEIGHTMAP_BUFFER_KEY));
                     break;
                 case TERRAIN:
                     terrain = TileHistoryStorage.read(snapshot.getBuffer(TERRAIN_BUFFER_KEY));

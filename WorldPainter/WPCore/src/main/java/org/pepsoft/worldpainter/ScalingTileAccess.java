@@ -153,7 +153,7 @@ final class ScalingTileAccess {
                     final int start = buffer.getInt(TABLE + 16);
                     for (int y = y1; y <= y2; y++) for (int x = x1; x <= x2; x++) {
                         final int src = (x & 127) + (y & 127) * 128, dst = x - minX + (y - minY) * width;
-                        buffer.putFloat(start + dst * 4, (tall ? heights.tallHeightMap[src] : heights.heightMap[src] & 65535) / 256f + heights.getMinHeight());
+                        buffer.putFloat(start + dst * 4, (tall ? heights.tallHeights.get(src) : heights.heightMap[src] & 65535) / 256f + heights.getMinHeight());
                     }
                 }
                 for (int p = 1; p < count; p++) {

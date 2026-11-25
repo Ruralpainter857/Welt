@@ -39,7 +39,9 @@ final class TileHistoryStorage {
         // Utility class
     }
 
-    /** Wrap a grid array (short[], int[] or byte[] of one value per cell) for the undo manager. */
+    /**
+     * Wrap a grid array (short[], int[] or byte[] of one value per cell, or an {@link IntGrid}) for the undo manager.
+     */
     static Object wrapGrid(Object array, boolean shared) {
         return ENABLED ? new GridVersion(array, ! shared, null) : array;
     }
@@ -49,7 +51,7 @@ final class TileHistoryStorage {
      * manager without restoring it. Only for use while compact history is {@link #ENABLED enabled}.
      */
     static Object wrapParkedGrid(ParkedPlane plane, Object copy) {
-        final GridVersion version = new GridVersion(copy, true, null);
+        final GridVersion version = new GridVersion(copy, true, null, plane.isGrid());
         version.parked = plane;
         return version;
     }
@@ -237,7 +239,9 @@ final class TileHistoryStorage {
 
     /** One cell of a grid array, unsigned for byte and short cells. */
     static int cell(Object array, int index) {
-        if (array instanceof int[] ints) {
+        if (array instanceof IntGrid grid) {
+            return grid.get(index);
+        } else if (array instanceof int[] ints) {
             return ints[index];
         } else if (array instanceof short[] shorts) {
             return shorts[index] & 0xffff;
@@ -248,9 +252,18 @@ final class TileHistoryStorage {
 
     static final class GridVersion implements org.pepsoft.util.undo.Cloneable<GridVersion> {
         GridVersion(Object array, boolean owned, GridVersion parent) {
+            this(array, owned, parent, array instanceof IntGrid);
+        }
+
+        /**
+         * @param grid Whether the tile keeps this buffer in an {@link IntGrid}, which the version then hands out, while
+         *     its history is kept in arrays like that of any other buffer.
+         */
+        GridVersion(Object array, boolean owned, GridVersion parent, boolean grid) {
             this.array = array;
             this.owned = owned;
             this.parent = (parent != null) ? new WeakReference<>(parent) : null;
+            this.grid = grid;
         }
 
         synchronized Object read() {
@@ -262,10 +275,15 @@ final class TileHistoryStorage {
             }
             Object result = (inflated != null) ? inflated.get() : null;
             if (result == null) {
-                result = assembleHistory();
+                result = handedOut(assembleHistory());
                 inflated = new WeakReference<>(result);
             }
             return result;
+        }
+
+        /** The cells of the history in the form the tile keeps them in. */
+        private Object handedOut(Object cells) {
+            return (grid && (cells instanceof int[] ints)) ? IntGrid.of(ints) : cells;
         }
 
         /**
@@ -324,7 +342,8 @@ final class TileHistoryStorage {
             discardParked();
             final Object source = (array != null) ? array : ((inflated != null) ? inflated.get() : null);
             // A history version nobody is reading is assembled straight into the copy
-            final GridVersion copy = new GridVersion((source != null) ? Pages.copy(source) : assembleHistory(), true, this);
+            final GridVersion copy = new GridVersion((source != null) ? Pages.copy(source) : handedOut(assembleHistory()), true,
+                    this, grid);
             if ((array != null) && Pages.pageable(array)) {
                 // This version becomes history
                 makeHistory((parent != null) ? parent.get() : null);
@@ -356,6 +375,9 @@ final class TileHistoryStorage {
                     }
                 }
             }
+            // The history is kept in arrays, whatever the tile keeps the editable cells in
+            final Object array = Pages.plain(this.array);
+            previousContent = Pages.plain(previousContent);
             length = Pages.length(array);
             final Object[] candidate = (previousBase != null)
                     ? Pages.paginateOverPrevious(array, previousPages, previousContent)
@@ -438,6 +460,7 @@ final class TileHistoryStorage {
         private int length;
         private WeakReference<Object> inflated;
         private final WeakReference<GridVersion> parent;
+        private final boolean grid;
     }
 
     static final class LayerDataVersion implements org.pepsoft.util.undo.Cloneable<LayerDataVersion> {
@@ -894,8 +917,15 @@ final class TileHistoryStorage {
             return array;
         }
 
+        /** The cells of a grid buffer as an array: the array itself, or a copy of the cells of an {@link IntGrid}. */
+        static Object plain(Object cells) {
+            return (cells instanceof IntGrid grid) ? grid.toArray() : cells;
+        }
+
         static Object copy(Object array) {
-            if (array instanceof short[] values) {
+            if (array instanceof IntGrid grid) {
+                return grid.duplicate();
+            } else if (array instanceof short[] values) {
                 return values.clone();
             } else if (array instanceof byte[] values) {
                 return values.clone();
@@ -959,7 +989,9 @@ final class TileHistoryStorage {
         }
 
         static int byteSize(Object array) {
-            if (array instanceof short[] values) {
+            if (array instanceof IntGrid) {
+                return IntGrid.CELLS * 4;
+            } else if (array instanceof short[] values) {
                 return values.length * 2;
             } else if (array instanceof int[] values) {
                 return values.length * 4;
@@ -969,7 +1001,9 @@ final class TileHistoryStorage {
         }
 
         static int length(Object array) {
-            if (array instanceof short[] values) {
+            if (array instanceof IntGrid) {
+                return IntGrid.CELLS;
+            } else if (array instanceof short[] values) {
                 return values.length;
             } else if (array instanceof byte[] values) {
                 return values.length;

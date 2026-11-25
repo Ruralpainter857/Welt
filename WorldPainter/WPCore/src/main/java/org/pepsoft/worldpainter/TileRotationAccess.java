@@ -72,7 +72,7 @@ final class TileRotationAccess {
         descriptor(buffer, 0, 128, tall ? 32 : 16, offset);
         buffer.position(offset);
         if (tall) {
-            buffer.asIntBuffer().put(source.tallHeightMap);
+            source.tallHeights.copyTo(buffer.asIntBuffer());
         } else {
             buffer.asShortBuffer().put(source.heightMap);
         }
@@ -116,8 +116,8 @@ final class TileRotationAccess {
                 source.getMinHeight(), source.getMaxHeight(), false);
         buffer.position(16 + count * 16);
         if (tall) {
-            target.tallHeightMap = new int[CELLS];
-            buffer.asIntBuffer().get(target.tallHeightMap);
+            target.tallHeights = IntGrid.zeroed();
+            target.tallHeights.copyFrom(buffer.asIntBuffer());
             buffer.position(buffer.position() + CELLS * 4);
         } else {
             target.heightMap = new short[CELLS];

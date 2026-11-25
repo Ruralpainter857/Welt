@@ -5361,6 +5361,46 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
     }
 }
 
+/// The statistics of the heights of a tall tile kept in native memory, read in
+/// place at `address`.
+///
+/// # Safety
+/// `address` points to the 16384 cells of a live grid, which its tile keeps
+/// reachable and unchanged for the duration of the call.
+#[no_mangle]
+pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeGridHeightStatistics(
+    env: *mut JNIEnv,
+    _class: jclass,
+    address: jlong,
+    max_raw: jint,
+    mode: jint,
+) -> jlong {
+    let mut output = welt_core::height_statistics::UNAVAILABLE;
+    let status = unsafe {
+        jni_catch(env, || {
+            if address == 0 || !(0..=2).contains(&mode) {
+                return WeltError::IllegalArgument as jint;
+            }
+            let cells = slice::from_raw_parts(
+                address as *const i32,
+                welt_core::height_statistics::AREA,
+            );
+            match welt_core::height_statistics::tall_bounds(cells, max_raw, mode as u32) {
+                Some(value) => {
+                    output = value;
+                    WeltError::Ok as jint
+                }
+                None => WeltError::IllegalArgument as jint,
+            }
+        })
+    };
+    if status == WeltError::Ok as jint {
+        output
+    } else {
+        welt_core::height_statistics::UNAVAILABLE
+    }
+}
+
 /// # Safety
 /// Exactly one primitive height array is supplied by the typed Java bridge and remains locked by Tile.
 #[no_mangle]

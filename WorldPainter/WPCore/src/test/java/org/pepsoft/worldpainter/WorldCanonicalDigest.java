@@ -115,6 +115,8 @@ final class WorldCanonicalDigest {
                 synchronized (tile) {
                     tile.ensureAllReadable();
                     hash = digestFields(object, type, path, hash);
+                    // Kept in native memory, and saved as the int[] of the serialised form
+                    hash = mix(hash, digest((tile.tallHeights != null) ? tile.tallHeights.toArray() : null, path + ".tallHeights"));
                 }
             } else {
                 hash = digestFields(object, type, path, hash);

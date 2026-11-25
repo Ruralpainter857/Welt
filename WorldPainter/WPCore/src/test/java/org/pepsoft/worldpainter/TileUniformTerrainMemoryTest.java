@@ -249,9 +249,9 @@ public class TileUniformTerrainMemoryTest {
         initializeGeneratedTile(first, heights, integerHeights, 0);
         initializeGeneratedTile(second, heights, integerHeights, 0);
 
-        assertSame(first.tallHeightMap, second.tallHeightMap);
+        assertSame(first.tallHeights, second.tallHeights);
         first.setHeight(20, 30, 71.5f);
-        assertNotSame(first.tallHeightMap, second.tallHeightMap);
+        assertNotSame(first.tallHeights, second.tallHeights);
         assertEquals(71.5f, first.getHeight(20, 30), 0.0f);
         assertEquals(64.25f, second.getHeight(20, 30), 0.0f);
     }
@@ -280,7 +280,7 @@ public class TileUniformTerrainMemoryTest {
         }
 
         assertSame(loaded[0].heightMap, loaded[1].heightMap);
-        assertSame(loaded[2].tallHeightMap, loaded[3].tallHeightMap);
+        assertSame(loaded[2].tallHeights, loaded[3].tallHeights);
         loaded[0].setHeight(4, 5, 37.0f);
         loaded[2].setHeight(4, 5, 37.0f);
         assertEquals(37.0f, loaded[0].getHeight(4, 5), 0.0f);
@@ -297,13 +297,13 @@ public class TileUniformTerrainMemoryTest {
         first.register(undoManager);
         second.register(undoManager);
         undoManager.armSavePoint();
-        assertSame(first.tallHeightMap, second.tallHeightMap);
+        assertSame(first.tallHeights, second.tallHeights);
         assertSame(first.tallWaterLevel, second.tallWaterLevel);
 
         first.setHeight(3, 5, 73.0f);
         first.setWaterLevel(3, 5, 81);
 
-        assertNotSame(first.tallHeightMap, second.tallHeightMap);
+        assertNotSame(first.tallHeights, second.tallHeights);
         assertNotSame(first.tallWaterLevel, second.tallWaterLevel);
         assertEquals(73.0f, first.getHeight(3, 5), 0.0f);
         assertEquals(0.0f, second.getHeight(3, 5), 0.0f);
@@ -428,7 +428,7 @@ public class TileUniformTerrainMemoryTest {
         try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
             loaded = (Tile[]) input.readObject();
         }
-        assertSame(loaded[0].tallHeightMap, loaded[1].tallHeightMap);
+        assertSame(loaded[0].tallHeights, loaded[1].tallHeights);
         assertSame(loaded[0].tallWaterLevel, loaded[1].tallWaterLevel);
 
         loaded[0].setHeight(4, 5, 37.0f);

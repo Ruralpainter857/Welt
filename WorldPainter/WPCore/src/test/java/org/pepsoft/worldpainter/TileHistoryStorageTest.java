@@ -261,7 +261,7 @@ public class TileHistoryStorageTest {
 
     /** A height as stored in a tall height map history version. */
     private static float readHeight(TileHistoryStorage.GridVersion version, int x, int y) {
-        return ((int[]) version.read())[x | (y << 7)] / 256f - 64;
+        return TileHistoryStorage.cell(version.read(), x | (y << 7)) / 256f - 64;
     }
 
     private static Object[] pages(TileHistoryStorage.GridVersion version) {

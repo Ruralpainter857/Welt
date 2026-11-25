@@ -778,7 +778,7 @@ public class TileStorageTest {
         assertEquals(expected.getMinHeight(), actual.getMinHeight());
         assertEquals(expected.getMaxHeight(), actual.getMaxHeight());
         assertArrayEquals(expected.heightMap, actual.heightMap);
-        assertArrayEquals(expected.tallHeightMap, actual.tallHeightMap);
+        assertArrayEquals((expected.tallHeights != null) ? expected.tallHeights.toArray() : null, (actual.tallHeights != null) ? actual.tallHeights.toArray() : null);
         assertArrayEquals(expected.terrain, actual.terrain);
         assertArrayEquals(expected.waterLevel, actual.waterLevel);
         assertArrayEquals(expected.tallWaterLevel, actual.tallWaterLevel);
@@ -813,7 +813,7 @@ public class TileStorageTest {
         final java.io.ObjectInputStream in = new java.io.ObjectInputStream(
                 new java.io.ByteArrayInputStream(serialize(paintedTile(11, 320))));
         final Tile tile = (Tile) in.readObject();
-        final java.lang.ref.WeakReference<int[]> heights = new java.lang.ref.WeakReference<>(tile.tallHeightMap);
+        final java.lang.ref.WeakReference<IntGrid> heights = new java.lang.ref.WeakReference<>(tile.tallHeights);
         assertNotNull(heights.get());
         tile.parkPlanes(0);
         for (int attempt = 0; (attempt < 50) && (heights.get() != null); attempt++) {

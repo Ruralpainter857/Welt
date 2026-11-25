@@ -57,7 +57,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         if (init) {
             if (tall) {
-                tallHeightMap = DEFAULT_TALL_HEIGHTMAP_BUFFER;
+                tallHeights = DEFAULT_TALL_HEIGHTMAP_BUFFER;
                 tallWaterLevel = DEFAULT_TALL_WATERLEVEL_BUFFER;
             } else {
                 heightMap = DEFAULT_HEIGHTMAP_BUFFER;
@@ -132,7 +132,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                         tall = false;
                         for (int x = 0; x < TILE_SIZE; x++) {
                             for (int y = 0; y < TILE_SIZE; y++) {
-                                setHeight(x, y, clamp(heightTransform.transformHeight(tallHeightMap[x | (y << TILE_SIZE_BITS)] / 256f + oldMinHeight)));
+                                setHeight(x, y, clamp(heightTransform.transformHeight(tallHeights.get(x | (y << TILE_SIZE_BITS)) / 256f + oldMinHeight)));
                                 setWaterLevel(x, y, clamp(heightTransform.transformHeight(tallWaterLevel[x | (y << TILE_SIZE_BITS)] + oldMinHeight)));
                             }
                         }
@@ -144,14 +144,14 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                             writeableBuffers.remove(TALL_HEIGHTMAP);
                             writeableBuffers.remove(TALL_WATERLEVEL);
                         }
-                        tallHeightMap = null;
+                        tallHeights = null;
                         tallWaterLevel = null;
                     } else {
                         // Going from not tall to tall
-                        tallHeightMap = new int[TILE_SIZE * TILE_SIZE];
+                        tallHeights = IntGrid.zeroed();
                         tallWaterLevel = new short[TILE_SIZE * TILE_SIZE];
                         if (undoManager != null) {
-                            addUndoGrid(TALL_HEIGHTMAP_BUFFER_KEY, tallHeightMap, false);
+                            addUndoGrid(TALL_HEIGHTMAP_BUFFER_KEY, tallHeights, false);
                             addUndoGrid(TALL_WATERLEVEL_BUFFER_KEY, tallWaterLevel, false);
                             readableBuffers.add(TALL_HEIGHTMAP);
                             readableBuffers.add(TALL_WATERLEVEL);
@@ -205,7 +205,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     public synchronized float getHeight(int x, int y) {
         if (tall) {
             ensureReadable(TALL_HEIGHTMAP);
-            return tallHeightMap[x | (y << TILE_SIZE_BITS)] / 256f + minHeight;
+            return tallHeights.get(x | (y << TILE_SIZE_BITS)) / 256f + minHeight;
         } else {
             ensureReadable(HEIGHTMAP);
             return (heightMap[x | (y << TILE_SIZE_BITS)] & 0xFFFF) / 256f + minHeight;
@@ -215,17 +215,20 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     /** Snapshot storage words under one lock without changing undo or notification state. */
     synchronized void copyRawImageHeights(java.nio.IntBuffer destination) {
         if (destination.remaining() != TILE_SIZE * TILE_SIZE) throw new IllegalArgumentException("Expected one tile plane");
-        if (tall) destination.put((int[]) readGrid(TALL_HEIGHTMAP));
+        if (tall) {
+            final IntGrid heights = (IntGrid) readGrid(TALL_HEIGHTMAP);
+            for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) destination.put(heights.get(i));
+        }
         else for (short value : (short[]) readGrid(HEIGHTMAP)) destination.put(value & 0xffff);
     }
 
     /** Copies the rounded heights in storage order, under a single lock. */
     public synchronized void copyQuantisedHeights(int[] destination) {
         if (destination.length != TILE_SIZE * TILE_SIZE) throw new IllegalArgumentException("Expected one height per cell");
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int i = 0; i < destination.length; i++) {
-            destination[i] = Math.round((tall ? tallHeightMap[i] : heightMap[i] & 0xffff) / 256f + minHeight);
+            destination[i] = Math.round((tall ? tallHeights.get(i) : heightMap[i] & 0xffff) / 256f + minHeight);
         }
     }
 
@@ -314,13 +317,13 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     synchronized void copyHeightRegion(int x, int y, int width, int height,
                                      float[] destination, int offset, int columnStride) {
         checkHeightRegion(x, y, width, height, destination.length, offset, columnStride);
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int dx = 0; dx < width; dx++) {
             for (int dy = 0; dy < height; dy++) {
                 final int index = (x + dx) | ((y + dy) << TILE_SIZE_BITS);
                 destination[offset + dx * columnStride + dy] = tall
-                        ? tallHeightMap[index] / 256f + minHeight
+                        ? tallHeights.get(index) / 256f + minHeight
                         : (heightMap[index] & 0xffff) / 256f + minHeight;
             }
         }
@@ -335,7 +338,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         ensureReadable(tall ? TALL_WATERLEVEL : WATERLEVEL);
         ByteBuffer buffer = VerticalResizeAccess.prepare(minHeight, newMin, newMax, tall, newTall, transform);
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
-            buffer.putInt(48 + i * 8, tall ? tallHeightMap[i] : heightMap[i] & 0xffff);
+            buffer.putInt(48 + i * 8, tall ? tallHeights.get(i) : heightMap[i] & 0xffff);
             buffer.putInt(52 + i * 8, tall
                     ? (newTall ? tallWaterLevel[i] & 0xffff : tallWaterLevel[i]) : waterLevel[i] & 0xff);
         }
@@ -349,10 +352,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             BufferKey<?> oldHeightKey = tall ? TALL_HEIGHTMAP_BUFFER_KEY : HEIGHTMAP_BUFFER_KEY;
             BufferKey<?> oldWaterKey = tall ? TALL_WATERLEVEL_BUFFER_KEY : WATERLEVEL_BUFFER_KEY;
             if (newTall) {
-                tallHeightMap = new int[TILE_SIZE * TILE_SIZE];
+                tallHeights = IntGrid.zeroed();
                 tallWaterLevel = new short[TILE_SIZE * TILE_SIZE];
                 if (undoManager != null) {
-                    addUndoGrid(TALL_HEIGHTMAP_BUFFER_KEY, tallHeightMap, false);
+                    addUndoGrid(TALL_HEIGHTMAP_BUFFER_KEY, tallHeights, false);
                     addUndoGrid(TALL_WATERLEVEL_BUFFER_KEY, tallWaterLevel, false);
                 }
             } else {
@@ -374,13 +377,13 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 writeableBuffers.add(newTall ? TALL_WATERLEVEL : WATERLEVEL);
             }
             if (newTall) { heightMap = null; waterLevel = null; }
-            else { tallHeightMap = null; tallWaterLevel = null; }
+            else { tallHeights = null; tallWaterLevel = null; }
             tall = newTall;
         }
         minHeight = newMin; maxHeight = newMax; maxY = newMax - 1;
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
             if (tall) {
-                tallHeightMap[i] = buffer.getInt(48 + i * 8);
+                tallHeights.set(i, buffer.getInt(48 + i * 8));
                 tallWaterLevel[i] = (short) buffer.getInt(52 + i * 8);
             } else {
                 heightMap[i] = (short) buffer.getInt(48 + i * 8);
@@ -410,7 +413,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
             int ordinal = terrain[i] & 0xff;
             if (ordinal >= scratch.biomes.length || scratch.biomes[ordinal] < 0 || scratch.biomes[ordinal] > 255) return false;
-            int raw = tall ? tallHeightMap[i] : heightMap[i] & 0xffff;
+            int raw = tall ? tallHeights.get(i) : heightMap[i] & 0xffff;
             int water = (tall ? tallWaterLevel[i] & 0xffff : waterLevel[i] & 0xff) + minHeight;
             int flags = (frost != null && frost.get(i) ? 1 : 0) | (river != null && river.get(i) ? 2 : 0)
                     | (nibblePresent(swamp, i) ? 4 : 0) | (nibblePresent(jungle, i) ? 8 : 0)
@@ -466,7 +469,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                         }
                         final int index = (x + dx) | ((y + dy) << TILE_SIZE_BITS);
                         if (tall) {
-                            tallHeightMap[index] = (int) ((source[input] - minHeight) * 256);
+                            tallHeights.set(index, (int) ((source[input] - minHeight) * 256));
                         } else {
                             heightMap[index] = (short) ((source[input] - minHeight) * 256);
                         }
@@ -485,11 +488,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (eventInhibitionCounter == 0) throw new IllegalStateException("Bulk height brushing requires inhibited events");
         ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
         HeightBrushAccess.Scratch result = HeightBrushAccess.edit(minHeight, x, y, width, height, strengths, offset, stride,
-                mode, value, minClamp, maxClamp, tall ? null : heightMap, tall ? tallHeightMap : null);
+                mode, value, minClamp, maxClamp, tall ? null : heightMap, tall ? tallHeights : null);
         if (result != null) {
             if (result.buffer.getInt(32) != 0) {
                 ensureWriteable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
-                if (tall) result.copy(tallHeightMap); else result.copy(heightMap);
+                if (tall) result.copy(tallHeights); else result.copy(heightMap);
                 heightMapChanged();
             }
             return;
@@ -511,11 +514,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (eventInhibitionCounter == 0) throw new IllegalStateException("Mountain editing requires inhibited events");
         ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
         MountainAccess.Scratch result = minHeight != min ? null : MountainAccess.edit(this.x, this.y, min, range, x, y, width, height,
-                forces, offset, stride, peak, factor, inverse, tall ? null : heightMap, tall ? tallHeightMap : null);
+                forces, offset, stride, peak, factor, inverse, tall ? null : heightMap, tall ? tallHeights : null);
         if (result != null) {
             if (result.buffer.getInt(32) != 0) {
                 ensureWriteable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
-                if (tall) result.copy(tallHeightMap); else result.copy(heightMap);
+                if (tall) result.copy(tallHeights); else result.copy(heightMap);
                 heightMapChanged();
             }
             return;
@@ -541,13 +544,13 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private void copyRiverPlanes(int x, int y, int width, int height, ByteBuffer data, int offset, int stride, int area,
                                  int roundedBase, int waterBase) {
         checkHeightRegion(x, y, width, height, area, offset, stride);
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         final short[] tallWaterLevel = tall ? (short[]) readGrid(TALL_WATERLEVEL) : null;
         final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
         for (int dx = 0; dx < width; dx++) for (int dy = 0; dy < height; dy++) {
             int cell = (x + dx) | ((y + dy) << TILE_SIZE_BITS), i = offset + dx * stride + dy;
-            float heightValue = (tall ? tallHeightMap[cell] : heightMap[cell] & 0xffff) / 256f + minHeight;
+            float heightValue = (tall ? tallHeights.get(cell) : heightMap[cell] & 0xffff) / 256f + minHeight;
             data.putFloat(64 + i * 4, heightValue);
             if (roundedBase >= 0) data.putInt(roundedBase + i * 4, Math.round(heightValue));
             data.putInt(waterBase + i * 4, (tall ? tallWaterLevel[cell] & 0xffff : waterLevel[cell] & 255) + minHeight);
@@ -618,10 +621,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     /** Copies the quantised heights under a single lock, without exposing the internal storage. */
     synchronized void copyHeightFlood(ByteBuffer data) {
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++)
-            data.putInt(64 + i * 4, Math.round((tall ? tallHeightMap[i] : heightMap[i] & 65535) / 256f + minHeight));
+            data.putInt(64 + i * 4, Math.round((tall ? tallHeights.get(i) : heightMap[i] & 65535) / 256f + minHeight));
     }
 
     /** Writes a constant level in bulk, with the same conversions as setHeight. */
@@ -636,7 +639,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
             if ((data.get(flagsBase + i) & 1) == 0) continue;
             if (!changed) { ensureWriteable(tall ? TALL_HEIGHTMAP : HEIGHTMAP); changed = true; }
-            if (tall) tallHeightMap[i] = raw; else heightMap[i] = (short) raw;
+            if (tall) tallHeights.set(i, raw); else heightMap[i] = (short) raw;
         }
         if (changed) heightMapChanged();
     }
@@ -655,7 +658,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     /** Copies the three planes the flood fill needs under a single lock. */
     synchronized void copyFluidFlood(ByteBuffer data, int offset, int stride, int area) {
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         final short[] tallWaterLevel = tall ? (short[]) readGrid(TALL_WATERLEVEL) : null;
         final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
@@ -663,7 +666,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         BitSet lava = bitLayerData.get(FloodWithLava.INSTANCE);
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
             int cell = x | y << 7, i = offset + x + y * stride;
-            data.putInt(64 + i * 4, Math.round((tall ? tallHeightMap[cell] : heightMap[cell] & 65535) / 256f + minHeight))
+            data.putInt(64 + i * 4, Math.round((tall ? tallHeights.get(cell) : heightMap[cell] & 65535) / 256f + minHeight))
                     .putInt(64 + area * 4 + i * 4, (tall ? tallWaterLevel[cell] & 65535 : waterLevel[cell] & 255) + minHeight)
                     .put(64 + area * 8 + i, (byte) (lava != null && lava.get(cell) ? 1 : 0));
         }
@@ -720,7 +723,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             if ((flags & 1) != 0) {
                 if (!heights) { ensureWriteable(tall ? TALL_HEIGHTMAP : HEIGHTMAP); heights = true; }
                 int raw = (int) ((data.getFloat(64 + input * 4) - minHeight) * 256);
-                if (tall) tallHeightMap[cell] = raw; else heightMap[cell] = (short) raw;
+                if (tall) tallHeights.set(cell, raw); else heightMap[cell] = (short) raw;
             }
             if ((flags & 2) != 0) {
                 if (!waters) { ensureWriteable(tall ? TALL_WATERLEVEL : WATERLEVEL); waters = true; }
@@ -745,11 +748,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     synchronized void copyErosionRegion(int x, int y, int width, int height, ByteBuffer buffer, int offset, int stride, int types) {
         checkHeightRegion(x, y, width, height, (types - 32) / 4, offset, stride);
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int dx = 0; dx < width; dx++) for (int dy = 0; dy < height; dy++) {
             int cell = (x + dx) | ((y + dy) << TILE_SIZE_BITS), i = offset + dx * stride + dy;
-            buffer.putInt(32 + i * 4, tall ? tallHeightMap[cell] : heightMap[cell] & 0xffff);
+            buffer.putInt(32 + i * 4, tall ? tallHeights.get(cell) : heightMap[cell] & 0xffff);
             buffer.put(types + i, (byte) (tall ? 2 : 1));
         }
     }
@@ -772,7 +775,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 if ((flags & 1) != 0) {
                     if (!heightsChanged) { ensureWriteable(tall ? TALL_HEIGHTMAP : HEIGHTMAP); heightsChanged = true; }
                     int raw = (int) ((data.getFloat(32 + input * 4) - minHeight) * 256);
-                    if (tall) tallHeightMap[cell] = raw; else heightMap[cell] = (short) raw;
+                    if (tall) tallHeights.set(cell, raw); else heightMap[cell] = (short) raw;
                 }
                 if ((flags & 2) != 0) {
                     if (!terrainsChanged) { ensureWriteable(TERRAIN); terrainsChanged = true; }
@@ -786,11 +789,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     synchronized void copyHeightRegionDirect(int x, int y, int width, int height, java.nio.FloatBuffer output, int offset, int stride) {
         checkHeightRegion(x, y, width, height, output.limit(), offset, stride);
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         for (int dx = 0; dx < width; dx++) for (int dy = 0; dy < height; dy++) {
             int cell = (x + dx) | ((y + dy) << TILE_SIZE_BITS);
-            output.put(offset + dx * stride + dy, (tall ? tallHeightMap[cell] : heightMap[cell] & 0xffff) / 256f + minHeight);
+            output.put(offset + dx * stride + dy, (tall ? tallHeights.get(cell) : heightMap[cell] & 0xffff) / 256f + minHeight);
         }
     }
 
@@ -808,7 +811,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 if (buffer.get(mask + i) == 0) continue;
                 if (!changed) { ensureWriteable(tall ? TALL_HEIGHTMAP : HEIGHTMAP); changed = true; }
                 int cell = (x + dx) | ((y + dy) << TILE_SIZE_BITS), value = buffer.getInt(dataOffset + i * 4);
-                if (tall) tallHeightMap[cell] = value; else heightMap[cell] = (short) value;
+                if (tall) tallHeights.set(cell, value); else heightMap[cell] = (short) value;
             }
         }
         if (changed) heightMapChanged();
@@ -846,10 +849,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         final byte[] terrain = (terrainOrdinals != null) ? (byte[]) readGrid(TERRAIN) : null;
         if (tall) {
-            final int[] tallHeightMap = (int[]) readGrid(TALL_HEIGHTMAP);
+            final IntGrid tallHeights = (IntGrid) readGrid(TALL_HEIGHTMAP);
             final short[] tallWaterLevel = (short[]) readGrid(TALL_WATERLEVEL);
             for (int index = 0; index < area; index++) {
-                final int raw = tallHeightMap[index];
+                final int raw = tallHeights.get(index);
                 final float height = raw / 256f + minHeight;
                 heights[index] = height;
                 intHeights[index] = roundedRenderHeight(raw);
@@ -892,7 +895,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         synchronized (this) {
             if (tall) {
                 ensureWriteable(TALL_HEIGHTMAP);
-                tallHeightMap[x | (y << TILE_SIZE_BITS)] = (int) ((height - minHeight) * 256);
+                tallHeights.set(x | (y << TILE_SIZE_BITS), (int) ((height - minHeight) * 256));
             } else {
                 ensureWriteable(HEIGHTMAP);
                 heightMap[x | (y << TILE_SIZE_BITS)] = (short) ((height - minHeight) * 256);
@@ -917,7 +920,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
             if (active[i] == 0) continue;
             final int raw = (int) ((buffer.getFloat(heightOutput + i * 4) - minHeight) * 256);
-            if (tall) { tallHeightMap[i] = raw; tallWaterLevel[i] = (short) (water[i] - minHeight); }
+            if (tall) { tallHeights.set(i, raw); tallWaterLevel[i] = (short) (water[i] - minHeight); }
             else { heightMap[i] = (short) raw; waterLevel[i] = (byte) (water[i] - minHeight); }
             terrain[i] = terrains[i];
         }
@@ -1016,7 +1019,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 } else {
                     for (int i = 0; i < heights.length; i++) {
                         final int rawHeight = (int) ((heights[i] - minHeight) * 256);
-                        tallHeightMap[i] = rawHeight;
+                        tallHeights.set(i, rawHeight);
                         if (!sharedWater) {
                             tallWaterLevel[i] = rawWaterLevel;
                         }
@@ -1201,7 +1204,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     public synchronized int getRawHeight(int x, int y) {
         if (tall) {
             ensureReadable(TALL_HEIGHTMAP);
-            return tallHeightMap[x | (y << TILE_SIZE_BITS)];
+            return tallHeights.get(x | (y << TILE_SIZE_BITS));
         } else {
             ensureReadable(HEIGHTMAP);
             return (heightMap[x | (y << TILE_SIZE_BITS)] & 0xFFFF);
@@ -1209,16 +1212,21 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized int getLowestRawHeight() {
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         if (getClass() == Tile.class && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
-            long nativeBounds = NativeSlices.heightStatistics(tall ? null : heightMap, tall ? tallHeightMap : null,
-                    (maxHeight - 1 - minHeight) * 256, 1);
+            final long nativeBounds = tall
+                    ? NativeSlices.gridHeightStatistics(tallHeights.address(), (maxHeight - 1 - minHeight) * 256, 1)
+                    : NativeSlices.heightStatistics(heightMap, null, (maxHeight - 1 - minHeight) * 256, 1);
+            if (tall) {
+                tallHeights.keepAlive();
+            }
             if (nativeBounds != Long.MIN_VALUE) { return (int) nativeBounds; }
         }
         int lowestRawHeight = Integer.MAX_VALUE;
         if (tall) {
-            for (int height: tallHeightMap) {
+            for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
+                final int height = tallHeights.get(i);
                 if (height < lowestRawHeight) {
                     lowestRawHeight = height;
                 }
@@ -1240,17 +1248,22 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized int getHighestRawHeight() {
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         if (getClass() == Tile.class && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
-            long nativeBounds = NativeSlices.heightStatistics(tall ? null : heightMap, tall ? tallHeightMap : null,
-                    (maxHeight - 1 - minHeight) * 256, 2);
+            final long nativeBounds = tall
+                    ? NativeSlices.gridHeightStatistics(tallHeights.address(), (maxHeight - 1 - minHeight) * 256, 2)
+                    : NativeSlices.heightStatistics(heightMap, null, (maxHeight - 1 - minHeight) * 256, 2);
+            if (tall) {
+                tallHeights.keepAlive();
+            }
             if (nativeBounds != Long.MIN_VALUE) { return (int) nativeBounds; }
         }
         int highestRawHeight = Integer.MIN_VALUE;
         final int maxRawHeight = (maxHeight - 1 - minHeight) * 256;
         if (tall) {
-            for (int height: tallHeightMap) {
+            for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
+                final int height = tallHeights.get(i);
                 if (height > highestRawHeight) {
                     highestRawHeight = height;
                     if (highestRawHeight >= maxRawHeight) {
@@ -1272,18 +1285,23 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     }
 
     public synchronized int[] getRawHeightRange() {
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         if (getClass() == Tile.class && Native.isGenEnabled() && NativeLoader.areSlicesAvailable()) {
-            long nativeBounds = NativeSlices.heightStatistics(tall ? null : heightMap, tall ? tallHeightMap : null,
-                    (maxHeight - 1 - minHeight) * 256, 0);
+            final long nativeBounds = tall
+                    ? NativeSlices.gridHeightStatistics(tallHeights.address(), (maxHeight - 1 - minHeight) * 256, 0)
+                    : NativeSlices.heightStatistics(heightMap, null, (maxHeight - 1 - minHeight) * 256, 0);
+            if (tall) {
+                tallHeights.keepAlive();
+            }
             if (nativeBounds != Long.MIN_VALUE) { return new int[] {(int) nativeBounds, (int) (nativeBounds >>> 32)}; }
         }
         int lowestRawHeight = Integer.MAX_VALUE;
         int highestRawHeight = Integer.MIN_VALUE;
         final int maxRawHeight = (maxHeight - 1 - minHeight) * 256;
         if (tall) {
-            for (int height: tallHeightMap) {
+            for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
+                final int height = tallHeights.get(i);
                 if (height < lowestRawHeight) {
                     lowestRawHeight = height;
                 }
@@ -1318,7 +1336,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         synchronized (this) {
             if (tall) {
                 ensureWriteable(TALL_HEIGHTMAP);
-                tallHeightMap[x | (y << TILE_SIZE_BITS)] = rawHeight;
+                tallHeights.set(x | (y << TILE_SIZE_BITS), rawHeight);
             } else {
                 ensureWriteable(HEIGHTMAP);
                 heightMap[x | (y << TILE_SIZE_BITS)] = (short) rawHeight;
@@ -1727,7 +1745,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             throw new IllegalArgumentException("Requested area not contained entirely on tile");
         }
         if (tall) {
-            final int[] tallHeightMap = (int[]) readGrid(TALL_HEIGHTMAP);
+            final IntGrid tallHeights = (IntGrid) readGrid(TALL_HEIGHTMAP);
             final short[] tallWaterLevel = (short[]) readGrid(TALL_WATERLEVEL);
             ensureReadable(BIT_LAYER_DATA);
             final BitSet floodWithLava = bitLayerData.get(FloodWithLava.INSTANCE);
@@ -1735,7 +1753,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             for (int dx = -r; dx <= r; dx++) {
                 for (int dy = -r; dy <= r; dy++) {
                     final int xx = x + dx, yy = y + dy;
-                    if (((tallWaterLevel[xx + yy * TILE_SIZE]) > (Math.round(tallHeightMap[xx + yy * TILE_SIZE] / 256f)))
+                    if (((tallWaterLevel[xx + yy * TILE_SIZE]) > (Math.round(tallHeights.get(xx + yy * TILE_SIZE) / 256f)))
                             && (lava ? ((floodWithLava != null) && getBitPerBlockLayerValue(floodWithLava, xx, yy))
                                 : ((floodWithLava == null) || (! getBitPerBlockLayerValue(floodWithLava, xx, yy))))) {
                         count++;
@@ -2395,7 +2413,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     transformedCoords.x &= TILE_SIZE_MASK;
                     transformedCoords.y &= TILE_SIZE_MASK;
                     transformedTile.setTerrain(transformedCoords.x, transformedCoords.y, TERRAIN_VALUES[terrain[x | (y << TILE_SIZE_BITS)] & 0xFF]);
-                    transformedTile.setRawHeight(transformedCoords.x, transformedCoords.y, tall ? tallHeightMap[x | (y << TILE_SIZE_BITS)] : (heightMap[x | (y << TILE_SIZE_BITS)] & 0xFFFF));
+                    transformedTile.setRawHeight(transformedCoords.x, transformedCoords.y, tall ? tallHeights.get(x | (y << TILE_SIZE_BITS)) : (heightMap[x | (y << TILE_SIZE_BITS)] & 0xFFFF));
                     transformedTile.setWaterLevel(transformedCoords.x, transformedCoords.y, (tall ? (tallWaterLevel[x | y << TILE_SIZE_BITS] & 0xFFFF) : (waterLevel[x | y << TILE_SIZE_BITS] & 0xFF)) + minHeight);
                 }
             }
@@ -2490,7 +2508,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             // The transformation does not affect intra-tile coordinates, so just copy the buffers without transforming them
             transformedTile = new Tile(transformedCoords.x >> TILE_SIZE_BITS, transformedCoords.y >> TILE_SIZE_BITS, minHeight, maxHeight, false);
             transformedTile.heightMap = isSharedUniformHeightMapBuffer(heightMap) ? heightMap : copyObject(heightMap);
-            transformedTile.tallHeightMap = isSharedUniformTallHeightMapBuffer(tallHeightMap) ? tallHeightMap : copyObject(tallHeightMap);
+            transformedTile.tallHeights = (isSharedUniformTallHeightMapBuffer(tallHeights) || (tallHeights == null)) ? tallHeights : tallHeights.duplicate();
             transformedTile.terrain = (terrain == DEFAULT_TERRAIN_BUFFER) ? DEFAULT_TERRAIN_BUFFER : terrain.clone();
             transformedTile.waterLevel = isSharedUniformWaterLevelBuffer(waterLevel) ? waterLevel : copyObject(waterLevel);
             transformedTile.tallWaterLevel = isSharedUniformTallWaterLevelBuffer(tallWaterLevel) ? tallWaterLevel : copyObject(tallWaterLevel);
@@ -2517,9 +2535,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         maxY = maxHeight - 1;
         if (maxHeight > 256) {
             tall = true;
-            if (tallHeightMap == null) {
+            if (tallHeights == null) {
                 out.println("Height map for tile " + x + "," + y + " lost");
-                tallHeightMap = DEFAULT_TALL_HEIGHTMAP_BUFFER;
+                tallHeights = DEFAULT_TALL_HEIGHTMAP_BUFFER;
             }
             if (tallWaterLevel == null) {
                 out.println("Water level map for tile " + x + "," + y + " lost");
@@ -2537,7 +2555,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 out.println("Water level map for tile " + x + "," + y + " lost");
                 waterLevel = DEFAULT_WATERLEVEL_BUFFER;
             }
-            tallHeightMap = null;
+            tallHeights = null;
             tallWaterLevel = null;
         }
         if (terrain == null) {
@@ -3353,7 +3371,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private Object gridArray(TileBuffer buffer) {
         return switch (buffer) {
             case HEIGHTMAP -> heightMap;
-            case TALL_HEIGHTMAP -> tallHeightMap;
+            case TALL_HEIGHTMAP -> tallHeights;
             case TERRAIN -> terrain;
             case WATERLEVEL -> waterLevel;
             case TALL_WATERLEVEL -> tallWaterLevel;
@@ -3364,7 +3382,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private void setGridArray(TileBuffer buffer, Object array) {
         switch (buffer) {
             case HEIGHTMAP -> heightMap = (short[]) array;
-            case TALL_HEIGHTMAP -> tallHeightMap = (int[]) array;
+            case TALL_HEIGHTMAP -> tallHeights = (IntGrid) array;
             case TERRAIN -> terrain = (byte[]) array;
             case WATERLEVEL -> waterLevel = (byte[]) array;
             case TALL_WATERLEVEL -> tallWaterLevel = (short[]) array;
@@ -3401,7 +3419,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     heightMap = readUndoBuffer(HEIGHTMAP_BUFFER_KEY);
                     break;
                 case TALL_HEIGHTMAP:
-                    tallHeightMap = readUndoBuffer(TALL_HEIGHTMAP_BUFFER_KEY);
+                    tallHeights = readUndoBuffer(TALL_HEIGHTMAP_BUFFER_KEY);
                     break;
                 case TERRAIN:
                     terrain = readUndoBuffer(TERRAIN_BUFFER_KEY);
@@ -3456,10 +3474,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                         }
                         break;
                     case TALL_HEIGHTMAP:
-                        tallHeightMap = editUndoBuffer(TALL_HEIGHTMAP_BUFFER_KEY);
-                        if (isSharedUniformTallHeightMapBuffer(tallHeightMap)) {
-                            tallHeightMap = tallHeightMap.clone();
-                            addUndoGrid(TALL_HEIGHTMAP_BUFFER_KEY, tallHeightMap, false);
+                        tallHeights = editUndoBuffer(TALL_HEIGHTMAP_BUFFER_KEY);
+                        if (isSharedUniformTallHeightMapBuffer(tallHeights)) {
+                            tallHeights = tallHeights.duplicate();
+                            addUndoGrid(TALL_HEIGHTMAP_BUFFER_KEY, tallHeights, false);
                         }
                         break;
                     case TERRAIN:
@@ -3511,7 +3529,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     heightMap = editUndoBuffer(HEIGHTMAP_BUFFER_KEY);
                     break;
                 case TALL_HEIGHTMAP:
-                    tallHeightMap = editUndoBuffer(TALL_HEIGHTMAP_BUFFER_KEY);
+                    tallHeights = editUndoBuffer(TALL_HEIGHTMAP_BUFFER_KEY);
                     break;
                 case TERRAIN:
                     terrain = editUndoBuffer(TERRAIN_BUFFER_KEY);
@@ -3776,11 +3794,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 || !Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()) return false;
         ensureReadable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
         HeightPlaneAccess.Scratch result = HeightPlaneAccess.edit(minHeight, minClamp, maxClamp, operation, value,
-                tall ? null : heightMap, tall ? tallHeightMap : null);
+                tall ? null : heightMap, tall ? tallHeights : null);
         if (result == null) return false;
         if (result.buffer.getInt(32) == 0) return true;
         ensureWriteable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
-        if (tall) result.copy(tallHeightMap); else result.copy(heightMap);
+        if (tall) result.copy(tallHeights); else result.copy(heightMap);
         heightMapChanged();
         return true;
     }
@@ -3861,9 +3879,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             int base = meta+32+offsets[p], role = roles[p], kind = kinds[p], length = SelectionCopyAccess.length(kind);
             Layer layer = layers[p]; boolean exists = true;
             if (role == 0) {
-                final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+                final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
                 final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
-                for (int i = 0; i < 16384; i++) data.putInt(base+i*4, tall ? tallHeightMap[i] : heightMap[i] & 65535);
+                for (int i = 0; i < 16384; i++) data.putInt(base+i*4, tall ? tallHeights.get(i) : heightMap[i] & 65535);
             } else if (role == 1) {
                 final short[] tallWaterLevel = tall ? (short[]) readGrid(TALL_WATERLEVEL) : null;
                 final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
@@ -3957,7 +3975,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             int base = meta+32+offsets[p], role = roles[p], kind = kinds[p]; Layer layer = layers[p];
             if (role == 0) {
                 ensureWriteable(tall ? TALL_HEIGHTMAP : HEIGHTMAP);
-                for (int i = 0; i < 16384; i++) if (tall) tallHeightMap[i] = data.getInt(base+i*4); else heightMap[i] = (short) data.getInt(base+i*4);
+                for (int i = 0; i < 16384; i++) if (tall) tallHeights.set(i, data.getInt(base+i*4)); else heightMap[i] = (short) data.getInt(base+i*4);
                 heightMapChanged();
             } else if (role == 1) {
                 ensureWriteable(tall ? TALL_WATERLEVEL : WATERLEVEL);
@@ -3996,12 +4014,12 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (shift < 0 || shift > 7) throw new IllegalArgumentException("Render shift must be 0..7");
         int width = 128 >> shift;
         if (output.remaining() < width * width) throw new IllegalArgumentException("Insufficient sampled height space");
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         final float[] heights = RENDER_SCRATCH.get().floats(width * width);
         for (int row = 0; row < width; row++) for (int column = 0; column < width; column++) {
             int index = (column << shift) + ((row << shift) << TILE_SIZE_BITS);
-            heights[column + row * width] = (tall ? tallHeightMap[index] : heightMap[index] & 0xffff) / 256f + minHeight;
+            heights[column + row * width] = (tall ? tallHeights.get(index) : heightMap[index] & 0xffff) / 256f + minHeight;
         }
         output.put(heights, 0, width * width);
     }
@@ -4013,7 +4031,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 || terrainOffset + (long) area > output.limit() || heightsOffset + area * 20L > output.limit()
                 || wetOffset + area * 20L > output.limit()) throw new IndexOutOfBoundsException("Invalid sampled viewport bounds");
         final byte[] terrain = (byte[]) readGrid(TERRAIN);
-        final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
+        final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         final short[] tallWaterLevel = tall ? (short[]) readGrid(TALL_WATERLEVEL) : null;
         final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
@@ -4034,8 +4052,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     int height = org.pepsoft.minecraft.Constants.DEFAULT_WATER_LEVEL, wet = Integer.MIN_VALUE;
                     if (((nx | ny) & ~127) == 0) {
                         final int cell = nx | (ny << 7), water;
-                        if (tallHeightMap != null) {
-                            final int raw = tallHeightMap[cell];
+                        if (tallHeights != null) {
+                            final int raw = tallHeights.get(cell);
                             height = (integerRounding && (raw >= 0) && (raw < (1 << 23)))
                                     ? minHeight + ((raw + 128) >> 8) : Math.round(raw / 256f + minHeight);
                             water = (tallWaterLevel[cell] & 0xFFFF) + minHeight;
@@ -4174,7 +4192,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             case HEIGHTMAP:
                 return isSharedUniformHeightMapBuffer(heightMap);
             case TALL_HEIGHTMAP:
-                return isSharedUniformTallHeightMapBuffer(tallHeightMap);
+                return isSharedUniformTallHeightMapBuffer(tallHeights);
             case TERRAIN:
                 return terrain == DEFAULT_TERRAIN_BUFFER;
             case WATERLEVEL:
@@ -4199,7 +4217,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 heightMap = heightMap.clone();
                 break;
             case TALL_HEIGHTMAP:
-                tallHeightMap = tallHeightMap.clone();
+                tallHeights = tallHeights.duplicate();
                 break;
             case TERRAIN:
                 terrain = DEFAULT_TERRAIN_BUFFER.clone();
@@ -4233,12 +4251,12 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
     }
 
-    private void setSharedTallHeightMapBuffer(int[] sharedBuffer) {
+    private void setSharedTallHeightMapBuffer(IntGrid sharedBuffer) {
         if (undoManager == null) {
-            tallHeightMap = sharedBuffer;
+            tallHeights = sharedBuffer;
         } else {
             undoManager.getBufferForEditing(TALL_HEIGHTMAP_BUFFER_KEY);
-            tallHeightMap = sharedBuffer;
+            tallHeights = sharedBuffer;
             addUndoGrid(TALL_HEIGHTMAP_BUFFER_KEY, sharedBuffer, true);
             readableBuffers.add(TALL_HEIGHTMAP);
             writeableBuffers.add(TALL_HEIGHTMAP);
@@ -4328,14 +4346,13 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
     }
 
-    private static int[] uniformTallHeightMapBuffer(int value) {
+    private static IntGrid uniformTallHeightMapBuffer(int value) {
         synchronized (UNIFORM_HEIGHTMAP_BUFFER_LOCK) {
             if (cachedUniformTallHeightMapValue != value) {
                 if (value == 0) {
                     cachedUniformTallHeightMapBuffer = DEFAULT_TALL_HEIGHTMAP_BUFFER;
                 } else {
-                    final int[] buffer = new int[TILE_SIZE * TILE_SIZE];
-                    Arrays.fill(buffer, value);
+                    final IntGrid buffer = IntGrid.filled(value);
                     synchronized (SHARED_TALL_HEIGHTMAP_BUFFERS) {
                         SHARED_TALL_HEIGHTMAP_BUFFERS.add(buffer);
                     }
@@ -4360,17 +4377,12 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         return uniformHeightMapBuffer(value);
     }
 
-    private static int[] internUniformTallHeightMapBuffer(int[] values) {
-        if (isSharedUniformTallHeightMapBuffer(values) || (values.length != TILE_SIZE * TILE_SIZE)) {
+    private static IntGrid internUniformTallHeightMapBuffer(IntGrid values) {
+        if (isSharedUniformTallHeightMapBuffer(values)) {
             return values;
         }
-        final int value = values[0];
-        for (int index = 1; index < values.length; index++) {
-            if (values[index] != value) {
-                return values;
-            }
-        }
-        return uniformTallHeightMapBuffer(value);
+        final int value = values.get(0);
+        return values.isUniform(value) ? uniformTallHeightMapBuffer(value) : values;
     }
 
     private static boolean isSharedUniformHeightMapBuffer(short[] buffer) {
@@ -4382,7 +4394,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
     }
 
-    private static boolean isSharedUniformTallHeightMapBuffer(int[] buffer) {
+    private static boolean isSharedUniformTallHeightMapBuffer(IntGrid buffer) {
         if (buffer == null) {
             return false;
         }
@@ -4603,7 +4615,6 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private void writeTile(ObjectOutputStream out) throws IOException {
         prepareForSaving();
         final short[] currentHeightMap = heightMap;
-        final int[] currentTallHeightMap = tallHeightMap;
         final byte[] currentTerrain = terrain;
         final byte[] currentWaterLevel = waterLevel;
         final short[] currentTallWaterLevel = tallWaterLevel;
@@ -4612,9 +4623,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             if (isSharedUniformHeightMapBuffer(currentHeightMap)) {
                 heightMap = currentHeightMap.clone();
             }
-            if (isSharedUniformTallHeightMapBuffer(currentTallHeightMap)) {
-                tallHeightMap = currentTallHeightMap.clone();
-            }
+            tallHeightMap = (tallHeights != null) ? tallHeights.toArray() : null;
             if (currentTerrain == DEFAULT_TERRAIN_BUFFER) {
                 // Keep serialized tiles independent for readers that do not implement this buffer sharing.
                 terrain = currentTerrain.clone();
@@ -4642,7 +4651,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             out.defaultWriteObject();
         } finally {
             heightMap = currentHeightMap;
-            tallHeightMap = currentTallHeightMap;
+            tallHeightMap = null;
             terrain = currentTerrain;
             waterLevel = currentWaterLevel;
             tallWaterLevel = currentTallWaterLevel;
@@ -4673,7 +4682,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             heightMap = internUniformHeightMapBuffer(heightMap);
         }
         if (tallHeightMap != null) {
-            tallHeightMap = internUniformTallHeightMapBuffer(tallHeightMap);
+            // Read from a saved tile
+            tallHeights = internUniformTallHeightMapBuffer(IntGrid.of(tallHeightMap));
+            tallHeightMap = null;
+        } else if (tallHeights != null) {
+            tallHeights = internUniformTallHeightMapBuffer(tallHeights);
         }
         if ((terrain != null) && (terrain != DEFAULT_TERRAIN_BUFFER) && isAllZero(terrain)) {
             terrain = DEFAULT_TERRAIN_BUFFER;
@@ -4712,7 +4725,13 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private int minHeight, maxHeight;
     private boolean tall;
     protected short[] heightMap;
-    protected int[] tallHeightMap;
+    /** The heights of a tall tile in 1/256ths of a block above {@code minHeight}, in native memory. */
+    protected transient IntGrid tallHeights;
+    /**
+     * The same heights as an array, only while the tile is being written or read: the serialised form of a tile keeps
+     * an {@code int[]} under this name.
+     */
+    private int[] tallHeightMap;
     protected byte[] terrain;
     protected byte[] waterLevel;
     protected short[] tallWaterLevel; // TODO this is too small, no?
@@ -4754,7 +4773,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     
     private static final Terrain[] TERRAIN_VALUES = Terrain.values();
     private static final short[] DEFAULT_HEIGHTMAP_BUFFER = new short[TILE_SIZE * TILE_SIZE];
-    private static final int[] DEFAULT_TALL_HEIGHTMAP_BUFFER = new int[TILE_SIZE * TILE_SIZE];
+    private static final IntGrid DEFAULT_TALL_HEIGHTMAP_BUFFER = IntGrid.zeroed();
     private static final byte[] DEFAULT_TERRAIN_BUFFER = new byte[TILE_SIZE * TILE_SIZE];
     private static final Map<Layer, byte[]> DEFAULT_LAYER_DATA_BUFFER = Collections.emptyMap();
     private static final Map<Layer, BitSet> DEFAULT_BIT_LAYER_DATA_BUFFER = Collections.emptyMap();
@@ -4765,11 +4784,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private static final Object UNIFORM_HEIGHTMAP_BUFFER_LOCK = new Object();
     private static final Set<short[]> SHARED_HEIGHTMAP_BUFFERS =
             Collections.newSetFromMap(new WeakHashMap<>());
-    private static final Set<int[]> SHARED_TALL_HEIGHTMAP_BUFFERS =
+    private static final Set<IntGrid> SHARED_TALL_HEIGHTMAP_BUFFERS =
             Collections.newSetFromMap(new WeakHashMap<>());
     private static short[] cachedUniformHeightMapBuffer = DEFAULT_HEIGHTMAP_BUFFER;
     private static int cachedUniformHeightMapValue;
-    private static int[] cachedUniformTallHeightMapBuffer = DEFAULT_TALL_HEIGHTMAP_BUFFER;
+    private static IntGrid cachedUniformTallHeightMapBuffer = DEFAULT_TALL_HEIGHTMAP_BUFFER;
     private static int cachedUniformTallHeightMapValue;
     // Normal water levels have only 256 raw values, so this cache has a fixed 4 MiB maximum.
     private static final ConcurrentMap<Integer, byte[]> UNIFORM_WATERLEVEL_BUFFER_CACHE = new ConcurrentHashMap<>();

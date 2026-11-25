@@ -44,6 +44,9 @@ final class ParkedPlane {
         } else if (array instanceof int[] ints) {
             handle = NativeTileStore.store(ints);
             kind = Kind.INTS;
+        } else if (array instanceof IntGrid grid) {
+            handle = NativeTileStore.store(grid.toArray());
+            kind = Kind.GRID;
         } else {
             return null;
         }
@@ -91,7 +94,7 @@ final class ParkedPlane {
             default -> {
                 final int[] ints = new int[NativeTileStore.CELLS];
                 loaded = NativeTileStore.load(address, ints);
-                array = ints;
+                array = (kind == Kind.GRID) ? IntGrid.of(ints) : ints;
             }
         }
         if (! loaded) {
@@ -145,6 +148,13 @@ final class ParkedPlane {
                 cells = (cells != null) ? cells : new short[NativeTileStore.CELLS];
                 loaded = NativeTileStore.load(address, (short[]) cells);
             }
+            case GRID -> {
+                final int[] ints = DECODED.get();
+                loaded = NativeTileStore.load(address, ints);
+                final IntGrid grid = (cells != null) ? (IntGrid) cells : IntGrid.zeroed();
+                grid.copyFrom(ints);
+                cells = grid;
+            }
             default -> {
                 cells = (cells != null) ? cells : new int[NativeTileStore.CELLS];
                 loaded = NativeTileStore.load(address, (int[]) cells);
@@ -167,7 +177,7 @@ final class ParkedPlane {
      * @return The cell, or {@link Long#MIN_VALUE} if it cannot be read this way, in which case {@link #peek()} can.
      */
     long edgeCell(int x, int y) {
-        if (((kind != Kind.SHORTS) && (kind != Kind.INTS)) || (handle.address == 0)) {
+        if (((kind != Kind.SHORTS) && (kind != Kind.INTS) && (kind != Kind.GRID)) || (handle.address == 0)) {
             return Long.MIN_VALUE;
         }
         final int edge, position;
@@ -255,6 +265,8 @@ final class ParkedPlane {
     private static final ThreadLocal<Peeked[]> PEEKED = ThreadLocal.withInitial(() -> new Peeked[PEEK_CACHE]);
     private static final java.util.concurrent.atomic.LongAdder PEEKS = new java.util.concurrent.atomic.LongAdder();
     private static final LongAdder EDGE_READS = new LongAdder();
+    /** The array into which each thread decodes a plane it peeks at for an {@link IntGrid}. */
+    private static final ThreadLocal<int[]> DECODED = ThreadLocal.withInitial(() -> new int[NativeTileStore.CELLS]);
     private static final ThreadLocal<LastEdge> LAST_EDGE = ThreadLocal.withInitial(LastEdge::new);
 
     /**
@@ -271,7 +283,13 @@ final class ParkedPlane {
     private record Peeked(ParkedPlane plane, Kind kind, Object cells, Object unpacked) {}
     private static final LongAdder ENCODED = new LongAdder();
 
-    private enum Kind { BYTES, NIBBLES, SHORTS, INTS }
+    /** The type of the cells: {@code byte[]}, nibbles in a {@code byte[]}, {@code short[]}, {@code int[]}, {@link IntGrid}. */
+    private enum Kind { BYTES, NIBBLES, SHORTS, INTS, GRID }
+
+    /** Whether the plane was parked from an {@link IntGrid}, and is given back as one. */
+    boolean isGrid() {
+        return kind == Kind.GRID;
+    }
 
     /** The cleaning action; it must not refer to the {@link ParkedPlane} itself. */
     private static final class Handle implements Runnable {
