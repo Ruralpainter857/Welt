@@ -26,6 +26,7 @@ const PALETTE: u8 = 1;
 const PREDICTED: u8 = 2;
 const RAW: u8 = 3;
 const PREDICTED_RICE: u8 = 4;
+const VERTICAL_RICE: u8 = 5;
 
 /// The storage width of one cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +88,17 @@ pub fn encode(width: CellWidth, cells: &[i32]) -> Vec<u8> {
     let residuals = residuals(width, cells);
     // Work out the size of every representation first and only write the
     // smallest, preferring them in this order when sizes are equal
-    let parameters = rice_parameters(&residuals);
+    // Rice coding takes the residuals of the prediction with fewer significant
+    // bits in all, which is nearly always the one that codes smaller; searching
+    // the row parameters of both would cost as much again as the rest
+    let vertical = vertical_residuals(width, cells);
+    let (rice_residuals, rice_format) =
+        if significant_bits(&vertical) < significant_bits(&residuals) {
+            (&vertical, VERTICAL_RICE)
+        } else {
+            (&residuals, PREDICTED_RICE)
+        };
+    let parameters = rice_parameters(rice_residuals);
     let candidates = [
         (Representation::Predicted, predicted_size(&residuals)),
         (Representation::Rice, rice_size(&parameters)),
@@ -103,7 +114,7 @@ pub fn encode(width: CellWidth, cells: &[i32]) -> Vec<u8> {
     if size < raw_size {
         match best {
             Representation::Predicted => encode_predicted(width, &residuals),
-            Representation::Rice => encode_rice(width, &residuals, &parameters),
+            Representation::Rice => encode_rice(width, rice_format, rice_residuals, &parameters),
             Representation::Palette => encode_palette(width, cells).expect("the palette fits"),
         }
     } else {
@@ -148,6 +159,10 @@ pub fn decode(data: &[u8], mut put: impl FnMut(usize, i32)) -> Result<CellWidth,
         PREDICTED => decode_predicted(width, &mut reader, &mut put)?,
         PREDICTED_RICE => {
             decode_rice(width, data, &mut put)?;
+            return Ok(width);
+        }
+        VERTICAL_RICE => {
+            decode_vertical_rice(width, data, &mut put)?;
             return Ok(width);
         }
         RAW => {
@@ -298,6 +313,49 @@ fn residuals(width: CellWidth, cells: &[i32]) -> Vec<u64> {
     residuals
 }
 
+/// The zig-zag coded residual of every cell from its vertical prediction, in
+/// row-major order: the first row is predicted from the cell to the left, the
+/// second from the cell above and every other row by extending the two rows
+/// above it in a straight line. Height maps, smooth at the scale of a block
+/// and stored in fractions of a block, compress much better that way than
+/// with the median predictor, and no cell depends on the one to its left, so
+/// a row is rebuilt without a chain of dependencies.
+///
+/// A value and the two above it all lie within the range of an int, so a
+/// residual is at most 2^33 - 2 in size and its zig-zag code fits the escape.
+fn vertical_residuals(width: CellWidth, cells: &[i32]) -> Vec<u64> {
+    let mut residuals = vec![0u64; CELLS];
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let at = x + y * SIDE;
+            let value = width.normalise(cells[at]) as i64;
+            let predicted = vertical_prediction(width, cells, x, y);
+            residuals[at] = zigzag(value - predicted);
+        }
+    }
+    residuals
+}
+
+/// The number of significant bits of all residuals together.
+fn significant_bits(residuals: &[u64]) -> u64 {
+    residuals
+        .iter()
+        .map(|&residual| u64::from(64 - residual.leading_zeros()))
+        .sum()
+}
+
+/// The vertical prediction of the cell at `x`, `y` from the cells before it,
+/// as [`vertical_residuals`] describes.
+fn vertical_prediction(width: CellWidth, cells: &[i32], x: usize, y: usize) -> i64 {
+    let cell = |x: usize, y: usize| width.normalise(cells[x + y * SIDE]) as i64;
+    match (x, y) {
+        (0, 0) => 0,
+        (_, 0) => cell(x - 1, 0),
+        (_, 1) => cell(x, 0),
+        _ => 2 * cell(x, y - 1) - cell(x, y - 2),
+    }
+}
+
 /// The size of [`encode_predicted`]'s output.
 fn predicted_size(residuals: &[u64]) -> usize {
     let mut size = 2;
@@ -359,8 +417,13 @@ const PARAMETER_BITS: u32 = 6;
 
 /// Golomb-Rice coding of the residuals with one parameter per row: the
 /// quotient in unary, then the low `k` bits.
-fn encode_rice(width: CellWidth, residuals: &[u64], parameters: &[(u32, u64)]) -> Vec<u8> {
-    let mut out = BitWriter::new(width, PREDICTED_RICE);
+fn encode_rice(
+    width: CellWidth,
+    format: u8,
+    residuals: &[u64],
+    parameters: &[(u32, u64)],
+) -> Vec<u8> {
+    let mut out = BitWriter::new(width, format);
     for (row, &(k, _)) in residuals.chunks(SIDE).zip(parameters) {
         out.put(k as u64, PARAMETER_BITS);
         for &residual in row {
@@ -494,6 +557,57 @@ fn decode_rice(
             Ok((quotient << k) | reader.bits(k)?)
         }
     })?;
+    reader.finish()
+}
+
+/// Decodes the Rice coded residuals of the vertical prediction (see
+/// [`vertical_residuals`]) and rebuilds each cell from the two rows above it
+/// as its residual is read.
+fn decode_vertical_rice(
+    width: CellWidth,
+    data: &[u8],
+    put: &mut impl FnMut(usize, i32),
+) -> Result<(), MalformedPlane> {
+    let (low, high) = width.range();
+    let mut reader = BitReader::new(data);
+    // The rows two above, one above and being rebuilt, used in turn
+    let mut rows = [[0i64; SIDE]; 3];
+    for y in 0..SIDE {
+        let k = reader.bits(PARAMETER_BITS)? as u32;
+        if k > ESCAPE_BITS {
+            return Err(MalformedPlane);
+        }
+        let [two_above, one_above, current] = &mut rows;
+        let mut left = 0;
+        for x in 0..SIDE {
+            let residual = match reader.rice(k) {
+                Some(residual) => residual,
+                None => {
+                    let quotient = reader.ones(ESCAPE as u32)? as u64;
+                    if quotient == ESCAPE {
+                        reader.bits(ESCAPE_BITS)?
+                    } else {
+                        (quotient << k) | reader.bits(k)?
+                    }
+                }
+            };
+            let predicted = match y {
+                0 => left,
+                1 => one_above[x],
+                _ => 2 * one_above[x] - two_above[x],
+            };
+            // The cells before are in range, which keeps the prediction and the
+            // residual far from overflowing
+            let value = predicted + unzigzag(residual);
+            if value < low || value > high {
+                return Err(MalformedPlane);
+            }
+            current[x] = value;
+            left = value;
+            put(x + y * SIDE, value as i32);
+        }
+        rows.rotate_left(1);
+    }
     reader.finish()
 }
 
@@ -894,6 +1008,71 @@ mod tests {
         assert_eq!(encoded[1], PREDICTED_RICE);
         let size = round_trip(CellWidth::Int, &cells);
         assert!(size < CELLS * 3 / 2, "{size} bytes for noisy heights");
+    }
+
+    #[test]
+    fn sloping_heights_use_the_vertical_prediction() {
+        // Heights in 1/256 block units that keep rising and falling smoothly in both directions, as generated terrain
+        // does, which the straight line through the two rows above predicts better than the median of the neighbours
+        let cells = plane(|x, y| {
+            let height = 70.0
+                + 30.0 * ((x as f64) / 41.0).sin() * ((y as f64) / 29.0).cos()
+                + (y as f64) * 0.37;
+            (height * 256.0) as i32
+        });
+        let encoded = encode(CellWidth::Int, &cells);
+        assert_eq!(encoded[1], VERTICAL_RICE);
+        round_trip(CellWidth::Int, &cells);
+        for width in [CellWidth::Byte, CellWidth::Short] {
+            let narrow: Vec<i32> = cells
+                .iter()
+                .map(|&cell| width.normalise(cell >> 4))
+                .collect();
+            round_trip(width, &narrow);
+        }
+    }
+
+    #[test]
+    fn vertical_streams_are_checked() {
+        let cells = plane(|x, y| {
+            ((70.0 + 30.0 * ((x as f64) / 41.0).sin() * ((y as f64) / 29.0).cos()) * 256.0) as i32
+        });
+        let encoded = encode(CellWidth::Int, &cells);
+        assert_eq!(encoded[1], VERTICAL_RICE);
+        let ignore = |_: usize, _: i32| {};
+        assert_eq!(
+            decode(&encoded[..encoded.len() - 1], ignore),
+            Err(MalformedPlane)
+        );
+        let mut padded = encoded.clone();
+        padded.push(0);
+        assert_eq!(decode(&padded, ignore), Err(MalformedPlane));
+        let mut bad = encoded.clone();
+        bad[2] |= 0x3f;
+        assert_eq!(decode(&bad, ignore), Err(MalformedPlane));
+        // The same stream read as bytes rebuilds values out of their range
+        let mut narrow = encoded;
+        narrow[0] = CellWidth::Byte as u8;
+        assert_eq!(decode(&narrow, ignore), Err(MalformedPlane));
+    }
+
+    #[test]
+    fn extreme_vertical_residuals_fit_the_escape() {
+        // Rows alternating between the extremes of an int extend to predictions far outside its range, and still
+        // leave residuals the escape code holds
+        let cells = plane(|_, y| if y % 2 == 0 { i32::MIN } else { i32::MAX });
+        let residuals = vertical_residuals(CellWidth::Int, &cells);
+        assert!(residuals
+            .iter()
+            .all(|&residual| residual < 1 << ESCAPE_BITS));
+        let parameters = rice_parameters(&residuals);
+        let encoded = encode_rice(CellWidth::Int, VERTICAL_RICE, &residuals, &parameters);
+        let mut decoded = vec![0; CELLS];
+        assert_eq!(
+            decode(&encoded, |index, value| decoded[index] = value),
+            Ok(CellWidth::Int)
+        );
+        assert_eq!(cells, decoded);
     }
 
     #[test]
