@@ -234,6 +234,13 @@ public final class SectionLightSweep {
      */
     private static void writeFace(ByteBuffer frame, int face, int rows, MC118AnvilChunk neighbour, int bottom, int top,
                                   boolean leafDistance) {
+        // The face is assembled in a plain array and copied into the frame at once
+        final int length = rows * 16 * FACE_ENTRY;
+        byte[] entries = FACE_SCRATCH.get();
+        if (entries.length < length) {
+            entries = new byte[length];
+            FACE_SCRATCH.set(entries);
+        }
         Material lastMaterial = null;
         int lastDistance = 7;
         for (int y = bottom; y <= top; y++) {
@@ -246,7 +253,7 @@ public final class SectionLightSweep {
                 final int xInChunk = (face == 0) ? 15 : ((face == 1) ? 0 : i);
                 final int zInChunk = (face == 2) ? 15 : ((face == 3) ? 0 : i);
                 final int offset = MC118AnvilChunk.blockOffset(xInChunk, y, zInChunk);
-                final int entry = HEADER + ((face * rows + row) * 16 + i) * FACE_ENTRY;
+                final int entry = (row * 16 + i) * FACE_ENTRY;
                 int distance = 7;
                 if (leafDistance) {
                     final Material material;
@@ -264,12 +271,16 @@ public final class SectionLightSweep {
                     }
                     distance = lastDistance;
                 }
-                frame.put(entry, (byte) ((skyLight != null) ? nibble(skyLight, offset) : defaultSky))
-                        .put(entry + 1, (byte) ((blockLight != null) ? nibble(blockLight, offset) : 0))
-                        .put(entry + 2, (byte) distance);
+                entries[entry] = (byte) ((skyLight != null) ? nibble(skyLight, offset) : defaultSky);
+                entries[entry + 1] = (byte) ((blockLight != null) ? nibble(blockLight, offset) : 0);
+                entries[entry + 2] = (byte) distance;
             }
         }
+        frame.put(HEADER + face * length, entries, 0, length);
     }
+
+    /** The scratch space in which each thread assembles the faces of its frames. */
+    private static final ThreadLocal<byte[]> FACE_SCRATCH = ThreadLocal.withInitial(() -> new byte[0]);
 
     private static int nibble(byte[] array, int offset) {
         final int packed = array[offset >> 1];
