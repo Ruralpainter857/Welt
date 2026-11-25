@@ -1504,6 +1504,29 @@ public final class NativeSlices {
                 materialMaxZ, dirtMaterials, chances, output, null);
     }
 
+    /**
+     * Decide the materials of a column of the Stone Mix terrain from {@code zFrom} to {@code zTo} inclusive: one byte per
+     * block, lowest first, of 0 for stone, 1 for granite, 2 for diorite or 3 for andesite, plus 4 below the fade to tuff
+     * and deepslate.
+     *
+     * @return {@code false} if the native library cannot do it, in which case {@code output} is unchanged.
+     */
+    public static boolean stoneMixColumn(long seed, long graniteSeed, long dioriteSeed, long andesiteSeed,
+                                         float graniteChance, float dioriteChance, float andesiteChance,
+                                         float blobSize, int x, int y, int zFrom, int zTo, byte[] output) {
+        final long length = (long) zTo - zFrom + 1;
+        if ((! NativeLoader.areSlicesAvailable()) || (output == null) || (length <= 0) || (length > 4096)
+                || (output.length < length)) {
+            return false;
+        }
+        try {
+            return nativeStoneMixColumn(seed, graniteSeed, dioriteSeed, andesiteSeed, graniteChance, dioriteChance,
+                    andesiteChance, blobSize, x, y, zFrom, zTo, output) == 0;
+        } catch (final UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
     /** Variant that optionally records JNI input-copy and Rust-kernel nanoseconds. */
     public static boolean resourceMaterialsInto(final int minZ, final int maxZ,
                                           final double[] tinyX, final double[] tinyY,
@@ -1855,6 +1878,10 @@ public final class NativeSlices {
     private static native int nativeUnpackArrayCube(long[] data, int arraySize,
                                                      int bitsPerIndex, int paletteSize,
                                                      int[] output);
+
+    private static native int nativeStoneMixColumn(long seed, long graniteSeed, long dioriteSeed, long andesiteSeed,
+                                                   float graniteChance, float dioriteChance, float andesiteChance,
+                                                   float blobSize, int x, int y, int zFrom, int zTo, byte[] output);
 
     private static native int nativeFillResourceMaterials(int minZ, int maxZ,
                                                            double[] tinyX, double[] tinyY,

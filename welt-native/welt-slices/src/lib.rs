@@ -236,6 +236,7 @@ use welt_gen::height_map_tree::{
 };
 use welt_gen::noise_height_map::NoiseHeightMapBulk;
 use welt_gen::resource_noise::fill_resource_materials_into;
+use welt_gen::stone_mix::{fill_stone_mix_column, StoneMixSettings, MAX_COLUMN};
 use welt_gen::theme_layers::{fill_simple_theme_layers, fill_simple_theme_random_bit_layers};
 use welt_gen::theme_terrain::{SimpleThemeTerrainBulk, SimpleThemeTerrainScratch};
 use welt_nbt::packed_array::{pack_indices, unpack_indices};
@@ -4492,6 +4493,69 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
                 return WeltError::IllegalArgument as jint;
             }
             WeltError::Ok as jint
+        })
+    }
+}
+
+thread_local! {
+    static STONE_MIX_COLUMN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Decide the materials of a column of the Stone Mix terrain, one byte per
+/// block from `z_from` to `z_to` (see `welt_gen::stone_mix`), into `output`.
+///
+/// # Safety
+/// `env` and `output` must be valid references supplied by the current JVM frame.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeStoneMixColumn(
+    env: *mut JNIEnv,
+    _class: jclass,
+    seed: jlong,
+    granite_seed: jlong,
+    diorite_seed: jlong,
+    andesite_seed: jlong,
+    granite_chance: f32,
+    diorite_chance: f32,
+    andesite_chance: f32,
+    blob_size: f32,
+    x: jint,
+    y: jint,
+    z_from: jint,
+    z_to: jint,
+    output: jobject,
+) -> jint {
+    unsafe {
+        jni_catch(env, || {
+            let length = i64::from(z_to) - i64::from(z_from) + 1;
+            if output.is_null() || length <= 0 || length > MAX_COLUMN as i64 {
+                return WeltError::IllegalArgument as jint;
+            }
+            type GetArrayLength = unsafe extern "system" fn(*mut JNIEnv, jobject) -> jint;
+            type SetByteArrayRegion =
+                unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *const i8);
+            let get_array_length: GetArrayLength =
+                std::mem::transmute(function(env, GET_ARRAY_LENGTH));
+            if i64::from(get_array_length(env, output)) < length {
+                return WeltError::IllegalArgument as jint;
+            }
+            let settings = StoneMixSettings {
+                seed,
+                noise_seeds: [granite_seed, diorite_seed, andesite_seed],
+                chances: [granite_chance, diorite_chance, andesite_chance],
+                blob_size,
+            };
+            STONE_MIX_COLUMN.with(|column| {
+                let mut column = column.borrow_mut();
+                column.resize(length as usize, 0);
+                if fill_stone_mix_column(&settings, x, y, z_from, z_to, &mut column).is_err() {
+                    return WeltError::IllegalArgument as jint;
+                }
+                let set_byte: SetByteArrayRegion =
+                    std::mem::transmute(function(env, SET_BYTE_ARRAY_REGION));
+                set_byte(env, output, 0, length as jint, column.as_ptr().cast());
+                WeltError::Ok as jint
+            })
         })
     }
 }

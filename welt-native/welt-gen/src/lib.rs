@@ -14,6 +14,7 @@ pub mod height_map_tree;
 pub mod mask_import;
 pub mod noise_height_map;
 pub mod resource_noise;
+pub mod stone_mix;
 pub mod theme_layers;
 pub mod theme_terrain;
 

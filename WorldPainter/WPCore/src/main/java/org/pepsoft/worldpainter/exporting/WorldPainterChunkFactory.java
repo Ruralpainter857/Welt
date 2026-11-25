@@ -335,10 +335,15 @@ public class WorldPainterChunkFactory implements ChunkFactory {
     private void applySubSurface(Chunk chunk, int worldX, int worldY, int x, int z, int intHeight,
                                  int subsurfaceMaxHeight, int minZ) {
         final int subSurfaceLayerOffset = subSurfaceLayersRelativeToTerrain ? -(intHeight - subSurfacePatternHeight + 1) : 0;
+        final int bottom = Math.max(minHeight + (bedrock ? 1 : 0), minZ);
+        if ((subsurfaceMaterial == Terrain.STONE_MIX) && (bottom <= subsurfaceMaxHeight)
+                && applyStoneMixSubSurface(chunk, worldX, worldY, x, z, bottom, subsurfaceMaxHeight, subSurfaceLayerOffset)) {
+            return;
+        }
         // Runs of the same material are written at once
         Material run = null;
         int runStart = 0;
-        for (int y = Math.max(minHeight + (bedrock ? 1 : 0), minZ); y <= subsurfaceMaxHeight; y++) {
+        for (int y = bottom; y <= subsurfaceMaxHeight; y++) {
             final Material material = subsurfaceMaterial.getMaterial(platform, seed, worldX, worldY, y + subSurfaceLayerOffset, intHeight + subSurfaceLayerOffset);
             if (material != run) {
                 if (run != null) {
@@ -351,6 +356,33 @@ public class WorldPainterChunkFactory implements ChunkFactory {
         if (run != null) {
             chunk.setMaterials(x, runStart, subsurfaceMaxHeight, z, run);
         }
+    }
+
+    /**
+     * Write a Stone Mix sub surface from {@code bottom} to {@code top} with the materials decided natively for the whole
+     * column, a run of the same material at a time.
+     *
+     * @return {@code false} if the materials could not be decided natively, in which case nothing was written.
+     */
+    private boolean applyStoneMixSubSurface(Chunk chunk, int worldX, int worldY, int x, int z, int bottom, int top,
+                                            int patternOffset) {
+        final int length = top - bottom + 1;
+        byte[] materials = STONE_MIX_COLUMN.get();
+        if (materials.length < length) {
+            materials = new byte[length];
+            STONE_MIX_COLUMN.set(materials);
+        }
+        if (! Terrain.stoneMixColumn(seed, worldX, worldY, bottom + patternOffset, top + patternOffset, materials)) {
+            return false;
+        }
+        int runStart = 0;
+        for (int i = 1; i <= length; i++) {
+            if ((i == length) || (materials[i] != materials[runStart])) {
+                chunk.setMaterials(x, bottom + runStart, bottom + i - 1, z, Terrain.STONE_MIX_MATERIALS.get(materials[runStart]));
+                runStart = i;
+            }
+        }
+        return true;
     }
 
     /**
@@ -419,6 +451,9 @@ public class WorldPainterChunkFactory implements ChunkFactory {
 
     public static final long SUGAR_CANE_SEED_OFFSET = 127411424;
     public static final float SUGAR_CANE_CHANCE = PerlinNoise.getLevelForPromillage(325);
+
+    /** The materials of the Stone Mix column being written by each thread. */
+    private static final ThreadLocal<byte[]> STONE_MIX_COLUMN = ThreadLocal.withInitial(() -> new byte[512]);
 
     private static final Logger logger = LoggerFactory.getLogger(WorldPainterChunkFactory.class);
 }

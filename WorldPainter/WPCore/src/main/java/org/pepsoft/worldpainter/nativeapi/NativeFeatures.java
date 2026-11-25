@@ -64,6 +64,8 @@ public final class NativeFeatures {
     public static final String FILTERED_LAYERS = "welt.native.filteredLayers";
     /** Filtered terrain brushes; by default only for large strokes (see {@link #LARGE_FILTERED_STROKE}). */
     public static final String FILTERED_TERRAIN = "welt.native.filteredTerrain";
+    /** The materials of a Stone Mix sub surface, a column at a time, when exporting. */
+    public static final String STONE_MIX = "welt.native.stoneMix";
     /** The first light pass of exported chunks in the 1.18+ format. */
     public static final String LIGHT_PASS = "welt.native.lightPass";
     /** The first, complete sweep of the second light pass of exported chunks in the 1.18+ format. */

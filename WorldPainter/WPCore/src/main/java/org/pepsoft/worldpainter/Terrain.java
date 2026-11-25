@@ -12,6 +12,8 @@ import org.pepsoft.util.PerlinNoise;
 import org.pepsoft.util.RandomField;
 import org.pepsoft.worldpainter.layers.plants.Plant;
 import org.pepsoft.worldpainter.layers.plants.Plants;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
+import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 import org.pepsoft.worldpainter.objects.GenericObject;
 import org.pepsoft.worldpainter.objects.WPObject;
 import org.pepsoft.worldpainter.util.SeedGuard;
@@ -3090,6 +3092,27 @@ public enum Terrain {
             RESOURCES_LAVA_SEED_OFFSET = 62452072,
             RESOURCES_DIRT_SEED_OFFSET = 193567846,
             RESOURCES_GRAVEL_SEED_OFFSET = 19951397;
+
+    /**
+     * Decide the materials of a column of the {@link #STONE_MIX} terrain from {@code zFrom} to {@code zTo} inclusive
+     * with native code, as indices into {@link #STONE_MIX_MATERIALS}, one per block, lowest first.
+     *
+     * @return {@code false} if that cannot be done natively, in which case {@code materials} is unchanged.
+     */
+    public static boolean stoneMixColumn(long seed, int x, int y, int zFrom, int zTo, byte[] materials) {
+        return NativeFeatures.isEnabled(NativeFeatures.STONE_MIX)
+                && NativeSlices.stoneMixColumn(seed, seed + STONE_MIX_GRANITE_SEED_OFFSET,
+                        seed + STONE_MIX_DIORITE_SEED_OFFSET, seed + STONE_MIX_ANDESITE_SEED_OFFSET, GRANITE_CHANCE,
+                        DIORITE_CHANCE, ANDESITE_CHANCE, SMALL_BLOBS, x, y, zFrom, zTo, materials);
+    }
+
+    /**
+     * The materials of the {@link #STONE_MIX} terrain by the indices {@link #stoneMixColumn} decides: the mix itself,
+     * then what each of its materials becomes below the fade.
+     */
+    public static final List<Material> STONE_MIX_MATERIALS = List.of(Material.STONE, Material.GRANITE,
+            Material.DIORITE, Material.ANDESITE, Material.DEEPSLATE_Y, Material.TUFF, Material.DEEPSLATE_X,
+            Material.DEEPSLATE_Z);
 
     /** The seed offset of the noise that shifts the layers of the mesa terrain. */
     static final long MESA_NOISE_SEED_OFFSET = 110335839L;
