@@ -141,14 +141,32 @@ public final class SectionLightSweep {
         }
         chunk.highestSectionWithSkylight = frame.getInt(28);
         if (frame.getInt(60) > 0) {
-            // In the order of the sweep, so that new materials join the section palettes in the same order
+            // The distances of the swept sections are copied out at once, and applied in the order of the sweep, so
+            // that new materials join the section palettes in the same order
+            final int firstSwept = (bottom >> 4) - firstLevel, sweptSections = (top >> 4) - firstLevel - firstSwept + 1;
+            byte[] distances = LEAF_SCRATCH.get();
+            if (distances.length < sweptSections * 4096) {
+                distances = new byte[sweptSections * 4096];
+                LEAF_SCRATCH.set(distances);
+            }
+            for (int index = 0; index < sweptSections; index++) {
+                frame.get(sections + (firstSwept + index) * SECTION + LEAF, distances, index * 4096, 4096);
+            }
+            Material lastMaterial = null, lastResult = null;
+            int lastDistance = 0;
             for (int y = top; y >= bottom; y--) {
-                final int base = sections + ((y >> 4) - firstLevel) * SECTION + LEAF + ((y & 15) << 8);
+                final int base = (((y >> 4) - firstLevel - firstSwept) << 12) + ((y & 15) << 8);
                 for (int z = minZ; z < maxZ; z++) {
                     for (int x = minX; x < maxX; x++) {
-                        final int distance = frame.get(base + (z << 4) + x);
+                        final int distance = distances[base + (z << 4) + x];
                         if (distance != 0) {
-                            chunk.setMaterial(x, y, z, chunk.getMaterial(x, y, z).withProperty(DISTANCE, distance));
+                            final Material material = chunk.getMaterial(x, y, z);
+                            if ((material != lastMaterial) || (distance != lastDistance)) {
+                                lastMaterial = material;
+                                lastDistance = distance;
+                                lastResult = material.withProperty(DISTANCE, distance);
+                            }
+                            chunk.setMaterial(x, y, z, lastResult);
                         }
                     }
                 }
@@ -278,6 +296,9 @@ public final class SectionLightSweep {
         }
         frame.put(HEADER + face * length, entries, 0, length);
     }
+
+    /** The scratch space into which each thread copies the leaf distances of its frames. */
+    private static final ThreadLocal<byte[]> LEAF_SCRATCH = ThreadLocal.withInitial(() -> new byte[0]);
 
     /** The scratch space in which each thread assembles the faces of its frames. */
     private static final ThreadLocal<byte[]> FACE_SCRATCH = ThreadLocal.withInitial(() -> new byte[0]);
