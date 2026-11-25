@@ -5,7 +5,6 @@ import org.pepsoft.util.IconUtils;
 import org.pepsoft.util.PerlinNoise;
 import org.pepsoft.worldpainter.heightMaps.NoiseHeightMap;
 import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
-import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 import org.pepsoft.worldpainter.util.SeedGuard;
 
 import java.awt.image.BufferedImage;
@@ -13,6 +12,7 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectStreamException;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -341,36 +341,16 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
 
     /**
      * Decide the materials of the blocks of a column from {@code zFrom} to {@code zTo} inclusive with native code, as
-     * indices into {@link #getColumnMaterials()}, one per block, lowest first, exactly as
-     * {@link #getMaterial(long, int, int, int)} decides them. Only mixed materials in {@link Mode#BLOBS} mode can be
-     * decided this way.
+     * indices into the returned list, one per block, lowest first, exactly as {@link #getMaterial(long, int, int, int)}
+     * decides them. Only mixed materials in {@link Mode#BLOBS} mode can be decided this way; the list holds the
+     * material of the most common row, where no noise reaches its chance, then the material of the row of each noise.
      *
-     * @return {@code false} if the column cannot be decided natively, in which case {@code indices} is unchanged.
+     * @return The materials by index, or {@code null} if the column cannot be decided natively, in which case
+     * {@code indices} is unchanged.
      */
-    public boolean getMaterialColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
-        if ((mode != Mode.BLOBS) || (! NativeFeatures.isEnabled(NativeFeatures.BLOB_MATERIALS))) {
-            return false;
-        }
-        ColumnSeeds seeds = columnSeeds;
-        if ((seeds == null) || (seeds.seed != seed)) {
-            // As the noise generators are seeded in getMaterial()
-            final long[] noiseSeeds = new long[sortedRows.length - 1];
-            for (int i = 0; i < noiseSeeds.length; i++) {
-                noiseSeeds[i] = seed + i + 1;
-            }
-            seeds = new ColumnSeeds(seed, noiseSeeds);
-            columnSeeds = seeds;
-        }
-        return NativeSlices.noiseColumn(seeds.noiseSeeds, columnThresholds, columnScales, Constants.TINY_BLOBS, x, y,
-                zFrom, zTo, indices);
-    }
-
-    /**
-     * The materials by the indices {@link #getMaterialColumn} decides: the material of the most common row where no
-     * noise reaches its chance, then the material of the row of each noise.
-     */
-    public List<Material> getColumnMaterials() {
-        return columnMaterials;
+    public List<Material> getMaterialColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
+        final FirstMatchColumn column = blobColumn;
+        return (column != null) ? column.decide(seed, x, y, zFrom, zTo, indices) : null;
     }
 
     /**
@@ -540,10 +520,7 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
         // Reset all state
         sortedRows = null;
         noiseGenerators = null;
-        columnThresholds = null;
-        columnScales = null;
-        columnMaterials = null;
-        columnSeeds = null;
+        blobColumn = null;
         // The generators are shared by the threads exporting, which must only use them once fully seeded
         blobSeeding = new SeedGuard();
         layerSeeding = new SeedGuard();
@@ -588,17 +565,16 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
                     cumulativePermillage += permillage * (1000 - cumulativePermillage) / 1000;
                     sortedRows[i].chance = PerlinNoise.getLevelForPromillage(cumulativePermillage);
                 }
-                // The same rows, chances and scales for deciding whole columns natively
-                columnThresholds = new float[noiseGenerators.length];
-                columnScales = new double[noiseGenerators.length];
-                final Material[] columnMaterialArray = new Material[rows.length];
-                columnMaterialArray[0] = sortedRows[sortedRows.length - 1].material;
+                // The same rows, seeds, chances and scales for deciding whole columns natively
+                final List<FirstMatchColumn.Noise> columnNoises = new ArrayList<>(noiseGenerators.length);
+                final List<Material> columnMaterials = new ArrayList<>(rows.length);
+                columnMaterials.add(sortedRows[sortedRows.length - 1].material);
                 for (int i = 0; i < noiseGenerators.length; i++) {
-                    columnThresholds[i] = sortedRows[i].chance;
-                    columnScales[i] = sortedRows[i].scale * this.scale;
-                    columnMaterialArray[i + 1] = sortedRows[i].material;
+                    columnNoises.add(new FirstMatchColumn.Noise(i + 1, sortedRows[i].chance, Constants.TINY_BLOBS,
+                            sortedRows[i].scale * this.scale, Integer.MAX_VALUE, 0f));
+                    columnMaterials.add(sortedRows[i].material);
                 }
-                columnMaterials = List.of(columnMaterialArray);
+                blobColumn = new FirstMatchColumn(NativeFeatures.BLOB_MATERIALS, columnNoises, columnMaterials);
                 break;
             case LAYERED:
                 if (rows.length < 2) {
@@ -651,16 +627,10 @@ public final class MixedMaterial implements Serializable, Comparable<MixedMateri
         hash = (hash ^ (hash >>> 33)) * 0xC4CEB9FE1A85EC53L;
         return (int) Math.floorMod(hash ^ (hash >>> 33), (long) totalCount);
     }
-    private transient float[] columnThresholds;
-    private transient double[] columnScales;
-    private transient List<Material> columnMaterials;
-    private transient volatile ColumnSeeds columnSeeds;
+    private transient FirstMatchColumn blobColumn;
     private transient Material simpleMaterial;
     private transient NoiseHeightMap layerNoiseheightMap;
     private transient int layerNoiseOffset, patternHeight, totalCount;
-
-    /** The seeds of the noises of a mixed material in blobs mode for one world seed. */
-    private record ColumnSeeds(long seed, long[] noiseSeeds) {}
 
     public static class Row implements Serializable {
         public Row(Material material, int count, float scale) {

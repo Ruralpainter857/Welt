@@ -4,33 +4,41 @@ import org.pepsoft.minecraft.Material;
 import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
-import java.util.Arrays;
 import java.util.List;
 
 /**
- * The materials of a terrain that takes the material of the first of several noises to exceed its level, and a default
- * material where none does, decided natively for whole columns of blocks (see
- * {@link NativeSlices#noiseColumn(long[], float[], double[], float, int, int, int, int, byte[])}).
+ * The materials of a terrain or mixed material that takes the material of the first of several noises to reach its
+ * threshold, and a default material where none does, decided natively for whole columns of blocks (see
+ * {@link NativeSlices#noiseColumn}).
  */
 final class FirstMatchColumn {
     /**
      * @param feature The {@link NativeFeatures} switch of the native path.
-     * @param seedOffsets The offsets from the world seed of the seeds of the noises, in the order they are tried.
-     * @param thresholds The value each noise must reach.
-     * @param blobSize The value block coordinates are divided by, in single precision, before sampling.
+     * @param noises The noises, in the order they are tried.
      * @param materials The default material, then the material of each noise.
      */
-    FirstMatchColumn(String feature, long[] seedOffsets, float[] thresholds, float blobSize, List<Material> materials) {
-        if ((thresholds.length != seedOffsets.length) || (materials.size() != seedOffsets.length + 1)) {
-            throw new IllegalArgumentException("One threshold and one material per noise required");
+    FirstMatchColumn(String feature, List<Noise> noises, List<Material> materials) {
+        if (noises.isEmpty() || (materials.size() != noises.size() + 1)) {
+            throw new IllegalArgumentException("At least one noise and one material per noise required");
         }
         this.feature = feature;
-        this.seedOffsets = seedOffsets.clone();
-        this.thresholds = thresholds.clone();
-        this.blobSize = blobSize;
         this.materials = List.copyOf(materials);
-        scales = new double[seedOffsets.length];
-        Arrays.fill(scales, 1.0);
+        final int count = noises.size();
+        seedOffsets = new long[count];
+        thresholds = new float[count];
+        blobSizes = new float[count];
+        scales = new double[count];
+        tops = new int[count];
+        rises = new float[count];
+        for (int i = 0; i < count; i++) {
+            final Noise noise = noises.get(i);
+            seedOffsets[i] = noise.seedOffset;
+            thresholds[i] = noise.threshold;
+            blobSizes[i] = noise.blobSize;
+            scales[i] = noise.scale;
+            tops[i] = noise.top;
+            rises[i] = noise.rise;
+        }
     }
 
     /**
@@ -53,8 +61,8 @@ final class FirstMatchColumn {
             seeds = new Seeds(seed, noiseSeeds);
             this.seeds = seeds;
         }
-        return NativeSlices.noiseColumn(seeds.noiseSeeds, thresholds, scales, blobSize, x, y, zFrom, zTo, indices)
-                ? materials : null;
+        return NativeSlices.noiseColumn(seeds.noiseSeeds, thresholds, blobSizes, scales, tops, rises, x, y, zFrom, zTo,
+                indices) ? materials : null;
     }
 
     /**
@@ -66,11 +74,24 @@ final class FirstMatchColumn {
         return (threshold > level) ? threshold : Math.nextUp(threshold);
     }
 
+    /**
+     * One noise of a column: it is seeded with the world seed plus {@code seedOffset}, and a block at {@code v} along an
+     * axis is sampled at {@code (double) (v / blobSize) / scale}. It is tried up to height {@code top} inclusive, and
+     * takes a block where its value is at least {@code threshold}, plus {@code z * z / rise} at height {@code z} if
+     * {@code rise} is not zero.
+     */
+    record Noise(long seedOffset, float threshold, float blobSize, double scale, int top, float rise) {
+        /** A noise tried at every height against a fixed threshold, unscaled. */
+        static Noise of(long seedOffset, float threshold, float blobSize) {
+            return new Noise(seedOffset, threshold, blobSize, 1.0, Integer.MAX_VALUE, 0f);
+        }
+    }
+
     private final String feature;
     private final long[] seedOffsets;
-    private final float[] thresholds;
+    private final float[] thresholds, blobSizes, rises;
     private final double[] scales;
-    private final float blobSize;
+    private final int[] tops;
     private final List<Material> materials;
     private volatile Seeds seeds;
 

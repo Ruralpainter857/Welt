@@ -1529,22 +1529,26 @@ public final class NativeSlices {
 
     /**
      * Decide, for every block of a column from {@code zFrom} to {@code zTo} inclusive, the first of several 3D Perlin
-     * noises whose value there is at least its threshold: one byte per block, lowest first, of its index plus one, or
-     * zero if none is. A block at {@code v} along an axis is sampled at {@code (double) (v / blobSize) / scales[i]} for
-     * noise {@code i}, which is seeded with {@code seeds[i]}.
+     * noises whose value there is at least its threshold, of those tried at that height: one byte per block, lowest
+     * first, of its index plus one, or zero if none is. Noise {@code i} is seeded with {@code seeds[i]}, samples a block
+     * at {@code v} along an axis at {@code (double) (v / blobSizes[i]) / scales[i]}, is tried up to height
+     * {@code tops[i]} inclusive, and takes a block at height {@code z} where its value is at least
+     * {@code thresholds[i]}, plus {@code z * z / rises[i]} if that is not zero.
      *
      * @return {@code false} if the native library cannot do it, in which case {@code output} is unchanged.
      */
-    public static boolean noiseColumn(long[] seeds, float[] thresholds, double[] scales, float blobSize, int x, int y,
-                                      int zFrom, int zTo, byte[] output) {
+    public static boolean noiseColumn(long[] seeds, float[] thresholds, float[] blobSizes, double[] scales, int[] tops,
+                                      float[] rises, int x, int y, int zFrom, int zTo, byte[] output) {
         final long length = (long) zTo - zFrom + 1;
-        if ((! NativeLoader.areSlicesAvailable()) || (seeds == null) || (thresholds == null) || (scales == null)
-                || (output == null) || (seeds.length == 0) || (seeds.length > 64) || (thresholds.length != seeds.length)
-                || (scales.length != seeds.length) || (length <= 0) || (length > 4096) || (output.length < length)) {
+        if ((! NativeLoader.areSlicesAvailable()) || (seeds == null) || (thresholds == null) || (blobSizes == null)
+                || (scales == null) || (tops == null) || (rises == null) || (output == null) || (seeds.length == 0)
+                || (seeds.length > 64) || (thresholds.length != seeds.length) || (blobSizes.length != seeds.length)
+                || (scales.length != seeds.length) || (tops.length != seeds.length) || (rises.length != seeds.length)
+                || (length <= 0) || (length > 4096) || (output.length < length)) {
             return false;
         }
         try {
-            return nativeNoiseColumn(seeds, thresholds, scales, blobSize, x, y, zFrom, zTo, output) == 0;
+            return nativeNoiseColumn(seeds, thresholds, blobSizes, scales, tops, rises, x, y, zFrom, zTo, output) == 0;
         } catch (final UnsatisfiedLinkError e) {
             return false;
         }
@@ -1906,8 +1910,9 @@ public final class NativeSlices {
                                                    float graniteChance, float dioriteChance, float andesiteChance,
                                                    float blobSize, int x, int y, int zFrom, int zTo, byte[] output);
 
-    private static native int nativeNoiseColumn(long[] seeds, float[] thresholds, double[] scales, float blobSize,
-                                                int x, int y, int zFrom, int zTo, byte[] output);
+    private static native int nativeNoiseColumn(long[] seeds, float[] thresholds, float[] blobSizes, double[] scales,
+                                                int[] tops, float[] rises, int x, int y, int zFrom, int zTo,
+                                                byte[] output);
 
     private static native int nativeFillResourceMaterials(int minZ, int maxZ,
                                                            double[] tinyX, double[] tinyY,

@@ -234,7 +234,7 @@ use welt_gen::height_map_tree::{
     fill_height_map_tree, fill_height_map_tree_points, fill_slope_samples, HeightMapNode,
     MAX_PROGRAM_NODES,
 };
-use welt_gen::noise_column::{fill_first_match_column, NoiseColumn, MAX_NOISES};
+use welt_gen::noise_column::{fill_first_match_column, Noise, MAX_NOISES};
 use welt_gen::noise_height_map::NoiseHeightMapBulk;
 use welt_gen::resource_noise::fill_resource_materials_into;
 use welt_gen::stone_mix::{fill_stone_mix_column, StoneMixSettings, MAX_COLUMN};
@@ -4564,7 +4564,8 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 
 /// Decide, for every block of a column from `z_from` to `z_to`, the first of
 /// several 3D noises to reach its threshold (see `welt_gen::noise_column`):
-/// its index plus one, or zero, one byte per block, into `output`.
+/// its index plus one, or zero, one byte per block, into `output`. Each noise
+/// is described by the entries at its index in the other arrays.
 ///
 /// # Safety
 /// `env` and all arrays must be valid references supplied by the current JVM frame.
@@ -4575,8 +4576,10 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
     _class: jclass,
     seeds: jobject,
     thresholds: jobject,
+    blob_sizes: jobject,
     scales: jobject,
-    blob_size: f32,
+    tops: jobject,
+    rises: jobject,
     x: jint,
     y: jint,
     z_from: jint,
@@ -4586,9 +4589,9 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
     unsafe {
         jni_catch(env, || {
             let length = i64::from(z_to) - i64::from(z_from) + 1;
-            if [seeds, thresholds, scales, output]
-                .iter()
-                .any(|array| array.is_null())
+            let arrays = [seeds, thresholds, blob_sizes, scales, tops, rises];
+            if arrays.iter().any(|array| array.is_null())
+                || output.is_null()
                 || length <= 0
                 || length > MAX_COLUMN as i64
             {
@@ -4597,6 +4600,8 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
             type GetArrayLength = unsafe extern "system" fn(*mut JNIEnv, jobject) -> jint;
             type GetLongArrayRegion =
                 unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *mut i64);
+            type GetIntArrayRegion =
+                unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *mut i32);
             type GetFloatArrayRegion =
                 unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *mut f32);
             type GetDoubleArrayRegion =
@@ -4607,35 +4612,57 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
                 std::mem::transmute(function(env, GET_ARRAY_LENGTH));
             let count = get_array_length(env, seeds);
             if !(1..=MAX_NOISES as jint).contains(&count)
-                || get_array_length(env, thresholds) != count
-                || get_array_length(env, scales) != count
+                || arrays
+                    .iter()
+                    .any(|&array| get_array_length(env, array) != count)
                 || i64::from(get_array_length(env, output)) < length
             {
                 return WeltError::IllegalArgument as jint;
             }
             let get_long: GetLongArrayRegion =
                 std::mem::transmute(function(env, GET_LONG_ARRAY_REGION));
+            let get_int: GetIntArrayRegion =
+                std::mem::transmute(function(env, GET_INT_ARRAY_REGION));
             let get_float: GetFloatArrayRegion =
                 std::mem::transmute(function(env, GET_FLOAT_ARRAY_REGION));
             let get_double: GetDoubleArrayRegion =
                 std::mem::transmute(function(env, GET_DOUBLE_ARRAY_REGION));
             let mut seed_values = [0_i64; MAX_NOISES];
             let mut threshold_values = [0_f32; MAX_NOISES];
+            let mut blob_size_values = [0_f32; MAX_NOISES];
             let mut scale_values = [0_f64; MAX_NOISES];
+            let mut top_values = [0_i32; MAX_NOISES];
+            let mut rise_values = [0_f32; MAX_NOISES];
             get_long(env, seeds, 0, count, seed_values.as_mut_ptr());
             get_float(env, thresholds, 0, count, threshold_values.as_mut_ptr());
+            get_float(env, blob_sizes, 0, count, blob_size_values.as_mut_ptr());
             get_double(env, scales, 0, count, scale_values.as_mut_ptr());
-            let count = count as usize;
-            let noises = NoiseColumn {
-                seeds: &seed_values[..count],
-                thresholds: &threshold_values[..count],
-                scales: &scale_values[..count],
-                blob_size,
-            };
+            get_int(env, tops, 0, count, top_values.as_mut_ptr());
+            get_float(env, rises, 0, count, rise_values.as_mut_ptr());
+            let mut noises = [Noise::new(0, 0.0, 1.0); MAX_NOISES];
+            for (index, noise) in noises.iter_mut().enumerate().take(count as usize) {
+                *noise = Noise {
+                    seed: seed_values[index],
+                    threshold: threshold_values[index],
+                    blob_size: blob_size_values[index],
+                    scale: scale_values[index],
+                    top: top_values[index],
+                    rise: rise_values[index],
+                };
+            }
             NOISE_COLUMN.with(|column| {
                 let mut column = column.borrow_mut();
                 column.resize(length as usize, 0);
-                if fill_first_match_column(&noises, x, y, z_from, z_to, &mut column).is_err() {
+                if fill_first_match_column(
+                    &noises[..count as usize],
+                    x,
+                    y,
+                    z_from,
+                    z_to,
+                    &mut column,
+                )
+                .is_err()
+                {
                     return WeltError::IllegalArgument as jint;
                 }
                 let set_byte: SetByteArrayRegion =

@@ -2,11 +2,12 @@
 //! block of a column.
 //!
 //! Terrains and mixed materials that pick a material by trying noises in turn
-//! (the Java `Terrain.STONE_MIX` and `MixedMaterial` in blobs mode) ask this
-//! for every block of the ground. A whole column is decided at once with the
-//! column scan of [`PerlinNoise`]: lattice cells whose noise cannot reach a
-//! threshold are passed over without sampling, and the blocks a noise takes
-//! are not sampled again for the noises after it.
+//! (the Java `Terrain.STONE_MIX`, `Terrain.RESOURCES` and `MixedMaterial` in
+//! blobs mode, among others) ask this for every block of the ground. A whole
+//! column is decided at once with the column scan of [`PerlinNoise`]: lattice
+//! cells whose noise cannot reach a threshold are passed over without
+//! sampling, and the blocks a noise takes are not sampled again for the noises
+//! after it.
 
 use std::cell::RefCell;
 use welt_core::noise::perlin::{PerlinAxis3D, PerlinColumnBounds};
@@ -18,21 +19,74 @@ pub const MAX_COLUMN: usize = 4096;
 /// The most noises that can be tried for one column.
 pub const MAX_NOISES: usize = 64;
 
-/// The noises to try, in order, and where they are sampled.
+/// One of the noises to try, and where and up to where it is sampled.
 ///
 /// A block at `v` along an axis is sampled at `f64::from(v as f32 /
-/// blob_size) / scales[i]` for noise `i`, the order and precision of the Java
-/// expressions `v / blobSize` (single precision) and a following division by a
-/// scale in double precision; a scale of one leaves the position unchanged.
+/// blob_size) / scale`, the order and precision of the Java expressions
+/// `v / blobSize` (single precision) and a following division by a scale in
+/// double precision; a scale of one leaves the position unchanged.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct NoiseColumn<'a> {
-    /// The seed of each noise.
-    pub seeds: &'a [i64],
-    /// The value each noise must reach.
-    pub thresholds: &'a [f32],
-    /// The scale of each noise.
-    pub scales: &'a [f64],
+pub struct Noise {
+    pub seed: i64,
+    /// The value the noise must reach.
+    pub threshold: f32,
     pub blob_size: f32,
+    pub scale: f64,
+    /// The highest block for which the noise is tried.
+    pub top: i32,
+    /// If not zero, the threshold of a block at height `z` rises to
+    /// `threshold + (z * z) as f32 / rise`, in single precision.
+    pub rise: f32,
+}
+
+impl Noise {
+    /// A noise tried at every height against a fixed threshold, unscaled.
+    pub fn new(seed: i64, threshold: f32, blob_size: f32) -> Self {
+        Self {
+            seed,
+            threshold,
+            blob_size,
+            scale: 1.0,
+            top: i32::MAX,
+            rise: 0.0,
+        }
+    }
+
+    fn is_valid(&self) -> bool {
+        self.blob_size.is_finite()
+            && self.blob_size > 0.0
+            && self.scale.is_finite()
+            && self.scale > 0.0
+            && self.rise.is_finite()
+            && self.rise >= 0.0
+    }
+
+    /// The threshold of a block at height `z`.
+    fn threshold_at(&self, z: i32) -> f32 {
+        if self.rise == 0.0 {
+            self.threshold
+        } else {
+            // The square wraps around as the Java int product does
+            self.threshold + z.wrapping_mul(z) as f32 / self.rise
+        }
+    }
+
+    /// The sampling position of a block coordinate along an axis.
+    fn position(&self, value: i32) -> f64 {
+        f64::from(value as f32 / self.blob_size) / self.scale
+    }
+
+    /// What identifies the noise exactly, floating point values by their bits.
+    fn key(&self) -> (i64, u32, u32, u64, i32, u32) {
+        (
+            self.seed,
+            self.threshold.to_bits(),
+            self.blob_size.to_bits(),
+            self.scale.to_bits(),
+            self.top,
+            self.rise.to_bits(),
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,9 +94,10 @@ pub struct InvalidColumn;
 
 /// Decide, for every block of the column at `x`, `y` from `z_from` to `z_to`
 /// inclusive, lowest first, the first noise whose value there is at least its
-/// threshold: its index plus one, or zero if none is.
+/// threshold, of those tried at that height: its index plus one, or zero if
+/// none is.
 pub fn fill_first_match_column(
-    noises: &NoiseColumn,
+    noises: &[Noise],
     x: i32,
     y: i32,
     z_from: i32,
@@ -50,19 +105,12 @@ pub fn fill_first_match_column(
     output: &mut [u8],
 ) -> Result<(), InvalidColumn> {
     let length = i64::from(z_to) - i64::from(z_from) + 1;
-    let count = noises.seeds.len();
     if length <= 0
         || length > MAX_COLUMN as i64
         || output.len() != length as usize
-        || count == 0
-        || count > MAX_NOISES
-        || noises.thresholds.len() != count
-        || noises.scales.len() != count
-        || !(noises.blob_size.is_finite() && noises.blob_size > 0.0)
-        || noises
-            .scales
-            .iter()
-            .any(|&scale| !(scale.is_finite() && scale > 0.0))
+        || noises.is_empty()
+        || noises.len() > MAX_NOISES
+        || !noises.iter().all(Noise::is_valid)
     {
         return Err(InvalidColumn);
     }
@@ -72,7 +120,7 @@ pub fn fill_first_match_column(
         workspace.marks.clear();
         workspace.marks.resize(length as usize, 0);
         let Workspace {
-            noises: perlins,
+            perlins,
             axis_sets,
             noise_axes,
             columns,
@@ -90,18 +138,37 @@ pub fn fill_first_match_column(
                 PerlinColumnBounds::new(column_x, column_y),
             ));
         }
-        for (index, perlin) in perlins.iter().enumerate() {
+        for (index, (noise, perlin)) in noises.iter().zip(perlins.iter()).enumerate() {
+            let top = z_to.min(noise.top);
+            if top < z_from {
+                continue;
+            }
+            let mark = (index + 1) as i8;
+            let tried = &mut marks[..=(top - z_from) as usize];
             let set = noise_axes[index];
             let (column_x, column_y, bounds) = &columns[set];
             let mut column = perlin.prepare_column_3d(*column_x, *column_y);
+            // A rising threshold is never below the base one, so the blocks that
+            // reach the base one are the candidates, each checked on its own
             perlin.mark_column_3d_descending_with(
                 &mut column,
                 bounds,
-                axis_sets[set].range(z_from, z_to),
-                noises.thresholds[index],
-                (index + 1) as i8,
-                marks,
+                axis_sets[set].range(z_from, top),
+                noise.threshold,
+                mark,
+                tried,
             );
+            if noise.rise != 0.0 {
+                let (position_x, position_y) = (noise.position(x), noise.position(y));
+                for (target, z) in tried.iter_mut().zip(z_from..) {
+                    if *target == mark
+                        && perlin.get_perlin_noise_3d(position_x, position_y, noise.position(z))
+                            < noise.threshold_at(z)
+                    {
+                        *target = 0;
+                    }
+                }
+            }
         }
         for (target, &mark) in output.iter_mut().zip(marks.iter()) {
             *target = mark as u8;
@@ -113,15 +180,13 @@ pub fn fill_first_match_column(
 /// The noises of one configuration, ready to be sampled, with the vertical
 /// positions prepared for earlier columns.
 struct Workspace {
-    seeds: Vec<i64>,
-    scales: Vec<u64>,
-    blob_size: u32,
-    noises: Vec<PerlinNoise>,
-    /// One set of prepared positions per distinct scale.
+    keys: Vec<(i64, u32, u32, u64, i32, u32)>,
+    perlins: Vec<PerlinNoise>,
+    /// One set of prepared positions per distinct blob size and scale.
     axis_sets: Vec<AxisSet>,
     /// The index into `axis_sets` of each noise.
     noise_axes: Vec<usize>,
-    /// The horizontal positions of the column at each scale and their bounds.
+    /// The horizontal positions of the column in each set and their bounds.
     columns: Vec<(PerlinAxis3D, PerlinAxis3D, PerlinColumnBounds)>,
     marks: Vec<i8>,
 }
@@ -135,16 +200,14 @@ thread_local! {
 
 impl Workspace {
     /// The workspace of `noises`, made the most recently used one.
-    fn for_noises<'a>(
-        workspaces: &'a mut Vec<Workspace>,
-        noises: &NoiseColumn,
-    ) -> &'a mut Workspace {
-        let scales: Vec<u64> = noises.scales.iter().map(|scale| scale.to_bits()).collect();
-        let blob_size = noises.blob_size.to_bits();
+    fn for_noises<'a>(workspaces: &'a mut Vec<Workspace>, noises: &[Noise]) -> &'a mut Workspace {
         let found = workspaces.iter().position(|workspace| {
-            workspace.seeds == noises.seeds
-                && workspace.scales == scales
-                && workspace.blob_size == blob_size
+            workspace.keys.len() == noises.len()
+                && workspace
+                    .keys
+                    .iter()
+                    .zip(noises)
+                    .all(|(key, noise)| *key == noise.key())
         });
         let workspace = match found {
             Some(index) => workspaces.remove(index),
@@ -152,37 +215,31 @@ impl Workspace {
                 if workspaces.len() == KEPT_CONFIGURATIONS {
                     workspaces.pop();
                 }
-                Workspace::new(noises, scales, blob_size)
+                Workspace::new(noises)
             }
         };
         workspaces.insert(0, workspace);
         &mut workspaces[0]
     }
 
-    fn new(noises: &NoiseColumn, scales: Vec<u64>, blob_size: u32) -> Self {
+    fn new(noises: &[Noise]) -> Self {
         let mut axis_sets: Vec<AxisSet> = Vec::new();
-        let mut noise_axes = Vec::with_capacity(scales.len());
-        for &scale in &scales {
-            let set = match axis_sets
-                .iter()
-                .position(|set| set.scale.to_bits() == scale)
-            {
+        let mut noise_axes = Vec::with_capacity(noises.len());
+        for noise in noises {
+            let set = match axis_sets.iter().position(|set| set.serves(noise)) {
                 Some(set) => set,
                 None => {
-                    axis_sets.push(AxisSet::new(noises.blob_size, f64::from_bits(scale)));
+                    axis_sets.push(AxisSet::new(noise.blob_size, noise.scale));
                     axis_sets.len() - 1
                 }
             };
             noise_axes.push(set);
         }
         Self {
-            seeds: noises.seeds.to_vec(),
-            scales,
-            blob_size,
-            noises: noises
-                .seeds
+            keys: noises.iter().map(Noise::key).collect(),
+            perlins: noises
                 .iter()
-                .map(|&seed| PerlinNoise::new(seed))
+                .map(|noise| PerlinNoise::new(noise.seed))
                 .collect(),
             axis_sets,
             noise_axes,
@@ -192,9 +249,9 @@ impl Workspace {
     }
 }
 
-/// The prepared vertical positions at one scale, from `from` up. Columns of
-/// nearby blocks span much the same heights, so they are kept for later
-/// columns and only extended when a column reaches beyond them.
+/// The prepared vertical positions of one blob size and scale, from `from` up.
+/// Columns of nearby blocks span much the same heights, so they are kept for
+/// later columns and only extended when a column reaches beyond them.
 struct AxisSet {
     blob_size: f32,
     scale: f64,
@@ -210,6 +267,11 @@ impl AxisSet {
             from: 0,
             axes: Vec::new(),
         }
+    }
+
+    fn serves(&self, noise: &Noise) -> bool {
+        self.blob_size.to_bits() == noise.blob_size.to_bits()
+            && self.scale.to_bits() == noise.scale.to_bits()
     }
 
     fn axis(&self, value: i32) -> PerlinAxis3D {
@@ -243,23 +305,24 @@ mod tests {
     use super::*;
 
     /// Each block on its own, as Java decides it.
-    fn reference(noises: &NoiseColumn, x: i32, y: i32, z: i32) -> u8 {
-        let position = |value: i32, scale: f64| f64::from(value as f32 / noises.blob_size) / scale;
-        for (index, &seed) in noises.seeds.iter().enumerate() {
-            let scale = noises.scales[index];
-            let value = PerlinNoise::new(seed).get_perlin_noise_3d(
-                position(x, scale),
-                position(y, scale),
-                position(z, scale),
+    fn reference(noises: &[Noise], x: i32, y: i32, z: i32) -> u8 {
+        for (index, noise) in noises.iter().enumerate() {
+            if z > noise.top {
+                continue;
+            }
+            let value = PerlinNoise::new(noise.seed).get_perlin_noise_3d(
+                noise.position(x),
+                noise.position(y),
+                noise.position(z),
             );
-            if value >= noises.thresholds[index] {
+            if value >= noise.threshold_at(z) {
                 return index as u8 + 1;
             }
         }
         0
     }
 
-    fn check(noises: &NoiseColumn, columns: &[(i32, i32, i32, i32)]) {
+    fn check(noises: &[Noise], columns: &[(i32, i32, i32, i32)]) {
         for &(x, y, z_from, z_to) in columns {
             let mut output = vec![0; (z_to - z_from + 1) as usize];
             fill_first_match_column(noises, x, y, z_from, z_to, &mut output).unwrap();
@@ -279,40 +342,68 @@ mod tests {
 
     #[test]
     fn noises_of_one_scale_match_block_by_block() {
-        let noises = NoiseColumn {
-            seeds: &[11, 12, 13],
-            thresholds: &[0.12, 0.1, 0.05],
-            scales: &[1.0; 3],
-            blob_size: 16.411,
-        };
+        let noises = [
+            Noise::new(11, 0.12, 16.411),
+            Noise::new(12, 0.1, 16.411),
+            Noise::new(13, 0.05, 16.411),
+        ];
         check(&noises, &COLUMNS);
     }
 
     #[test]
-    fn noises_of_different_scales_match_block_by_block() {
-        let noises = NoiseColumn {
-            seeds: &[-5, 900_000_000_123, 7, 8],
-            thresholds: &[0.2, 0.0, -0.1, 0.15],
-            scales: &[0.5, 2.0, 1.0, 2.0],
-            blob_size: 4.099,
-        };
+    fn noises_of_different_scales_and_sizes_match_block_by_block() {
+        let noises = [
+            Noise {
+                scale: 0.5,
+                ..Noise::new(-5, 0.2, 4.099)
+            },
+            Noise {
+                scale: 2.0,
+                ..Noise::new(900_000_000_123, 0.0, 4.099)
+            },
+            Noise::new(7, -0.1, 16.411),
+            Noise {
+                scale: 2.0,
+                ..Noise::new(8, 0.15, 4.099)
+            },
+        ];
+        check(&noises, &COLUMNS);
+    }
+
+    #[test]
+    fn noises_limited_in_height_and_rising_thresholds_match_block_by_block() {
+        let noises = [
+            Noise {
+                top: 16,
+                ..Noise::new(21, 0.05, 4.099)
+            },
+            Noise {
+                top: 80,
+                rise: 65536.0,
+                ..Noise::new(22, 0.0, 4.099)
+            },
+            Noise {
+                rise: 2048.0,
+                ..Noise::new(23, -0.2, 16.411)
+            },
+            Noise {
+                top: -100,
+                ..Noise::new(24, -1.0, 4.099)
+            },
+        ];
         check(&noises, &COLUMNS);
     }
 
     #[test]
     fn alternating_configurations_keep_their_own_noises() {
-        let first = NoiseColumn {
-            seeds: &[1, 2],
-            thresholds: &[0.1, 0.1],
-            scales: &[1.0, 1.0],
-            blob_size: 16.411,
-        };
-        let second = NoiseColumn {
-            seeds: &[1, 2],
-            thresholds: &[0.1, 0.1],
-            scales: &[1.0, 1.5],
-            blob_size: 16.411,
-        };
+        let first = [Noise::new(1, 0.1, 16.411), Noise::new(2, 0.1, 16.411)];
+        let second = [
+            Noise::new(1, 0.1, 16.411),
+            Noise {
+                scale: 1.5,
+                ..Noise::new(2, 0.1, 16.411)
+            },
+        ];
         for _ in 0..2 {
             check(&first, &COLUMNS[..2]);
             check(&second, &COLUMNS[..2]);
@@ -321,12 +412,7 @@ mod tests {
 
     #[test]
     fn invalid_columns_are_refused() {
-        let noises = NoiseColumn {
-            seeds: &[1],
-            thresholds: &[0.1],
-            scales: &[1.0],
-            blob_size: 16.411,
-        };
+        let noises = [Noise::new(1, 0.1, 16.411)];
         assert_eq!(
             Err(InvalidColumn),
             fill_first_match_column(&noises, 0, 0, 5, 4, &mut [])
@@ -335,21 +421,25 @@ mod tests {
             Err(InvalidColumn),
             fill_first_match_column(&noises, 0, 0, 0, 3, &mut [0; 3])
         );
-        let zero_scale = NoiseColumn {
-            scales: &[0.0],
-            ..noises
-        };
+        let zero_scale = [Noise {
+            scale: 0.0,
+            ..noises[0]
+        }];
         assert_eq!(
             Err(InvalidColumn),
             fill_first_match_column(&zero_scale, 0, 0, 0, 0, &mut [0])
         );
-        let mismatched = NoiseColumn {
-            thresholds: &[0.1, 0.2],
-            ..noises
-        };
+        let falling = [Noise {
+            rise: -1.0,
+            ..noises[0]
+        }];
         assert_eq!(
             Err(InvalidColumn),
-            fill_first_match_column(&mismatched, 0, 0, 0, 0, &mut [0])
+            fill_first_match_column(&falling, 0, 0, 0, 0, &mut [0])
+        );
+        assert_eq!(
+            Err(InvalidColumn),
+            fill_first_match_column(&[], 0, 0, 0, 0, &mut [0])
         );
     }
 }

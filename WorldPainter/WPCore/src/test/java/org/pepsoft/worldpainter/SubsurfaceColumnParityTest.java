@@ -23,7 +23,8 @@ public class SubsurfaceColumnParityTest {
         assumeTrue(NativeLoader.areSlicesAvailable());
         final Random random = new Random(20261125L);
         final byte[] indices = new byte[512];
-        for (Terrain terrain: new Terrain[] {Terrain.STONE_MIX, Terrain.ROCK, Terrain.SNOW, Terrain.NETHERLIKE, Terrain.MESA}) {
+        for (Terrain terrain: new Terrain[] {Terrain.STONE_MIX, Terrain.ROCK, Terrain.SNOW, Terrain.NETHERLIKE, Terrain.MESA,
+                Terrain.RESOURCES}) {
             for (long seed: new long[] {0L, 1L, 8_675_309L, -4_242_424_242L, Long.MAX_VALUE - 3}) {
                 for (int column = 0; column < 40; column++) {
                     final int x = (column < 10) ? column - 5 : random.nextInt(2_000_000) - 1_000_000;
@@ -45,7 +46,7 @@ public class SubsurfaceColumnParityTest {
         assumeTrue(NativeLoader.areSlicesAvailable());
         final byte[] indices = new byte[4];
         assertNull(Terrain.GRASS.getSubsurfaceColumn(0L, 0, 0, 0, 3, indices));
-        assertNull(Terrain.RESOURCES.getSubsurfaceColumn(0L, 0, 0, 0, 3, indices));
+        assertNull(Terrain.BEACHES.getSubsurfaceColumn(0L, 0, 0, 0, 3, indices));
         assertNull(Terrain.STONE_MIX.getSubsurfaceColumn(0L, 0, 0, 0, 4, indices));
         assertNull(Terrain.ROCK.getSubsurfaceColumn(0L, 0, 0, 5, 4, indices));
         assertArrayEquals(new byte[4], indices);

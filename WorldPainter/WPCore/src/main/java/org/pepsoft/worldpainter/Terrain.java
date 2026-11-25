@@ -376,6 +376,11 @@ public enum Terrain {
             }
         }
 
+        @Override
+        public List<Material> getSubsurfaceColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
+            return RESOURCES_COLUMN.decide(seed, x, y, zFrom, zTo, indices);
+        }
+
         private final PerlinNoise goldNoise        = new PerlinNoise(0);
         private final SeedGuard goldNoiseSeeding = new SeedGuard();
         private final PerlinNoise ironNoise        = new PerlinNoise(0);
@@ -3029,8 +3034,8 @@ public enum Terrain {
      * Decide the materials of the blocks of a column below the surface, from {@code zFrom} to {@code zTo} inclusive,
      * all at once, as indices into the returned list, one per block, lowest first, exactly as
      * {@link #getMaterial(Platform, long, int, int, int, int)} decides them. The terrains that pick their materials by
-     * noise in a way the native code knows are decided natively: the stone mix, rock, snow on rock and netherlike
-     * terrains, and custom terrains in blobs mode. The mesa only takes its noise once per column.
+     * noise in a way the native code knows are decided natively: the stone mix, rock, snow on rock, netherlike and
+     * resources terrains, and custom terrains in blobs mode. The mesa only takes its noise once per column.
      *
      * @return The materials by index, or {@code null} if the column cannot be decided natively, in which case
      * {@code indices} is unchanged.
@@ -3038,8 +3043,8 @@ public enum Terrain {
     public List<Material> getSubsurfaceColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
         if (isCustom()) {
             final MixedMaterial material = customMaterials[getCustomTerrainIndex()];
-            if ((material != null) && material.getMaterialColumn(seed, x, y, zFrom, zTo, indices)) {
-                return material.getColumnMaterials();
+            if (material != null) {
+                return material.getMaterialColumn(seed, x, y, zFrom, zTo, indices);
             }
         }
         return null;
@@ -3134,6 +3139,7 @@ public enum Terrain {
     static final float LAVA_CHANCE         = PerlinNoise.getLevelForPromillage(1);
     static final float DIRT_CHANCE         = PerlinNoise.getLevelForPromillage(9);
     static final float GRAVEL_CHANCE       = PerlinNoise.getLevelForPromillage(9);
+
     
     static final float FLOWER_CHANCE       = PerlinNoise.getLevelForPromillage(10);
     static final float FERN_CHANCE         = PerlinNoise.getLevelForPromillage(10);
@@ -3157,6 +3163,25 @@ public enum Terrain {
             RESOURCES_LAVA_SEED_OFFSET = 62452072,
             RESOURCES_DIRT_SEED_OFFSET = 193567846,
             RESOURCES_GRAVEL_SEED_OFFSET = 19951397;
+
+    /**
+     * The {@link #RESOURCES} terrain for whole columns: the first deposit, in the order the terrain tries them, whose
+     * noise reaches its chance at or below its highest level (lava with a chance that rises with the square of the
+     * height), or stone.
+     */
+    private static final FirstMatchColumn RESOURCES_COLUMN = new FirstMatchColumn(NativeFeatures.NOISE_TERRAINS, List.of(
+            new FirstMatchColumn.Noise(RESOURCES_COAL_SEED_OFFSET, COAL_CHANCE, TINY_BLOBS, 1.0, COAL_LEVEL, 0f),
+            new FirstMatchColumn.Noise(RESOURCES_DIRT_SEED_OFFSET, DIRT_CHANCE, SMALL_BLOBS, 1.0, DIRT_LEVEL, 0f),
+            new FirstMatchColumn.Noise(RESOURCES_GRAVEL_SEED_OFFSET, GRAVEL_CHANCE, SMALL_BLOBS, 1.0, GRAVEL_LEVEL, 0f),
+            new FirstMatchColumn.Noise(RESOURCES_REDSTONE_SEED_OFFSET, REDSTONE_CHANCE, TINY_BLOBS, 1.0, REDSTONE_LEVEL, 0f),
+            new FirstMatchColumn.Noise(RESOURCES_IRON_SEED_OFFSET, IRON_CHANCE, TINY_BLOBS, 1.0, IRON_LEVEL, 0f),
+            new FirstMatchColumn.Noise(RESOURCES_WATER_SEED_OFFSET, WATER_CHANCE, TINY_BLOBS, 1.0, WATER_LEVEL, 0f),
+            new FirstMatchColumn.Noise(RESOURCES_LAVA_SEED_OFFSET, LAVA_CHANCE, TINY_BLOBS, 1.0, LAVA_LEVEL, 65536f),
+            new FirstMatchColumn.Noise(RESOURCES_GOLD_SEED_OFFSET, GOLD_CHANCE, TINY_BLOBS, 1.0, GOLD_LEVEL, 0f),
+            new FirstMatchColumn.Noise(RESOURCES_LAPIS_LAZULI_SEED_OFFSET, LAPIS_LAZULI_CHANCE, TINY_BLOBS, 1.0, LAPIS_LAZULI_LEVEL, 0f),
+            new FirstMatchColumn.Noise(RESOURCES_DIAMOND_SEED_OFFSET, DIAMOND_CHANCE, TINY_BLOBS, 1.0, DIAMOND_LEVEL, 0f)),
+            List.of(Material.STONE, COAL, Material.DIRT, Material.GRAVEL, REDSTONE_ORE, IRON_ORE, Material.WATER,
+                    Material.LAVA, GOLD_ORE, LAPIS_LAZULI_ORE, DIAMOND_ORE));
 
     /**
      * Decide the materials of a column of the {@link #STONE_MIX} terrain from {@code zFrom} to {@code zTo} inclusive
@@ -3215,13 +3240,14 @@ public enum Terrain {
 
     /** The {@link #ROCK} terrain for whole columns: stone where its noise is above zero, cobblestone elsewhere. */
     private static final FirstMatchColumn ROCK_COLUMN = new FirstMatchColumn(NativeFeatures.NOISE_TERRAINS,
-            new long[] {ROCK_STONE_SEED_OFFSET}, new float[] {FirstMatchColumn.above(0)}, TINY_BLOBS,
+            List.of(FirstMatchColumn.Noise.of(ROCK_STONE_SEED_OFFSET, FirstMatchColumn.above(0), TINY_BLOBS)),
             List.of(Material.COBBLESTONE, Material.STONE));
 
     /** The {@link #NETHERLIKE} terrain for whole columns: glowstone, soul sand, lava or netherrack. */
     private static final FirstMatchColumn NETHERLIKE_COLUMN = new FirstMatchColumn(NativeFeatures.NOISE_TERRAINS,
-            new long[] {NETHERLIKE_GLOWSTONE_SEED_OFFSET, NETHERLIKE_SOUL_SAND_SEED_OFFSET, NETHERLIKE_LAVA_SEED_OFFSET},
-            new float[] {FirstMatchColumn.above(.4), FirstMatchColumn.above(.4), FirstMatchColumn.above(.4)}, SMALL_BLOBS,
+            List.of(FirstMatchColumn.Noise.of(NETHERLIKE_GLOWSTONE_SEED_OFFSET, FirstMatchColumn.above(.4), SMALL_BLOBS),
+                    FirstMatchColumn.Noise.of(NETHERLIKE_SOUL_SAND_SEED_OFFSET, FirstMatchColumn.above(.4), SMALL_BLOBS),
+                    FirstMatchColumn.Noise.of(NETHERLIKE_LAVA_SEED_OFFSET, FirstMatchColumn.above(.4), SMALL_BLOBS)),
             List.of(Material.NETHERRACK, Material.GLOWSTONE, Material.SOUL_SAND, Material.LAVA));
 
     static final float GRANITE_CHANCE  = PerlinNoise.getLevelForPromillage(45);

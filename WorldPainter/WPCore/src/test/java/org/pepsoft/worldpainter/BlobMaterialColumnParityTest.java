@@ -4,6 +4,7 @@ import org.junit.Test;
 import org.pepsoft.minecraft.Material;
 import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 
+import java.util.List;
 import java.util.Random;
 
 import static org.junit.Assert.*;
@@ -31,10 +32,11 @@ public class BlobMaterialColumnParityTest {
                 for (int column = 0; column < 30; column++) {
                     final int x = random.nextInt(200_000) - 100_000, y = random.nextInt(200_000) - 100_000;
                     final int zFrom = -64 - random.nextInt(10), zTo = zFrom + random.nextInt(400);
-                    assertTrue(mixedMaterial.getMaterialColumn(seed, x, y, zFrom, zTo, indices));
+                    final List<Material> materials = mixedMaterial.getMaterialColumn(seed, x, y, zFrom, zTo, indices);
+                    assertNotNull(materials);
                     for (int z = zFrom; z <= zTo; z++) {
                         assertSame(mixedMaterial.getName() + " seed " + seed + " at " + x + "," + y + "," + z,
-                                mixedMaterial.getMaterial(seed, x, y, z), mixedMaterial.getColumnMaterials().get(indices[z - zFrom]));
+                                mixedMaterial.getMaterial(seed, x, y, z), materials.get(indices[z - zFrom]));
                     }
                 }
             }
@@ -47,8 +49,7 @@ public class BlobMaterialColumnParityTest {
         final MixedMaterial noise = new MixedMaterial("Noise", new MixedMaterial.Row[] {new MixedMaterial.Row(Material.STONE, 500, 1.0f),
                 new MixedMaterial.Row(Material.DIRT, 500, 1.0f)}, BIOME_PLAINS, MixedMaterial.Mode.NOISE,
                 1.0f, null, null, 0, 0, false);
-        assertFalse(noise.getMaterialColumn(0L, 0, 0, 0, 10, new byte[11]));
-        assertNull(noise.getColumnMaterials());
+        assertNull(noise.getMaterialColumn(0L, 0, 0, 0, 10, new byte[11]));
     }
 
     private static MixedMaterial blobs(float scale, MixedMaterial.Row... rows) {

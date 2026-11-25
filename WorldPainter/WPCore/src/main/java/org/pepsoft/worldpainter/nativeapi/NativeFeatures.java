@@ -66,7 +66,7 @@ public final class NativeFeatures {
     public static final String FILTERED_TERRAIN = "welt.native.filteredTerrain";
     /** The materials of a Stone Mix sub surface, a column at a time, when exporting. */
     public static final String STONE_MIX = "welt.native.stoneMix";
-    /** The materials of a Rock or Netherlike sub surface, a column at a time, when exporting. */
+    /** The materials of a Rock, Netherlike or Resources sub surface, a column at a time, when exporting. */
     public static final String NOISE_TERRAINS = "welt.native.noiseTerrains";
     /** The materials of a sub surface of a custom terrain in blobs mode, a column at a time, when exporting. */
     public static final String BLOB_MATERIALS = "welt.native.blobMaterials";

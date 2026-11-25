@@ -6,7 +6,7 @@
 //! by a depth drawn from the position. Only the decisions are made here; Java
 //! maps them to its materials and writes the blocks.
 
-use crate::noise_column::{fill_first_match_column, NoiseColumn};
+use crate::noise_column::{fill_first_match_column, Noise};
 
 pub use crate::noise_column::{InvalidColumn, MAX_COLUMN};
 
@@ -48,13 +48,13 @@ pub fn fill_stone_mix_column(
 ) -> Result<(), InvalidColumn> {
     // The terrain asks for a value above the chance, the column for one at or
     // above its threshold
-    let thresholds = settings.chances.map(f32::next_up);
-    let noises = NoiseColumn {
-        seeds: &settings.noise_seeds,
-        thresholds: &thresholds,
-        scales: &[1.0; 3],
-        blob_size: settings.blob_size,
-    };
+    let noises: [Noise; 3] = std::array::from_fn(|index| {
+        Noise::new(
+            settings.noise_seeds[index],
+            settings.chances[index].next_up(),
+            settings.blob_size,
+        )
+    });
     fill_first_match_column(&noises, x, y, z_from, z_to, output)?;
     for (target, z) in output.iter_mut().zip(z_from..) {
         if is_deep(settings.seed, x, y, z) {
