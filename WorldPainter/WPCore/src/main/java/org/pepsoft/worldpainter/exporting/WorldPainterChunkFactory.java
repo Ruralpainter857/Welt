@@ -361,41 +361,22 @@ public class WorldPainterChunkFactory implements ChunkFactory {
 
     /**
      * Write the sub surface from {@code bottom} to {@code top}, which lies below the surface, with the materials decided
-     * natively for the whole column, a run of the same material at a time. That can be done for the Stone Mix terrain
-     * and for custom terrains in blobs mode.
+     * natively for the whole column (see {@link Terrain#getSubsurfaceColumn}), a run of the same material at a time.
      *
      * @return {@code false} if the materials could not be decided natively, in which case nothing was written.
      */
     private boolean applyNativeSubSurface(Chunk chunk, int worldX, int worldY, int x, int z, int bottom, int top,
                                           int patternOffset) {
-        final MixedMaterial mixedMaterial;
-        if (subsurfaceMaterial == Terrain.STONE_MIX) {
-            mixedMaterial = null;
-        } else if (subsurfaceMaterial.isCustom()) {
-            mixedMaterial = Terrain.getCustomMaterial(subsurfaceMaterial.getCustomTerrainIndex());
-            if ((mixedMaterial == null) || (mixedMaterial.getMode() != MixedMaterial.Mode.BLOBS)) {
-                return false;
-            }
-        } else {
-            return false;
-        }
         final int length = top - bottom + 1;
         byte[] indices = SUB_SURFACE_COLUMN.get();
         if (indices.length < length) {
             indices = new byte[length];
             SUB_SURFACE_COLUMN.set(indices);
         }
-        final List<Material> materials;
-        if (mixedMaterial == null) {
-            if (! Terrain.stoneMixColumn(seed, worldX, worldY, bottom + patternOffset, top + patternOffset, indices)) {
-                return false;
-            }
-            materials = Terrain.STONE_MIX_MATERIALS;
-        } else {
-            if (! mixedMaterial.getMaterialColumn(seed, worldX, worldY, bottom + patternOffset, top + patternOffset, indices)) {
-                return false;
-            }
-            materials = mixedMaterial.getColumnMaterials();
+        final List<Material> materials = subsurfaceMaterial.getSubsurfaceColumn(seed, worldX, worldY,
+                bottom + patternOffset, top + patternOffset, indices);
+        if (materials == null) {
+            return false;
         }
         int runStart = 0;
         for (int i = 1; i <= length; i++) {

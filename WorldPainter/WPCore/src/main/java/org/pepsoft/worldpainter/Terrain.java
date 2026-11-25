@@ -193,6 +193,11 @@ public enum Terrain {
             }
         }
 
+        @Override
+        public List<Material> getSubsurfaceColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
+            return ROCK_COLUMN.decide(seed, x, y, zFrom, zTo, indices);
+        }
+
         private final PerlinNoise perlinNoise = new PerlinNoise(0);
         private final SeedGuard perlinNoiseSeeding = new SeedGuard();
 
@@ -287,6 +292,11 @@ public enum Terrain {
             } else {
                 return Material.NETHERRACK;
             }
+        }
+
+        @Override
+        public List<Material> getSubsurfaceColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
+            return NETHERLIKE_COLUMN.decide(seed, x, y, zFrom, zTo, indices);
         }
 
         @Override
@@ -1126,6 +1136,11 @@ public enum Terrain {
                     return Material.DEEPSLATE_Y;
                 }
             }
+        }
+
+        @Override
+        public List<Material> getSubsurfaceColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
+            return stoneMixColumn(seed, x, y, zFrom, zTo, indices) ? STONE_MIX_MATERIALS : null;
         }
 
         private final PerlinNoise graniteNoise  = new PerlinNoise(0);
@@ -2980,6 +2995,26 @@ public enum Terrain {
         return defaultBiome;
     }
 
+    /**
+     * Decide the materials of the blocks of a column below the surface, from {@code zFrom} to {@code zTo} inclusive,
+     * with native code, as indices into the returned list, one per block, lowest first, exactly as
+     * {@link #getMaterial(Platform, long, int, int, int, int)} decides them. The terrains that pick their materials by
+     * noise in a way the native code knows can be decided like that: the stone mix, rock and netherlike terrains, and
+     * custom terrains in blobs mode.
+     *
+     * @return The materials by index, or {@code null} if the column cannot be decided natively, in which case
+     * {@code indices} is unchanged.
+     */
+    public List<Material> getSubsurfaceColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
+        if (isCustom()) {
+            final MixedMaterial material = customMaterials[getCustomTerrainIndex()];
+            if ((material != null) && material.getMaterialColumn(seed, x, y, zFrom, zTo, indices)) {
+                return material.getColumnMaterials();
+            }
+        }
+        return null;
+    }
+
     public boolean isCustom() {
         return false;
     }
@@ -3099,7 +3134,7 @@ public enum Terrain {
      *
      * @return {@code false} if that cannot be done natively, in which case {@code materials} is unchanged.
      */
-    public static boolean stoneMixColumn(long seed, int x, int y, int zFrom, int zTo, byte[] materials) {
+    static boolean stoneMixColumn(long seed, int x, int y, int zFrom, int zTo, byte[] materials) {
         return NativeFeatures.isEnabled(NativeFeatures.STONE_MIX)
                 && NativeSlices.stoneMixColumn(seed, seed + STONE_MIX_GRANITE_SEED_OFFSET,
                         seed + STONE_MIX_DIORITE_SEED_OFFSET, seed + STONE_MIX_ANDESITE_SEED_OFFSET, GRANITE_CHANCE,
@@ -3110,7 +3145,7 @@ public enum Terrain {
      * The materials of the {@link #STONE_MIX} terrain by the indices {@link #stoneMixColumn} decides: the mix itself,
      * then what each of its materials becomes below the fade.
      */
-    public static final List<Material> STONE_MIX_MATERIALS = List.of(Material.STONE, Material.GRANITE,
+    static final List<Material> STONE_MIX_MATERIALS = List.of(Material.STONE, Material.GRANITE,
             Material.DIORITE, Material.ANDESITE, Material.DEEPSLATE_Y, Material.TUFF, Material.DEEPSLATE_X,
             Material.DEEPSLATE_Z);
 
@@ -3147,6 +3182,17 @@ public enum Terrain {
     /** The seed offsets of the glowstone, soul sand and lava noise of the netherlike terrain. */
     static final long NETHERLIKE_GLOWSTONE_SEED_OFFSET = 57861047, NETHERLIKE_SOUL_SAND_SEED_OFFSET = 81867522,
             NETHERLIKE_LAVA_SEED_OFFSET = 189831882;
+
+    /** The {@link #ROCK} terrain for whole columns: stone where its noise is above zero, cobblestone elsewhere. */
+    private static final FirstMatchColumn ROCK_COLUMN = new FirstMatchColumn(NativeFeatures.NOISE_TERRAINS,
+            new long[] {ROCK_STONE_SEED_OFFSET}, new float[] {FirstMatchColumn.above(0)}, TINY_BLOBS,
+            List.of(Material.COBBLESTONE, Material.STONE));
+
+    /** The {@link #NETHERLIKE} terrain for whole columns: glowstone, soul sand, lava or netherrack. */
+    private static final FirstMatchColumn NETHERLIKE_COLUMN = new FirstMatchColumn(NativeFeatures.NOISE_TERRAINS,
+            new long[] {NETHERLIKE_GLOWSTONE_SEED_OFFSET, NETHERLIKE_SOUL_SAND_SEED_OFFSET, NETHERLIKE_LAVA_SEED_OFFSET},
+            new float[] {FirstMatchColumn.above(.4), FirstMatchColumn.above(.4), FirstMatchColumn.above(.4)}, SMALL_BLOBS,
+            List.of(Material.NETHERRACK, Material.GLOWSTONE, Material.SOUL_SAND, Material.LAVA));
 
     static final float GRANITE_CHANCE  = PerlinNoise.getLevelForPromillage(45);
     static final float DIORITE_CHANCE  = PerlinNoise.getLevelForPromillage(45);
