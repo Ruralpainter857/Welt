@@ -173,6 +173,8 @@ impl Pass {
         air: u16,
     ) {
         let mut codes = [0u16; 256];
+        // Whether each code of the palette is that of an opaque block that is no leaf and gives off no light
+        let mut inert = [false; 256];
         for level in ((min_height >> 4)..=(scan_top >> 4)).rev() {
             let base = HEADER + (level - first_level) as usize * SECTION;
             let (head, lights) = frame[base..base + SECTION].split_at_mut(SKY);
@@ -187,6 +189,7 @@ impl Pass {
                             head[PALETTE + index * 2],
                             head[PALETTE + index * 2 + 1],
                         ]);
+                        inert[index] = is_inert(*code);
                     }
                     0
                 }
@@ -199,6 +202,32 @@ impl Pass {
             for local in (bottom..=top).rev() {
                 let y = (level << 4) | local;
                 let layer = (local as usize) << 8;
+                // A layer of opaque blocks without light, which are no leaves and give off no light, only ends the
+                // daylight of every column: none of its blocks changes
+                let layer_inert = if kind == KIND_INDEXED {
+                    indexes[layer..layer + 256]
+                        .iter()
+                        .all(|&index| inert[usize::from(index)])
+                } else {
+                    is_inert(uniform)
+                };
+                if layer_inert
+                    && (!SKY_LIGHT
+                        || if state & (STATE_PRESENT | STATE_SKY) == STATE_PRESENT | STATE_SKY {
+                            dark(&sky[layer / 2..layer / 2 + 128])
+                        } else {
+                            default_sky(level, self.highest) == 0
+                        })
+                    && (!BLOCK_LIGHT
+                        || state & (STATE_PRESENT | STATE_BLOCK) != STATE_PRESENT | STATE_BLOCK
+                        || dark(&block_array[layer / 2..layer / 2 + 128]))
+                {
+                    if SKY_LIGHT {
+                        self.high = self.high.max(y);
+                        self.daylight = [false; 256];
+                    }
+                    continue;
+                }
                 for offset in 0..256 {
                     let block = layer | offset;
                     let column = ((offset & 15) << 4) | (offset >> 4);
@@ -261,6 +290,18 @@ impl Pass {
             write(head, STATE, state);
         }
     }
+}
+
+/// Whether a block of this code is opaque, no leaf and gives off no light.
+#[inline]
+fn is_inert(code: u16) -> bool {
+    code & (CODE_OPAQUE | CODE_LEAF | (15 << CODE_BLOCK_LIGHT_SHIFT)) == CODE_OPAQUE
+}
+
+/// Whether all the light values of some packed nibbles are zero.
+#[inline]
+fn dark(nibbles: &[u8]) -> bool {
+    nibbles.iter().all(|&packed| packed == 0)
 }
 
 /// The value a sky light read sees where no array exists.
@@ -696,48 +737,102 @@ mod tests {
                 FLAG_BLOCK_LIGHT | FLAG_LEAF_DISTANCE,
                 FLAG_SKY_LIGHT | FLAG_BLOCK_LIGHT | FLAG_LEAF_DISTANCE,
             ][case % 4];
-            let mut frame = frame_of(&model, min_height, max_height, scan_top, flags);
-            let (low, high) = model.first_pass(min_height, max_height, scan_top, flags);
-            first_light_pass(&mut frame).unwrap();
-            assert_eq!(read(&frame, OUT_LOW), low, "case {case}");
-            assert_eq!(read(&frame, OUT_HIGH), high, "case {case}");
+            assert_pass_matches(case, &mut model, min_height, max_height, scan_top, flags);
+        }
+    }
+
+    #[test]
+    fn matches_the_java_pass_over_solid_dark_ground() {
+        // Layers of nothing but stone, without light, which the pass only needs to darken
+        // the columns for, under layers that do need looking at
+        let mut rng = Rng(20_261_125);
+        for case in 0..300 {
+            let count = 2 + rng.below(23) as usize;
+            let first_level = -4;
+            let min_height = first_level * 16;
+            let max_height = min_height + count as i32 * 16;
+            let mut model = random_model(&mut rng, count, first_level);
+            model.highest = first_level + rng.below(count as u32) as i32;
+            let ground = rng.below((count * 16) as u32) as usize;
+            for (index, section) in model.sections.iter_mut().enumerate() {
+                for local in 0..16 {
+                    if index * 16 + local >= ground || rng.below(4) == 0 {
+                        continue;
+                    }
+                    let layer = local << 8;
+                    if let Some(materials) = &mut section.materials {
+                        materials[layer..layer + 256].fill(STONE);
+                    }
+                    if rng.below(4) != 0 {
+                        if let Some(sky) = &mut section.sky {
+                            sky[layer / 2..layer / 2 + 128].fill(0);
+                        }
+                        if let Some(block) = &mut section.block {
+                            block[layer / 2..layer / 2 + 128].fill(0);
+                        }
+                    }
+                }
+            }
+            let scan_top = min_height - 1 + 16 * (1 + rng.below(count as u32)) as i32;
+            let flags = [
+                FLAG_SKY_LIGHT | FLAG_BLOCK_LIGHT,
+                FLAG_SKY_LIGHT,
+                FLAG_BLOCK_LIGHT | FLAG_LEAF_DISTANCE,
+                FLAG_SKY_LIGHT | FLAG_BLOCK_LIGHT | FLAG_LEAF_DISTANCE,
+            ][case % 4];
+            assert_pass_matches(case, &mut model, min_height, max_height, scan_top, flags);
+        }
+    }
+
+    fn assert_pass_matches(
+        case: usize,
+        model: &mut Model,
+        min_height: i32,
+        max_height: i32,
+        scan_top: i32,
+        flags: i32,
+    ) {
+        let mut frame = frame_of(model, min_height, max_height, scan_top, flags);
+        let (low, high) = model.first_pass(min_height, max_height, scan_top, flags);
+        first_light_pass(&mut frame).unwrap();
+        assert_eq!(read(&frame, OUT_LOW), low, "case {case}");
+        assert_eq!(read(&frame, OUT_HIGH), high, "case {case}");
+        assert_eq!(
+            read(&frame, HIGHEST_SKY_SECTION),
+            model.highest,
+            "case {case}"
+        );
+        for (index, section) in model.sections.iter().enumerate() {
+            let base = HEADER + index * SECTION;
+            let state = read(&frame, base + STATE);
             assert_eq!(
-                read(&frame, HIGHEST_SKY_SECTION),
-                model.highest,
-                "case {case}"
+                state & STATE_PRESENT != 0,
+                section.present,
+                "case {case} section {index}"
             );
-            for (index, section) in model.sections.iter().enumerate() {
-                let base = HEADER + index * SECTION;
-                let state = read(&frame, base + STATE);
+            assert_eq!(
+                state & STATE_SKY != 0,
+                section.sky.is_some(),
+                "case {case} section {index}"
+            );
+            assert_eq!(
+                state & STATE_BLOCK != 0,
+                section.block.is_some(),
+                "case {case} section {index}"
+            );
+            if let Some(sky) = &section.sky {
                 assert_eq!(
-                    state & STATE_PRESENT != 0,
-                    section.present,
+                    &frame[base + SKY..base + SKY + 2048],
+                    &sky[..],
                     "case {case} section {index}"
                 );
+            }
+            if let Some(block) = &section.block {
                 assert_eq!(
-                    state & STATE_SKY != 0,
-                    section.sky.is_some(),
+                    &frame[base + BLOCK..base + BLOCK + 2048],
+                    &block[..],
                     "case {case} section {index}"
                 );
-                assert_eq!(
-                    state & STATE_BLOCK != 0,
-                    section.block.is_some(),
-                    "case {case} section {index}"
-                );
-                if let Some(sky) = &section.sky {
-                    assert_eq!(
-                        &frame[base + SKY..base + SKY + 2048],
-                        &sky[..],
-                        "case {case} section {index}"
-                    );
-                }
-                if let Some(block) = &section.block {
-                    assert_eq!(
-                        &frame[base + BLOCK..base + BLOCK + 2048],
-                        &block[..],
-                        "case {case} section {index}"
-                    );
-                }
             }
         }
     }
