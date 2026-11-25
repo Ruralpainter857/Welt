@@ -3988,27 +3988,44 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         final byte[] terrains = scratch.bytes(area);
         final int[] heights = scratch.ints(area * 10), wets = heights;
         final int wetBase = area * 5;
-        for (int row = 0; row < width; row++) for (int col = 0; col < width; col++) {
-            int x = col << shift, y = row << shift, point = col + row * width;
-            terrains[point] = terrain[x | (y << 7)];
-            for (int neighbor = 0; neighbor < 5; neighbor++) {
-                int nx = x + (neighbor == 2 ? -1 : neighbor == 3 ? 1 : 0);
-                int ny = y + (neighbor == 1 ? -1 : neighbor == 4 ? 1 : 0);
-                int height = org.pepsoft.minecraft.Constants.DEFAULT_WATER_LEVEL, wet = Integer.MIN_VALUE;
-                if (nx >= 0 && nx < 128 && ny >= 0 && ny < 128) {
-                    int cell = nx | (ny << 7);
-                    height = roundedRenderHeight(tall ? tallHeightMap[cell] : heightMap[cell] & 65535);
-                    int water = (tall ? tallWaterLevel[cell] & 65535 : waterLevel[cell] & 255) + minHeight;
-                    if (water > height) wet = water;
+        // Rounded as roundedRenderHeight() does, with its test for the integer shortcut taken once
+        final boolean integerRounding = (minHeight > -32768) && (minHeight < 32768);
+        for (int row = 0; row < width; row++) {
+            final int y = row << shift;
+            for (int col = 0; col < width; col++) {
+                final int x = col << shift, point = col + row * width;
+                terrains[point] = terrain[x | (y << 7)];
+                for (int neighbour = 0; neighbour < 5; neighbour++) {
+                    final int nx = x + SAMPLE_NEIGHBOUR_X[neighbour], ny = y + SAMPLE_NEIGHBOUR_Y[neighbour];
+                    int height = org.pepsoft.minecraft.Constants.DEFAULT_WATER_LEVEL, wet = Integer.MIN_VALUE;
+                    if (((nx | ny) & ~127) == 0) {
+                        final int cell = nx | (ny << 7), water;
+                        if (tallHeightMap != null) {
+                            final int raw = tallHeightMap[cell];
+                            height = (integerRounding && (raw >= 0) && (raw < (1 << 23)))
+                                    ? minHeight + ((raw + 128) >> 8) : Math.round(raw / 256f + minHeight);
+                            water = (tallWaterLevel[cell] & 0xFFFF) + minHeight;
+                        } else {
+                            final int raw = heightMap[cell] & 0xFFFF;
+                            height = integerRounding ? minHeight + ((raw + 128) >> 8) : Math.round(raw / 256f + minHeight);
+                            water = (waterLevel[cell] & 0xFF) + minHeight;
+                        }
+                        if (water > height) {
+                            wet = water;
+                        }
+                    }
+                    heights[point * 5 + neighbour] = height;
+                    wets[wetBase + point * 5 + neighbour] = wet;
                 }
-                heights[point * 5 + neighbor] = height;
-                wets[wetBase + point * 5 + neighbor] = wet;
             }
         }
         output.put(terrainOffset, terrains, 0, area);
         output.slice(heightsOffset, area * 20).order(output.order()).asIntBuffer().put(heights, 0, area * 5);
         output.slice(wetOffset, area * 20).order(output.order()).asIntBuffer().put(wets, wetBase, area * 5);
     }
+
+    /** The cells sampled for a point of a zoomed out view: the point itself, then above, left, right and below it. */
+    private static final int[] SAMPLE_NEIGHBOUR_X = {0, 0, -1, 1, 0}, SAMPLE_NEIGHBOUR_Y = {0, -1, 0, 0, 1};
 
     /** Reusable arrays in which a rendering thread assembles sampled snapshots. */
     private static final class RenderScratch {
