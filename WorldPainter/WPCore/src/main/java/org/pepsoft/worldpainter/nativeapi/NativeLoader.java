@@ -19,10 +19,16 @@ package org.pepsoft.worldpainter.nativeapi;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -35,8 +41,10 @@ import java.util.logging.Logger;
  *       library must then be on the native library path of the JVM, for
  *       instance through {@code java.library.path});</li>
  *   <li>if that fails ({@link UnsatisfiedLinkError}), the classpath resource
- *       {@code natives/<os>-<arch>/<file>} is extracted to a temporary file in
- *       {@code java.io.tmpdir} and loaded with {@link System#load(String)}.</li>
+ *       {@code natives/<os>-<arch>/<file>} is copied into the directory
+ *       {@code welt-native} of {@code java.io.tmpdir}, under a name derived
+ *       from its content, and loaded with {@link System#load(String)}; later
+ *       starts of the same build load the same copy.</li>
  * </ol>
  *
  * <p>Supported platform identifiers (derived from {@code os.name} and
@@ -240,36 +248,118 @@ public final class NativeLoader {
         return "natives/" + os + "-" + arch + "/" + fileName;
     }
 
-    /**
-     * Copy the resource to a temporary file in {@code java.io.tmpdir}, with the
-     * prefix {@code welt_core-}.
-     *
-     * <p>The file is deleted when the JVM exits ({@link File#deleteOnExit()});
-     * loading it with {@link System#load(String)} locks it on some operating
-     * systems (Windows), which prevents deleting it right away.</p>
-     *
-     * @param in A stream on the classpath resource. Not closed by this method.
-     * @return The path of the temporary file.
-     * @throws IOException If the file could not be written.
-     */
     private static Path extractToTempFile(final InputStream in) throws IOException {
         return extractToTempFile(in, LIB_NAME);
     }
 
     private static Path extractToTempFile(final InputStream in, final String libraryName) throws IOException {
         final Path tempDir = Paths.get(System.getProperty("java.io.tmpdir"));
-        final Path tempFile = Files.createTempFile(tempDir, libraryName + "-", null);
-        try (final OutputStream out = Files.newOutputStream(tempFile)) {
-            in.transferTo(out);
-        } catch (final IOException e) {
+        removeLeftoversInBackground(tempDir, libraryName);
+        return extractLibrary(in.readAllBytes(), libraryName, tempDir.resolve(EXTRACTION_DIRECTORY));
+    }
+
+    /**
+     * Copy a native library into {@code directory} under a name derived from
+     * its content, unless an identical copy is already there.
+     *
+     * <p>Loading a library locks its file on Windows, so a copy can be deleted
+     * neither while the JVM that loaded it runs nor when it exits
+     * ({@link java.io.File#deleteOnExit()} fails as well), and a new copy for
+     * every start would pile up in the temporary directory. A copy named after
+     * its content is the same for every start of the same build, and is used
+     * again once it has been checked to hold exactly the same bytes.</p>
+     *
+     * @return The path of the copy to load.
+     * @throws IOException If no copy could be written.
+     */
+    static Path extractLibrary(final byte[] library, final String libraryName, final Path directory) throws IOException {
+        Files.createDirectories(directory);
+        final String fileName = System.mapLibraryName(libraryName);
+        final int extension = fileName.lastIndexOf('.');
+        final String suffix = (extension >= 0) ? fileName.substring(extension) : "";
+        final Path target = directory.resolve(libraryName + "-" + digest(library) + suffix);
+        if (holds(target, library)) {
+            return target;
+        }
+        // Written beside the target and moved into place, so that a JVM starting at the same time never loads a
+        // partly written library
+        final Path part = Files.createTempFile(directory, libraryName + "-", ".part");
+        try {
+            Files.write(part, library);
             try {
-                Files.deleteIfExists(tempFile);
-            } catch (final IOException suppressed) {
-                e.addSuppressed(suppressed);
+                Files.move(part, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (final AtomicMoveNotSupportedException e) {
+                Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return target;
+        } catch (final IOException e) {
+            // Another JVM may have put the same library there first and be holding it
+            if (holds(target, library)) {
+                Files.deleteIfExists(part);
+                return target;
+            }
+            if (Files.exists(part)) {
+                part.toFile().deleteOnExit();
+                return part;
             }
             throw e;
         }
-        tempFile.toFile().deleteOnExit();
-        return tempFile;
     }
+
+    /** Whether {@code file} exists and holds exactly {@code content}. */
+    private static boolean holds(final Path file, final byte[] content) {
+        try {
+            return Files.isRegularFile(file) && (Files.size(file) == content.length)
+                    && Arrays.equals(Files.readAllBytes(file), content);
+        } catch (final IOException e) {
+            return false;
+        }
+    }
+
+    /** The start of the SHA-256 digest of {@code content}, in hexadecimal. */
+    private static String digest(final byte[] content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content), 0, 12);
+        } catch (final NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is always available", e);
+        }
+    }
+
+    /**
+     * Delete, on a background thread, the copies of a library that earlier
+     * versions extracted straight into the temporary directory with a random
+     * name ({@code <library>-<digits>.tmp}) and could not delete. Copies still
+     * loaded by a running JVM are locked and stay.
+     */
+    private static void removeLeftoversInBackground(final Path tempDir, final String libraryName) {
+        final Thread cleaner = new Thread(() -> removeLeftovers(tempDir, libraryName), "Native library cleanup");
+        cleaner.setDaemon(true);
+        cleaner.setPriority(Thread.MIN_PRIORITY);
+        cleaner.start();
+    }
+
+    static int removeLeftovers(final Path tempDir, final String libraryName) {
+        int removed = 0;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(tempDir, libraryName + "-*.tmp")) {
+            for (final Path file: files) {
+                final String name = file.getFileName().toString();
+                final String middle = name.substring(libraryName.length() + 1, name.length() - 4);
+                if (middle.isEmpty() || ! middle.chars().allMatch(Character::isDigit)) {
+                    continue;
+                }
+                try {
+                    Files.delete(file);
+                    removed++;
+                } catch (final IOException e) {
+                    // Still loaded by another JVM, or not ours to delete
+                }
+            }
+        } catch (final IOException | RuntimeException e) {
+            LOGGER.log(Level.FINE, "Could not look for old copies of " + libraryName, e);
+        }
+        return removed;
+    }
+
+    /** The directory of {@code java.io.tmpdir} that holds the extracted libraries. */
+    private static final String EXTRACTION_DIRECTORY = "welt-native";
 }
