@@ -4,7 +4,9 @@ import org.junit.Before;
 import org.junit.Test;
 import org.pepsoft.util.undo.UndoManager;
 import org.pepsoft.worldpainter.layers.Biome;
+import org.pepsoft.worldpainter.layers.Dirty;
 import org.pepsoft.worldpainter.layers.Frost;
+import org.pepsoft.worldpainter.layers.River;
 import org.pepsoft.worldpainter.nativeapi.NativeTileStore;
 
 import java.awt.Point;
@@ -78,8 +80,8 @@ public class TileStorageTest {
         for (int maxHeight: new int[] {256, 320}) {
             final Tile tile = paintedTile(0, maxHeight);
             final Tile reference = paintedTile(0, maxHeight);
-            // Heights, water levels, terrain and the byte layer map
-            assertEquals(4, tile.parkPlanes(0));
+            // Heights, water levels, terrain, the byte layer map and the bit layers
+            assertEquals(5, tile.parkPlanes(0));
             assertTrue(tile.isParked());
             // A second request finds nothing left to park
             assertEquals(0, tile.parkPlanes(0));
@@ -293,6 +295,85 @@ public class TileStorageTest {
         assertTrue(tile.getBitLayerValue(Frost.INSTANCE, 3, 120));
         assertNull(tile.getSeeds());
         assertTrue(tile.isParked());
+    }
+
+    @Test
+    public void bitLayersAreParkedAndComeBackOnTheirOwn() throws Exception {
+        final Tile tile = bitLayerTile(), reference = bitLayerTile();
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertNull("the per block bit layers are parked", bitLayerMap(tile));
+        // Reading the list of layers or rendering a bit layer leaves them parked
+        assertEquals(reference.getLayers(), tile.getLayers());
+        assertTrue(tile.hasLayer(River.INSTANCE));
+        assertTrue(tile.containsOneOf(Dirty.INSTANCE));
+        final ByteBuffer parked = ByteBuffer.allocate(2048), resident = ByteBuffer.allocate(2048);
+        assertTrue(tile.copyCombinedLayerPlane(River.INSTANCE, 1, parked, 0));
+        assertTrue(reference.copyCombinedLayerPlane(River.INSTANCE, 1, resident, 0));
+        assertArrayEquals(resident.array(), parked.array());
+        assertNull(bitLayerMap(tile));
+        // Reading a value brings back the bit layers, but not the rest of the tile
+        for (int x = 0; x < 128; x++) {
+            for (int y = 0; y < 128; y++) {
+                assertEquals(reference.getBitLayerValue(River.INSTANCE, x, y), tile.getBitLayerValue(River.INSTANCE, x, y));
+                assertEquals(reference.getBitLayerValue(Frost.INSTANCE, x, y), tile.getBitLayerValue(Frost.INSTANCE, x, y));
+                assertEquals(reference.getBitLayerValue(Dirty.INSTANCE, x, y), tile.getBitLayerValue(Dirty.INSTANCE, x, y));
+            }
+        }
+        assertNotNull(bitLayerMap(tile));
+        assertTrue(tile.isParked());
+        // Parking them again after they were only read is free, and they still read the same
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertNull(bitLayerMap(tile));
+        // Edits after parking are kept, and parked in their turn
+        tile.setBitLayerValue(River.INSTANCE, 5, 6, true);
+        reference.setBitLayerValue(River.INSTANCE, 5, 6, true);
+        tile.setBitLayerValue(Frost.INSTANCE, 127, 127, false);
+        reference.setBitLayerValue(Frost.INSTANCE, 127, 127, false);
+        assertTrue(tile.parkPlanes(0) > 0);
+        assertNull(bitLayerMap(tile));
+        assertSameContent(reference, tile);
+        assertArrayEquals(serialize(reference), serialize(tile));
+    }
+
+    @Test
+    public void registeringAnUndoManagerKeepsParkedBitLayers() throws Exception {
+        final Tile tile = bitLayerTile(), reference = bitLayerTile();
+        tile.parkPlanes(0);
+        final UndoManager undo = new UndoManager(8);
+        tile.register(undo);
+        undo.armSavePoint();
+        tile.setBitLayerValue(River.INSTANCE, 7, 8, true);
+        assertTrue(tile.getBitLayerValue(River.INSTANCE, 7, 8));
+        assertTrue(undo.undo());
+        assertEquals(reference.getBitLayerValue(River.INSTANCE, 7, 8), tile.getBitLayerValue(River.INSTANCE, 7, 8));
+        tile.unregister();
+        assertSameContent(reference, tile);
+    }
+
+    /** A tile with two per block bit layers, one of them scattered, and a bit per chunk layer. */
+    private static Tile bitLayerTile() {
+        final Tile tile = paintedTile(4, 320);
+        tile.inhibitEvents();
+        try {
+            for (int x = 0; x < 128; x++) {
+                for (int y = 0; y < 128; y++) {
+                    tile.setBitLayerValue(River.INSTANCE, x, y, ((x * 7 + y * 13) % 11) == 0);
+                    tile.setBitLayerValue(Dirty.INSTANCE, x, y, ((x / 16) + (y / 16)) % 3 == 0);
+                }
+            }
+        } finally {
+            tile.releaseEvents();
+        }
+        return tile;
+    }
+
+    /** The resident bit layer map of a tile, which is {@code null} while its bit layers are parked. */
+    private static Object bitLayerMap(Tile tile) throws ReflectiveOperationException {
+        final java.lang.reflect.Field field = Tile.class.getDeclaredField("bitLayerData");
+        field.setAccessible(true);
+        synchronized (tile) {
+            return field.get(tile);
+        }
     }
 
     @Test
