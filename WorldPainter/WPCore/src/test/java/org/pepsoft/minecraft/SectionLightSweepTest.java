@@ -22,7 +22,8 @@ import static org.pepsoft.worldpainter.platforms.JavaExportSettings.FloatMode.LE
 /**
  * The native sweep of the second light pass must leave a group of 1.18 chunks exactly as the Java sweep does, through
  * the whole light calculation: the same light values, sections and light arrays, the same highest sections with sky
- * light and the same materials, including the leaf distances.
+ * light and the same materials, including the leaf distances. Some of the dirty areas do not follow chunk boundaries,
+ * as those of objects do not.
  */
 public class SectionLightSweepTest {
     private String previous;
@@ -49,9 +50,10 @@ public class SectionLightSweepTest {
             final boolean skyLight = (seed % 4) != 1, blockLight = (seed % 4) != 2, leafDistance = (seed % 3) != 0;
             final boolean removeFloatingLeaves = leafDistance && ((seed % 5) == 0);
             final ChunkGrid expected = new ChunkGrid(seed), actual = new ChunkGrid(seed);
-            calculate(expected, false, skyLight, blockLight, leafDistance, removeFloatingLeaves);
+            final int[] area = ((seed % 2) == 0) ? new int[] {0, 48, 0, 48} : new int[] {3 + seed % 7, 45 - seed % 5, 9, 40};
+            calculate(expected, false, skyLight, blockLight, leafDistance, removeFloatingLeaves, area);
             final long before = SectionLightSweep.completedSweeps();
-            calculate(actual, true, skyLight, blockLight, leafDistance, removeFloatingLeaves);
+            calculate(actual, true, skyLight, blockLight, leafDistance, removeFloatingLeaves, area);
             if (skyLight || blockLight || leafDistance) {
                 assertTrue("seed " + seed + " took the Java sweep", SectionLightSweep.completedSweeps() > before);
             }
@@ -62,7 +64,7 @@ public class SectionLightSweepTest {
     }
 
     private static void calculate(ChunkGrid world, boolean nativeSweep, boolean skyLight, boolean blockLight,
-                                  boolean leafDistance, boolean removeFloatingLeaves) {
+                                  boolean leafDistance, boolean removeFloatingLeaves, int[] area) {
         System.setProperty(NativeFeatures.LIGHT_SWEEP, Boolean.toString(nativeSweep));
         final JavaExportSettings settings = new JavaExportSettings(LEAVE_FLOATING, LEAVE_FLOATING, LEAVE_FLOATING,
                 LEAVE_FLOATING, LEAVE_FLOATING, false, false, skyLight, blockLight, leafDistance, removeFloatingLeaves,
@@ -76,7 +78,7 @@ public class SectionLightSweepTest {
             high = Math.max(high, marks[1]);
         }
         if (low != Integer.MAX_VALUE) {
-            calculator.setDirtyArea(new Box(0, 48, low, high + 1, 0, 48));
+            calculator.setDirtyArea(new Box(area[0], area[1], low, high + 1, area[2], area[3]));
             while (calculator.secondPass()) {
                 // Keep going until nothing changes
             }

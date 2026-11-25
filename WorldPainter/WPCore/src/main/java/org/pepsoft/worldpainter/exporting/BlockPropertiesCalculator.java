@@ -14,7 +14,6 @@ import org.pepsoft.util.Box;
 import org.pepsoft.worldpainter.Platform;
 
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -159,8 +158,16 @@ public class BlockPropertiesCalculator {
         frontierChunkZOffset = z1InChunks;
         frontierChunksZ = z2InChunks - z1InChunks + 1;
         final int chunkCount = (x2InChunks - x1InChunks + 1) * frontierChunksZ;
-        activeFrontier = new BitSet[chunkCount];
-        nextFrontier = new BitSet[chunkCount];
+        activeFrontier = new long[chunkCount][];
+        nextFrontier = new long[chunkCount][];
+        activeLow = new int[chunkCount];
+        activeHigh = new int[chunkCount];
+        nextLow = new int[chunkCount];
+        nextHigh = new int[chunkCount];
+        Arrays.fill(activeLow, Integer.MAX_VALUE);
+        Arrays.fill(activeHigh, Integer.MIN_VALUE);
+        Arrays.fill(nextLow, Integer.MAX_VALUE);
+        Arrays.fill(nextHigh, Integer.MIN_VALUE);
         frontierChunkPresent = new boolean[chunkCount];
         frontierInitialScan = true;
         for (int chunkX = x1InChunks; chunkX <= x2InChunks; chunkX++) {
@@ -202,12 +209,98 @@ public class BlockPropertiesCalculator {
             return;
         }
         final int cell = ((maxHeight - 1 - y) << 8) | ((z & 15) << 4) | (x & 15);
-        BitSet candidates = nextFrontier[slot];
-        if (candidates == null) {
-            candidates = new BitSet();
-            nextFrontier[slot] = candidates;
+        markFrontier(slot, cell >>> 6, 1L << cell);
+    }
+
+    /**
+     * Add the blocks next to the changed blocks of one section to the frontier, as
+     * {@link #addChangedBlockFrontier(int, int, int)} does for each of them, and record them as changes.
+     *
+     * @param x The X coordinate of the lowest corner of the section.
+     * @param y The Y coordinate of the lowest corner of the section.
+     * @param z The Z coordinate of the lowest corner of the section.
+     * @param blocks One bit per block of the section, block {@code (y << 8) | (z << 4) | x}.
+     */
+    private void addChangedSection(PassChanges changes, int x, int y, int z, long[] blocks) {
+        for (int word = 0; word < 64; word++) {
+            final long bits = blocks[word];
+            if (bits == 0) {
+                continue;
+            }
+            // Four rows of sixteen blocks along the X axis per word
+            final int layerY = y + (word >> 2);
+            for (int quarter = 0; quarter < 4; quarter++) {
+                final int row = (int) (bits >>> (quarter << 4)) & 0xffff;
+                if (row == 0) {
+                    continue;
+                }
+                final int rowZ = z + ((word & 3) << 2) + quarter;
+                changes.record(row, x, layerY, rowZ);
+                if (useChangedBlockFrontier) {
+                    // Each block and its neighbours along the row, then the blocks next to the row in the chunks to
+                    // the west and east, and the rows next to it
+                    addFrontierRow(x, layerY, rowZ, (row | (row << 1) | (row >>> 1)) & 0xffff);
+                    if ((row & 1) != 0) {
+                        addFrontierRow(x - 16, layerY, rowZ, 0x8000);
+                    }
+                    if ((row & 0x8000) != 0) {
+                        addFrontierRow(x + 16, layerY, rowZ, 1);
+                    }
+                    addFrontierRow(x, layerY - 1, rowZ, row);
+                    addFrontierRow(x, layerY + 1, rowZ, row);
+                    addFrontierRow(x, layerY, rowZ - 1, row);
+                    addFrontierRow(x, layerY, rowZ + 1, row);
+                }
+            }
         }
-        candidates.set(cell);
+    }
+
+    /**
+     * Add some of the sixteen blocks of a row along the X axis to the frontier, as {@link #addFrontierCell(int, int,
+     * int)} does for each of them.
+     *
+     * @param x The X coordinate of the first block of the row, which must be the first of a chunk.
+     * @param bits One bit per block of the row, from the first.
+     */
+    private void addFrontierRow(int x, int y, int z, int bits) {
+        if ((y < originalDirtyArea.getY1()) || (y >= originalDirtyArea.getY2())
+                || (z < originalDirtyArea.getZ1()) || (z >= originalDirtyArea.getZ2())) {
+            return;
+        }
+        // The blocks within the dirty area
+        final int from = Math.max(originalDirtyArea.getX1() - x, 0), to = Math.min(originalDirtyArea.getX2() - x, 16);
+        if (from >= to) {
+            return;
+        }
+        bits &= (0xffff >>> (16 - (to - from))) << from;
+        if (bits == 0) {
+            return;
+        }
+        final int chunkX = x >> 4, chunkZ = z >> 4;
+        final int slot = frontierSlot(chunkX, chunkZ);
+        if ((! frontierChunkPresent[slot]) || (y > Math.min(originalDirtyArea.getY2() - 1,
+                maxHeights[chunkZ - maxHeightsZOffset][chunkX - maxHeightsXOffset]))) {
+            return;
+        }
+        final int cell = ((maxHeight - 1 - y) << 8) | ((z & 15) << 4);
+        // A row never spans two words
+        markFrontier(slot, cell >>> 6, ((long) bits) << (cell & 63));
+    }
+
+    /** Add the cells of one word to the frontier of the next pass. */
+    private void markFrontier(int slot, int word, long bits) {
+        long[] words = nextFrontier[slot];
+        if (words == null) {
+            words = new long[(maxHeight - minHeight) << 2];
+            nextFrontier[slot] = words;
+        }
+        words[word] |= bits;
+        if (word < nextLow[slot]) {
+            nextLow[slot] = word;
+        }
+        if (word > nextHigh[slot]) {
+            nextHigh[slot] = word;
+        }
     }
 
     /**
@@ -242,7 +335,7 @@ public class BlockPropertiesCalculator {
                 }
                 final int slot = useChangedBlockFrontier ? frontierSlot(chunkX, chunkZ) : -1;
                 final boolean processFrontier = useChangedBlockFrontier && !frontierInitialScan;
-                final BitSet candidates = processFrontier ? activeFrontier[slot] : null;
+                final long[] candidates = processFrontier ? activeFrontier[slot] : null;
                 final int scanCount = (maxY - dirtyArea.getY1() + 1)
                         * (maxXInChunk - minXInChunk) * (maxZInChunk - minZInChunk);
                 if (profileFrontier) {
@@ -252,21 +345,24 @@ public class BlockPropertiesCalculator {
                     if (candidates == null) {
                         continue;
                     }
-                    for (int cell = candidates.nextSetBit(0); cell >= 0; cell = candidates.nextSetBit(cell + 1)) {
-                        final int y = maxHeight - 1 - (cell >>> 8);
-                        final int zInChunk = (cell >>> 4) & 15, xInChunk = cell & 15;
-                        if ((y < dirtyArea.getY1()) || (y > maxY)
-                                || (xInChunk < minXInChunk) || (xInChunk >= maxXInChunk)
-                                || (zInChunk < minZInChunk) || (zInChunk >= maxZInChunk)) {
-                            continue;
-                        }
-                        if (profileFrontier) {
-                            processedCells++;
-                        }
-                        final int x = (chunkX << 4) | xInChunk, z = (chunkZ << 4) | zInChunk;
-                        if (processSecondPassCell(chunk, xInChunk, y, zInChunk, x, z)) {
-                            changes.record(x, y, z);
-                            addChangedBlockFrontier(x, y, z);
+                    for (int word = activeLow[slot], highestWord = activeHigh[slot]; word <= highestWord; word++) {
+                        for (long bits = candidates[word]; bits != 0; bits &= bits - 1) {
+                            final int cell = (word << 6) | Long.numberOfTrailingZeros(bits);
+                            final int y = maxHeight - 1 - (cell >>> 8);
+                            final int zInChunk = (cell >>> 4) & 15, xInChunk = cell & 15;
+                            if ((y < dirtyArea.getY1()) || (y > maxY)
+                                    || (xInChunk < minXInChunk) || (xInChunk >= maxXInChunk)
+                                    || (zInChunk < minZInChunk) || (zInChunk >= maxZInChunk)) {
+                                continue;
+                            }
+                            if (profileFrontier) {
+                                processedCells++;
+                            }
+                            final int x = (chunkX << 4) | xInChunk, z = (chunkZ << 4) | zInChunk;
+                            if (processSecondPassCell(chunk, xInChunk, y, zInChunk, x, z)) {
+                                changes.record(x, y, z);
+                                addChangedBlockFrontier(x, y, z);
+                            }
                         }
                     }
                 } else {
@@ -276,12 +372,8 @@ public class BlockPropertiesCalculator {
                     if ((chunk instanceof MC118AnvilChunk) && (chunk.getMinHeight() == minHeight) && (chunk.getMaxHeight() == maxHeight)
                             && SectionLightSweep.sweep((MC118AnvilChunk) chunk, world,
                             world instanceof WorldRegion, dirtyArea.getY1(), maxY, minXInChunk, maxXInChunk,
-                            minZInChunk, maxZInChunk, skyLight, blockLight, leafDistance, waterOpacity, (x, y, z) -> {
-                                changes.record(x, y, z);
-                                if (useChangedBlockFrontier) {
-                                    addChangedBlockFrontier(x, y, z);
-                                }
-                            })) {
+                            minZInChunk, maxZInChunk, skyLight, blockLight, leafDistance, waterOpacity,
+                            (x, y, z, blocks) -> addChangedSection(changes, x, y, z, blocks))) {
                         continue;
                     }
                     // Keep the default path's original nested iteration order and
@@ -316,12 +408,19 @@ public class BlockPropertiesCalculator {
             dirtyArea.setY1(max(changes.lowestY, minHeight));
             dirtyArea.setY2(Math.min(changes.highestY + 1, maxHeight));
             if (useChangedBlockFrontier) {
-                final BitSet[] previousFrontier = activeFrontier;
+                final long[][] previousFrontier = activeFrontier;
+                final int[] previousLow = activeLow, previousHigh = activeHigh;
                 activeFrontier = nextFrontier;
+                activeLow = nextLow;
+                activeHigh = nextHigh;
                 nextFrontier = previousFrontier;
-                for (BitSet candidates : nextFrontier) {
-                    if (candidates != null) {
-                        candidates.clear();
+                nextLow = previousLow;
+                nextHigh = previousHigh;
+                for (int slot = 0; slot < nextFrontier.length; slot++) {
+                    if (nextLow[slot] <= nextHigh[slot]) {
+                        Arrays.fill(nextFrontier[slot], nextLow[slot], nextHigh[slot] + 1, 0L);
+                        nextLow[slot] = Integer.MAX_VALUE;
+                        nextHigh[slot] = Integer.MIN_VALUE;
                     }
                 }
                 frontierInitialScan = false;
@@ -821,7 +920,12 @@ public class BlockPropertiesCalculator {
     private int maxHeightsXOffset, maxHeightsZOffset;
     private boolean useChangedBlockFrontier;
     private int frontierChunkXOffset, frontierChunkZOffset, frontierChunksZ;
-    private BitSet[] activeFrontier, nextFrontier;
+    /**
+     * The cells to visit on the current and the next pass, per chunk, one bit per cell
+     * {@code ((maxHeight - 1 - y) << 8) | (z << 4) | x}, with the lowest and highest word of each in use.
+     */
+    private long[][] activeFrontier, nextFrontier;
+    private int[] activeLow, activeHigh, nextLow, nextHigh;
     private boolean[] frontierChunkPresent;
     private boolean frontierInitialScan;
 
@@ -840,6 +944,18 @@ public class BlockPropertiesCalculator {
             changedCells++;
             lowestX = Math.min(lowestX, x);
             highestX = Math.max(highestX, x);
+            lowestZ = Math.min(lowestZ, z);
+            highestZ = Math.max(highestZ, z);
+            lowestY = Math.min(lowestY, y - 1);
+            highestY = Math.max(highestY, y + 1);
+        }
+
+        /** Record the blocks of a row along the X axis, one bit per block from {@code x}. */
+        private void record(int row, int x, int y, int z) {
+            changed = true;
+            changedCells += Integer.bitCount(row);
+            lowestX = Math.min(lowestX, x + Integer.numberOfTrailingZeros(row));
+            highestX = Math.max(highestX, x + 31 - Integer.numberOfLeadingZeros(row));
             lowestZ = Math.min(lowestZ, z);
             highestZ = Math.max(highestZ, z);
             lowestY = Math.min(lowestY, y - 1);

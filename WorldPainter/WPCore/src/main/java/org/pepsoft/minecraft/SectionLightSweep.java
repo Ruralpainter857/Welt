@@ -32,10 +32,17 @@ public final class SectionLightSweep {
         // Utility class
     }
 
-    /** Receives the blocks that changed, in world coordinates. */
+    /** Receives the blocks that changed, a section at a time. */
     @FunctionalInterface
     public interface ChangedBlocks {
-        void changed(int x, int y, int z);
+        /**
+         * @param x The X coordinate of the lowest corner of the section.
+         * @param y The Y coordinate of the lowest corner of the section.
+         * @param z The Z coordinate of the lowest corner of the section.
+         * @param blocks One bit per block of the section, block {@code (y << 8) | (z << 4) | x}, set for the blocks that
+         *     changed. Only valid during the call.
+         */
+        void changed(int x, int y, int z, long[] blocks);
     }
 
     /**
@@ -174,15 +181,16 @@ public final class SectionLightSweep {
         }
         if (frame.getInt(56) > 0) {
             final int worldX = chunkX << 4, worldZ = chunkZ << 4;
+            final long[] blocks = CHANGED_SCRATCH.get();
             for (int index = 0; index < count; index++) {
-                final int base = sections + index * SECTION + CHANGED, levelY = (firstLevel + index) << 4;
-                for (int word = 0; word < 512; word += 8) {
-                    long bits = frame.getLong(base + word);
-                    while (bits != 0) {
-                        final int block = (word << 3) + Long.numberOfTrailingZeros(bits);
-                        changedBlocks.changed(worldX | (block & 15), levelY | (block >> 8), worldZ | ((block >> 4) & 15));
-                        bits &= bits - 1;
-                    }
+                final int base = sections + index * SECTION + CHANGED;
+                long any = 0;
+                for (int word = 0; word < 64; word++) {
+                    blocks[word] = frame.getLong(base + (word << 3));
+                    any |= blocks[word];
+                }
+                if (any != 0) {
+                    changedBlocks.changed(worldX, (firstLevel + index) << 4, worldZ, blocks);
                 }
             }
         }
@@ -296,6 +304,9 @@ public final class SectionLightSweep {
         }
         frame.put(HEADER + face * length, entries, 0, length);
     }
+
+    /** The scratch space into which each thread copies the changed blocks of a section. */
+    private static final ThreadLocal<long[]> CHANGED_SCRATCH = ThreadLocal.withInitial(() -> new long[64]);
 
     /** The scratch space into which each thread copies the leaf distances of its frames. */
     private static final ThreadLocal<byte[]> LEAF_SCRATCH = ThreadLocal.withInitial(() -> new byte[0]);
