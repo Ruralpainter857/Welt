@@ -72,6 +72,8 @@ public final class NativeFeatures {
     public static final String BLOB_MATERIALS = "welt.native.blobMaterials";
     /** Where the Caverns layer carves, a column at a time, when exporting. */
     public static final String CAVERNS = "welt.native.caverns";
+    /** Where the Chasms layer may carve, a column at a time, when exporting. */
+    public static final String CHASMS = "welt.native.chasms";
     /** The first light pass of exported chunks in the 1.18+ format. */
     public static final String LIGHT_PASS = "welt.native.lightPass";
     /** The first, complete sweep of the second light pass of exported chunks in the 1.18+ format. */

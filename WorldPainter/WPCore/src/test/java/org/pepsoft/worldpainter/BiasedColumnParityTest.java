@@ -37,12 +37,15 @@ public class BiasedColumnParityTest {
                         default -> 0.5f * (1.0f - random.nextInt(16) / 15.0f);
                     };
                 }
-                assertTrue(NativeSlices.biasedColumn(seed, MEDIUM_BLOBS, SMALL_BLOBS, x, y, zFrom, length, 0.5f, 0.5f,
-                        biases, decisions));
-                for (int i = 0; i < length; i++) {
-                    final int z = zFrom + i;
-                    final boolean expected = noise.getPerlinNoise(x / MEDIUM_BLOBS, y / MEDIUM_BLOBS, z / SMALL_BLOBS) + 0.5f - biases[i] > 0.5f;
-                    assertEquals("seed " + seed + " at " + x + "," + y + "," + z, expected, decisions[i] != 0);
+                for (boolean biasFirst: new boolean[] {false, true}) {
+                    assertTrue(NativeSlices.biasedColumn(seed, MEDIUM_BLOBS, SMALL_BLOBS, x, y, zFrom, length, 0.5f,
+                            biasFirst, 0.5f, biases, decisions));
+                    for (int i = 0; i < length; i++) {
+                        final int z = zFrom + i;
+                        final float value = noise.getPerlinNoise(x / MEDIUM_BLOBS, y / MEDIUM_BLOBS, z / SMALL_BLOBS);
+                        final boolean expected = biasFirst ? ((value - biases[i]) + 0.5f > 0.5f) : (value + 0.5f - biases[i] > 0.5f);
+                        assertEquals("seed " + seed + " at " + x + "," + y + "," + z, expected, decisions[i] != 0);
+                    }
                 }
             }
         }
@@ -52,9 +55,9 @@ public class BiasedColumnParityTest {
     public void unusableColumnsAreRefused() {
         assumeTrue(NativeLoader.areSlicesAvailable());
         final byte[] decisions = new byte[4];
-        assertFalse(NativeSlices.biasedColumn(0L, MEDIUM_BLOBS, SMALL_BLOBS, 0, 0, 0, 5, 0.5f, 0.5f, new float[5], decisions));
-        assertFalse(NativeSlices.biasedColumn(0L, MEDIUM_BLOBS, SMALL_BLOBS, 0, 0, 0, 0, 0.5f, 0.5f, new float[4], decisions));
-        assertFalse(NativeSlices.biasedColumn(0L, 0f, SMALL_BLOBS, 0, 0, 0, 4, 0.5f, 0.5f, new float[4], decisions));
+        assertFalse(NativeSlices.biasedColumn(0L, MEDIUM_BLOBS, SMALL_BLOBS, 0, 0, 0, 5, 0.5f, false, 0.5f, new float[5], decisions));
+        assertFalse(NativeSlices.biasedColumn(0L, MEDIUM_BLOBS, SMALL_BLOBS, 0, 0, 0, 0, 0.5f, false, 0.5f, new float[4], decisions));
+        assertFalse(NativeSlices.biasedColumn(0L, 0f, SMALL_BLOBS, 0, 0, 0, 4, 0.5f, false, 0.5f, new float[4], decisions));
         assertArrayEquals(new byte[4], decisions);
     }
 }

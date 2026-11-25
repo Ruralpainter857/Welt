@@ -14,6 +14,8 @@ import org.pepsoft.worldpainter.exporting.Fixup;
 import org.pepsoft.worldpainter.exporting.MinecraftWorld;
 import org.pepsoft.worldpainter.exporting.SecondPassLayerExporter;
 import org.pepsoft.worldpainter.layers.Chasms;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
+import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
 import java.awt.*;
 import java.io.IOException;
@@ -82,29 +84,19 @@ public class ChasmsExporter extends AbstractCavesExporter<Chasms> implements Sec
                         // Maximising it shouldn't be necessary, but there are worlds in the wild with heights above the
                         // maximum:
                         final int terrainheight = Math.min(tile.getIntHeight(localX, localY), maxY);
-                        for (int y = terrainheight; fallThrough ? (y >= minHeight) : (y >= minYAdjusted); y--) {
+                        final int bottom = fallThrough ? minHeight : minYAdjusted;
+                        final ColumnBuffers column = (terrainheight >= bottom)
+                                ? chasmColumn(seed, worldX, worldY, terrainheight, bottom, chasmsValue, surfaceBreaking, fallThrough, minY, extremeY)
+                                : null;
+                        for (int y = terrainheight; y >= bottom; y--) {
                             if (chunk.getMaterial(x, y, z).empty) {
                                 // There is already a void here; assume that things like removing water, etc. have
                                 // already been done by whatever made the void
                                 emptyBlockEncountered();
                                 continue;
                             }
-                            float bias = CHASM_CHANCE
-                                    * Math.max(
-                                    0.1f * (10 - Math.min(
-                                            Math.min(
-                                                    surfaceBreaking ? Integer.MAX_VALUE : (terrainheight - Math.max(dimension.getTopLayerDepth(worldX, worldY, terrainheight), 3) - y),
-                                                    (fallThrough ? extremeY : (y - 1)) - minY),
-                                            10)),
-                                    1.0f - chasmsValue / 15.0f);
-//                                    0.5f - chasmsValue / 15.0f); // TODO: higher than 50% has no effect
-                            if (fallThrough && (y < minHeight + 5)) {
-                                // Widen the caverns towards the bottom
-                                bias -= (minHeight + 5 - y) * 0.05f;
-                            }
                             final float pz = (y + 15) / MEDIUM_BLOBS; // [3] tunnellike
-                            processBlock(chunk, x, y, z, isBlockInChasm(perlinNoise3, perlinNoise, perlinNoise2, px, py, pz, bias)
-                                    || isBlockInChasm(perlinNoise6, perlinNoise4, perlinNoise5, px, py, pz, bias));
+                            processBlock(chunk, x, y, z, isBlockInChasm(column, y - bottom, px, py, pz));
                         }
                     }
                     if (glassCeiling) {
@@ -153,22 +145,14 @@ public class ChasmsExporter extends AbstractCavesExporter<Chasms> implements Sec
                         // Maximising it shouldn't be necessary, but there are worlds in the wild with heights above the
                         // maximum:
                         final int terrainheight = Math.min(tile.getIntHeight(localX, localY), maxY);
-                        for (int y = terrainheight; fallThrough ? (y >= minHeight) : (y >= minYAdjusted); y--) {
-                            float bias = CHASM_CHANCE
-                                    * Math.max(
-                                    0.1f * (10 - Math.min(
-                                            Math.min(
-                                                    surfaceBreaking ? Integer.MAX_VALUE : (terrainheight - Math.max(dimension.getTopLayerDepth(worldX, worldY, terrainheight), 3) - y),
-                                                    (fallThrough ? extremeY : (y - 1)) - minY),
-                                            10)),
-                                    1.0f - chasmsValue / 15.0f);
-                            if (fallThrough && (y < minHeight + 5)) {
-                                // Widen the caverns towards the bottom
-                                bias -= (minHeight + 5 - y) * 0.05f;
-                            }
+                        final int bottom = fallThrough ? minHeight : minYAdjusted;
+                        if (terrainheight < bottom) {
+                            continue;
+                        }
+                        final ColumnBuffers column = chasmColumn(seed, worldX, worldY, terrainheight, bottom, chasmsValue, surfaceBreaking, fallThrough, minY, extremeY);
+                        for (int y = terrainheight; y >= bottom; y--) {
                             final float pz = (y + 15) / MEDIUM_BLOBS; // [3] tunnellike
-                            if (isBlockInChasm(perlinNoise3, perlinNoise, perlinNoise2, px, py, pz, bias)
-                                    || isBlockInChasm(perlinNoise6, perlinNoise4, perlinNoise5, px, py, pz, bias)) {
+                            if (isBlockInChasm(column, y - bottom, px, py, pz)) {
                                 decorateBlock(minecraftWorld, random, worldX, worldY, y);
                             }
                         }
@@ -180,11 +164,84 @@ public class ChasmsExporter extends AbstractCavesExporter<Chasms> implements Sec
         return null;
     }
 
-    private static boolean isBlockInChasm(PerlinNoise noise1, PerlinNoise noise2, PerlinNoise noise3, float x, float y, float z, float bias){
-        return          ((noise1.getPerlinNoise(x, y, z) - bias)    + 0.5f > CHASM_CHANCE)
-            &&  (Math.sin(noise2.getPerlinNoise(x, y, z) * 25)      + 0.5f > CHASM_CHANCE)
+    /**
+     * Whether the block at index {@code index} of a column decided by {@link #chasmColumn} lies in a chasm: in either of
+     * the two tunnels, whose first condition the column holds.
+     */
+    private boolean isBlockInChasm(ColumnBuffers column, int index, float x, float y, float z) {
+        return ((column.first[index] != 0) && isRestOfChasm(perlinNoise, perlinNoise2, x, y, z))
+                || ((column.second[index] != 0) && isRestOfChasm(perlinNoise4, perlinNoise5, x, y, z));
+    }
+
+    /** The conditions of a tunnel after the first one, which depends on the bias. */
+    private static boolean isRestOfChasm(PerlinNoise noise2, PerlinNoise noise3, float x, float y, float z) {
+        return  (Math.sin(noise2.getPerlinNoise(x, y, z) * 25)      + 0.5f > CHASM_CHANCE)
             && ((Math.cos(noise3.getPerlinNoise(x, y, z) * 25) / 2) + 0.5f > CHASM_CHANCE);
     }
+
+    /**
+     * Decide the first condition of both tunnels of the chasms for the blocks of a column from {@code bottom} to
+     * {@code top} inclusive, from the noise less the bias of each height.
+     *
+     * @return The buffers of this thread holding the decisions by {@code y - bottom}; valid until the next call.
+     */
+    private ColumnBuffers chasmColumn(long seed, int worldX, int worldY, int top, int bottom, int chasmsValue,
+                                      boolean surfaceBreaking, boolean fallThrough, int minY, int extremeY) {
+        final int length = top - bottom + 1;
+        final ColumnBuffers column = COLUMN_BUFFERS.get().ensureCapacity(length);
+        final float[] biases = column.biases;
+        // The depth of the top layer depends on the column only
+        final int topLayerDepth = surfaceBreaking ? 0 : Math.max(dimension.getTopLayerDepth(worldX, worldY, top), 3);
+        for (int y = bottom; y <= top; y++) {
+            float bias = CHASM_CHANCE
+                    * Math.max(
+                    0.1f * (10 - Math.min(
+                            Math.min(
+                                    surfaceBreaking ? Integer.MAX_VALUE : (top - topLayerDepth - y),
+                                    (fallThrough ? extremeY : (y - 1)) - minY),
+                            10)),
+                    1.0f - chasmsValue / 15.0f);
+//                    0.5f - chasmsValue / 15.0f); // TODO: higher than 50% has no effect
+            if (fallThrough && (y < minHeight + 5)) {
+                // Widen the caverns towards the bottom
+                bias -= (minHeight + 5 - y) * 0.05f;
+            }
+            biases[y - bottom] = bias;
+        }
+        // The tunnels are sampled fifteen blocks up
+        if (NativeFeatures.isEnabled(NativeFeatures.CHASMS)
+                && NativeSlices.biasedColumn(seed + SEED_OFFSET3, MEDIUM_BLOBS, MEDIUM_BLOBS, worldX, worldY,
+                        bottom + 15, length, 0.5f, true, CHASM_CHANCE, biases, column.first)
+                && NativeSlices.biasedColumn(seed + SEED_OFFSET6, MEDIUM_BLOBS, MEDIUM_BLOBS, worldX, worldY,
+                        bottom + 15, length, 0.5f, true, CHASM_CHANCE, biases, column.second)) {
+            return column;
+        }
+        final float px = worldX / MEDIUM_BLOBS, py = worldY / MEDIUM_BLOBS;
+        for (int y = bottom; y <= top; y++) {
+            final float pz = (y + 15) / MEDIUM_BLOBS;
+            final float bias = biases[y - bottom];
+            column.first[y - bottom] = (byte) (((perlinNoise3.getPerlinNoise(px, py, pz) - bias) + 0.5f > CHASM_CHANCE) ? 1 : 0);
+            column.second[y - bottom] = (byte) (((perlinNoise6.getPerlinNoise(px, py, pz) - bias) + 0.5f > CHASM_CHANCE) ? 1 : 0);
+        }
+        return column;
+    }
+
+    /** The biases and first decisions of the column being decided by each thread. */
+    private static final class ColumnBuffers {
+        ColumnBuffers ensureCapacity(int length) {
+            if (biases.length < length) {
+                biases = new float[length];
+                first = new byte[length];
+                second = new byte[length];
+            }
+            return this;
+        }
+
+        float[] biases = new float[512];
+        byte[] first = new byte[512], second = new byte[512];
+    }
+
+    private static final ThreadLocal<ColumnBuffers> COLUMN_BUFFERS = ThreadLocal.withInitial(ColumnBuffers::new);
 
     private final PerlinNoise perlinNoise = new PerlinNoise(0);
     private final PerlinNoise perlinNoise2 = new PerlinNoise(0);

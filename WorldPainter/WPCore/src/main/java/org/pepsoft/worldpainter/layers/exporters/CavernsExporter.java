@@ -177,7 +177,7 @@ public class CavernsExporter extends AbstractCavesExporter<Caverns> implements S
         }
         if (NativeFeatures.isEnabled(NativeFeatures.CAVERNS)
                 && NativeSlices.biasedColumn(seed + SEED_OFFSET, MEDIUM_BLOBS, SMALL_BLOBS, worldX, worldY, bottom,
-                        length, 0.5f, CAVERN_CHANCE, biases, caverns)) {
+                        length, 0.5f, false, CAVERN_CHANCE, biases, caverns)) {
             return caverns;
         }
         for (int y = bottom; y <= top; y++) {

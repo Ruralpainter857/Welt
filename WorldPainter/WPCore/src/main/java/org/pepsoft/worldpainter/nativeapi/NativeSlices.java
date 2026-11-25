@@ -1556,22 +1556,22 @@ public final class NativeSlices {
 
     /**
      * Decide, for {@code length} blocks of a column from {@code zFrom} up, whether {@code (value + offset) - bias > level}
-     * in single precision, where {@code value} is the 3D Perlin noise seeded with {@code seed} at the horizontal position
+     * in single precision, or {@code (value - bias) + offset > level} if {@code biasFirst}, where {@code value} is the 3D Perlin noise seeded with {@code seed} at the horizontal position
      * divided by {@code horizontalBlobSize} and the height divided by {@code verticalBlobSize}, and {@code bias} the entry
      * of the block in {@code biases}: one byte per block, lowest first, of 1 for yes or 0 for no.
      *
      * @return {@code false} if the native library cannot do it, in which case {@code output} is unchanged.
      */
     public static boolean biasedColumn(long seed, float horizontalBlobSize, float verticalBlobSize, int x, int y,
-                                       int zFrom, int length, float offset, float level, float[] biases,
-                                       byte[] output) {
+                                       int zFrom, int length, float offset, boolean biasFirst, float level,
+                                       float[] biases, byte[] output) {
         if ((! NativeLoader.areSlicesAvailable()) || (biases == null) || (output == null) || (length <= 0)
                 || (length > 4096) || (biases.length < length) || (output.length < length)) {
             return false;
         }
         try {
-            return nativeBiasedColumn(seed, horizontalBlobSize, verticalBlobSize, x, y, zFrom, length, offset, level,
-                    biases, output) == 0;
+            return nativeBiasedColumn(seed, horizontalBlobSize, verticalBlobSize, x, y, zFrom, length, offset, biasFirst,
+                    level, biases, output) == 0;
         } catch (final UnsatisfiedLinkError e) {
             return false;
         }
@@ -1938,8 +1938,8 @@ public final class NativeSlices {
                                                 byte[] output);
 
     private static native int nativeBiasedColumn(long seed, float horizontalBlobSize, float verticalBlobSize, int x,
-                                                 int y, int zFrom, int length, float offset, float level,
-                                                 float[] biases, byte[] output);
+                                                 int y, int zFrom, int length, float offset, boolean biasFirst,
+                                                 float level, float[] biases, byte[] output);
 
     private static native int nativeFillResourceMaterials(int minZ, int maxZ,
                                                            double[] tinyX, double[] tinyY,

@@ -4676,7 +4676,8 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 }
 
 /// Decide, for `length` blocks of a column from `z_from` up, whether
-/// `(value + offset) - bias > level` with the bias of each block from
+/// `(value + offset) - bias > level`, or `(value - bias) + offset > level` if
+/// `bias_first` is not zero, with the bias of each block from
 /// `biases` (see `welt_gen::noise_column::fill_biased_column`): one byte per
 /// block, into `output`.
 ///
@@ -4695,6 +4696,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
     z_from: jint,
     length: jint,
     offset: f32,
+    bias_first: u8,
     level: f32,
     biases: jobject,
     output: jobject,
@@ -4734,6 +4736,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
                     y,
                     z_from,
                     offset,
+                    bias_first != 0,
                     level,
                     bias_values,
                     decisions,
