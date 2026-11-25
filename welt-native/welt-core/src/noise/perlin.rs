@@ -265,7 +265,16 @@ impl PerlinNoise {
         marks: &mut [i8],
     ) -> u64 {
         assert_eq!(z.len(), marks.len());
-        let threshold_f64 = f64::from(threshold);
+        // The threshold for the raw value. The bound is exact in real arithmetic, and
+        // the margin is far wider than the rounding error of the few float operations
+        // in a sample or the bound. The same holds for a sample computed from the
+        // cell's linear form, so a value that clears the threshold by the margin either
+        // way decides alone. Rounding outwards keeps the margin whole in f32.
+        let raw_threshold = f64::from(threshold) / FACTOR_3D;
+        let window = DecisionWindow {
+            below: round_down(raw_threshold - CELL_BOUND_MARGIN),
+            above: round_up(raw_threshold + CELL_BOUND_MARGIN),
+        };
         self.fast.mark_column_3d_descending(
             column,
             bounds,
@@ -273,21 +282,7 @@ impl PerlinNoise {
             marks,
             mark,
             |raw| (f64::from(raw) * FACTOR_3D) as f32 >= threshold,
-            // The bound is exact in real arithmetic; the margin is far wider than the
-            // rounding error of the few float operations in a sample or the bound
-            |bound| (f64::from(bound) + CELL_BOUND_MARGIN) * FACTOR_3D < threshold_f64,
-            // The same holds for a sample computed from the cell's linear form, so a
-            // value that clears the threshold by the margin either way decides alone
-            |estimate| {
-                let estimate = f64::from(estimate);
-                if (estimate - CELL_BOUND_MARGIN) * FACTOR_3D >= threshold_f64 {
-                    Some(true)
-                } else if (estimate + CELL_BOUND_MARGIN) * FACTOR_3D < threshold_f64 {
-                    Some(false)
-                } else {
-                    None
-                }
-            },
+            window,
         )
     }
 
@@ -332,7 +327,8 @@ fn unique_lattices(axes: &[PerlinAxis2D]) -> (Vec<i32>, Vec<usize>) {
 /// are linear in `lz`, and the fade `fz` lies in [0, 1], so no sample in a cell
 /// exceeds the largest of `A` and `B` at `lz = 0` and `lz = 1`. The weighted
 /// horizontal part and the vertical slope of every corner pair are tabulated per
-/// gradient, which reduces each bound to sixteen lookups.
+/// gradient, which reduces the sums of a layer of corners to four lookups; a scan
+/// down a column shares each layer between the two cells it bounds.
 ///
 /// The same sums give every sample of the cell in a few operations (see
 /// [`CellLines::estimate`]). That value equals the real sample up to float rounding
@@ -340,8 +336,9 @@ fn unique_lattices(axes: &[PerlinAxis2D]) -> (Vec<i32>, Vec<usize>) {
 /// only used where it decides a threshold with a wide margin.
 #[derive(Clone, Debug)]
 struct CellBounds {
-    terms: [[f32; 16]; 4],
-    slopes: [[f32; 16]; 4],
+    /// The weighted horizontal term and the vertical slope of each corner pair, per
+    /// gradient, side by side so that a corner costs a single load.
+    terms: [[[f32; 2]; 16]; 4],
 }
 
 impl CellBounds {
@@ -358,34 +355,54 @@ impl CellBounds {
         let x_offsets = [lx, lx, lx - 1.0, lx - 1.0];
         let y_offsets = [ly, ly - 1.0, ly, ly - 1.0];
         let mut bounds = Self {
-            terms: [[0.0; 16]; 4],
-            slopes: [[0.0; 16]; 4],
+            terms: [[[0.0; 2]; 16]; 4],
         };
         for pair in 0..4 {
             for gradient in 0..16 {
                 let components = &GRADIENTS[gradient * 3..gradient * 3 + 3];
-                bounds.terms[pair][gradient] = weights[pair]
-                    * (x_offsets[pair] * components[0] + y_offsets[pair] * components[1]);
-                bounds.slopes[pair][gradient] = weights[pair] * components[2];
+                bounds.terms[pair][gradient] = [
+                    weights[pair]
+                        * (x_offsets[pair] * components[0] + y_offsets[pair] * components[1]),
+                    weights[pair] * components[2],
+                ];
             }
         }
         bounds
     }
 
-    /// The weighted corner sums of the cell with the given corner gradient indices.
-    fn lines(&self, gradients: [u8; 8]) -> CellLines {
-        let mut lines = CellLines::default();
-        for pair in 0..4 {
-            let (bottom, top) = (
-                gradients[pair * 2] as usize,
-                gradients[pair * 2 + 1] as usize,
-            );
-            lines.lower += self.terms[pair][bottom];
-            lines.lower_slope += self.slopes[pair][bottom];
-            lines.upper += self.terms[pair][top];
-            lines.upper_slope += self.slopes[pair][top];
+    /// The weighted term and slope summed over the four corners at vertical lattice
+    /// position `lattice`, whose horizontal hashes are `hashes`; the lower corners of
+    /// the cell at `lattice` and the upper ones of the cell below it.
+    #[inline]
+    fn corner_sums(&self, perlin: &FastPerlin, hashes: [i32; 4], lattice: i32) -> [f32; 2] {
+        let mut sums = [0.0_f32; 2];
+        for (pair, &hash) in hashes.iter().enumerate() {
+            let gradient = perlin.pair(hash.wrapping_add(lattice)) & 15;
+            let term = self.terms[pair][gradient as usize];
+            sums[0] += term[0];
+            sums[1] += term[1];
         }
-        lines
+        sums
+    }
+
+    /// The weighted corner sums of the cell with the given corner gradient indices.
+    #[cfg(test)]
+    fn lines(&self, gradients: [u8; 8]) -> CellLines {
+        let mut sums = [0.0_f32; 4];
+        for pair in 0..4 {
+            let bottom = self.terms[pair][(gradients[pair * 2] & 15) as usize];
+            let top = self.terms[pair][(gradients[pair * 2 + 1] & 15) as usize];
+            sums[0] += bottom[0];
+            sums[1] += bottom[1];
+            sums[2] += top[0];
+            sums[3] += top[1];
+        }
+        CellLines {
+            lower: sums[0],
+            lower_slope: sums[1],
+            upper: sums[2],
+            upper_slope: sums[3],
+        }
     }
 }
 
@@ -414,6 +431,34 @@ impl CellLines {
         let lower = self.lower + self.lower_slope * z.fraction;
         let upper = self.upper + self.upper_slope * (z.fraction - 1.0);
         lower + z.fade * (upper - lower)
+    }
+}
+
+/// Raw values below `below` certainly miss a threshold and values from `above` up
+/// certainly reach it; only those in between need an exact sample.
+#[derive(Clone, Copy, Debug)]
+struct DecisionWindow {
+    below: f32,
+    above: f32,
+}
+
+/// The largest f32 not above `value`.
+fn round_down(value: f64) -> f32 {
+    let rounded = value as f32;
+    if f64::from(rounded) > value {
+        rounded.next_down()
+    } else {
+        rounded
+    }
+}
+
+/// The smallest f32 not below `value`.
+fn round_up(value: f64) -> f32 {
+    let rounded = value as f32;
+    if f64::from(rounded) < value {
+        rounded.next_up()
+    } else {
+        rounded
     }
 }
 
@@ -551,41 +596,76 @@ impl FastPerlin {
         marks: &mut [i8],
         mark: i8,
         accept: impl Fn(f32) -> bool,
-        below_threshold: impl Fn(f32) -> bool,
-        decide: impl Fn(f32) -> Option<bool>,
+        window: DecisionWindow,
     ) -> u64 {
-        // Built on the first cell that needs a bound, unless the caller supplied them
-        let mut own_bounds = None;
-        // The sums of the current cell if it can reach the threshold, once known
-        let mut reachable: Option<Option<CellLines>> = None;
+        let bounds = match shared_bounds {
+            Some(bounds) => bounds,
+            None => &CellBounds::new(column.x, column.y),
+        };
+        let hashes = [
+            column.x0y_hash,
+            column.x0y_hash >> 8,
+            column.x1y_hash,
+            column.x1y_hash >> 8,
+        ];
         let mut samples = 0;
-        for (index, &axis) in z.iter().enumerate().rev() {
-            if marks[index] != 0 {
-                continue;
+        // The upper corners of a cell are the lower corners of the cell above it, so
+        // the sums of the cell scanned before are reused when it lies just above
+        let mut above: Option<(i32, [f32; 2])> = None;
+        // One lattice cell at a time, from the top down: the positions in a cell are
+        // consecutive, since the vertical coordinates rise with the index
+        let mut end = z.len();
+        while end > 0 {
+            let lattice = z[end - 1].lattice;
+            let mut start = end - 1;
+            while start > 0 && z[start - 1].lattice == lattice {
+                start -= 1;
             }
-            if !column.has_z || column.z_lattice != axis.lattice {
-                column.gradients =
-                    Self::gradient_indices(column.x0y_hash, column.x1y_hash, axis.lattice, self);
-                column.z_lattice = axis.lattice;
-                column.has_z = true;
-                reachable = None;
-            }
-            let cell = *reachable.get_or_insert_with(|| {
-                let bounds = shared_bounds.unwrap_or_else(|| {
-                    own_bounds.get_or_insert_with(|| CellBounds::new(column.x, column.y))
-                });
-                let lines = bounds.lines(column.gradients);
-                (!below_threshold(lines.upper_bound())).then_some(lines)
-            });
-            let Some(lines) = cell else {
-                continue;
+            let cell = start..end;
+            end = start;
+            let lower = bounds.corner_sums(self, hashes, lattice);
+            let upper = match above {
+                Some((above_lattice, sums)) if above_lattice == lattice.wrapping_add(1) => sums,
+                _ => bounds.corner_sums(self, hashes, lattice.wrapping_add(1)),
             };
-            samples += 1;
-            let accepted = decide(lines.estimate(axis)).unwrap_or_else(|| {
-                accept(self.sample_3d_with_gradients(column.x, column.y, axis, column.gradients))
-            });
-            if accepted {
-                marks[index] = mark;
+            above = Some((lattice, lower));
+            let lines = CellLines {
+                lower: lower[0],
+                lower_slope: lower[1],
+                upper: upper[0],
+                upper_slope: upper[1],
+            };
+            if lines.upper_bound() < window.below {
+                continue;
+            }
+            for index in cell.rev() {
+                if marks[index] != 0 {
+                    continue;
+                }
+                let axis = z[index];
+                samples += 1;
+                let estimate = lines.estimate(axis);
+                let accepted = if estimate >= window.above {
+                    true
+                } else if estimate < window.below {
+                    false
+                } else {
+                    if !column.has_z || column.z_lattice != lattice {
+                        column.gradients =
+                            Self::gradient_indices(column.x0y_hash, column.x1y_hash, lattice, self);
+                        column.z_lattice = lattice;
+                        column.has_z = true;
+                    }
+                    accept(self.sample_3d_with_gradients(
+                        column.x,
+                        column.y,
+                        axis,
+                        column.gradients,
+                    ))
+                };
+                if accepted {
+                    marks[index] = mark;
+                }
             }
         }
         samples
@@ -823,7 +903,9 @@ pub fn get_level_for_promillage(mut promillage: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{get_level_for_promillage, CellBounds, PerlinNoise, CELL_BOUND_MARGIN};
+    use super::{
+        get_level_for_promillage, CellBounds, PerlinColumnBounds, PerlinNoise, CELL_BOUND_MARGIN,
+    };
     use crate::noise::RandomField;
     use std::collections::HashMap;
 
@@ -1017,6 +1099,58 @@ mod tests {
             "only {} of {possible} samples were skipped",
             possible - sampled
         );
+    }
+
+    #[test]
+    fn column_marking_is_exact_across_partial_cells_and_the_lattice_wrap() {
+        // Vertical cells 244 to 268, so the scan crosses the period of the permutation
+        let z: Vec<_> = (1000..1100)
+            .map(|level| PerlinNoise::prepare_axis_3d(f64::from(level as f32 / 4.099_f32)))
+            .collect();
+        for seed in [-0x1234_5678, 0, 0x3141_5926] {
+            let noise = PerlinNoise::new(seed);
+            for column in 0..32 {
+                let x = PerlinNoise::prepare_axis_3d(f64::from(column * 41 + 3) / 4.099);
+                let y = PerlinNoise::prepare_axis_3d(f64::from(column * 29 - 500) / 4.099);
+                for threshold in [0.0_f32, 0.2, 0.3, 0.4] {
+                    // A slice that starts and ends inside a cell, with some positions taken
+                    let range = 5..90;
+                    let initial: Vec<i8> = range
+                        .clone()
+                        .map(|index| if index % 7 == 0 { 2 } else { 0 })
+                        .collect();
+                    let mut reference = noise.prepare_column_3d(x, y);
+                    let expected: Vec<i8> = range
+                        .clone()
+                        .zip(&initial)
+                        .map(|(index, &taken)| {
+                            let value =
+                                noise.get_perlin_noise_3d_column_prepared(&mut reference, z[index]);
+                            if taken != 0 {
+                                taken
+                            } else {
+                                i8::from(value >= threshold)
+                            }
+                        })
+                        .collect();
+                    let mut marks = initial.clone();
+                    let mut prepared = noise.prepare_column_3d(x, y);
+                    let bounds = PerlinColumnBounds::new(x, y);
+                    noise.mark_column_3d_descending_with(
+                        &mut prepared,
+                        &bounds,
+                        &z[range],
+                        threshold,
+                        1,
+                        &mut marks,
+                    );
+                    assert_eq!(
+                        marks, expected,
+                        "seed {seed} column {column} threshold {threshold}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
