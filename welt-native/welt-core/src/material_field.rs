@@ -1,4 +1,7 @@
 //! WMF1 deterministic material selection shared by previews and the fused viewport.
+//!
+//! Mode 2 picks a row by blob noise and mode 3 by layer, as `MixedMaterial` does; mode 4 is the clay, sand,
+//! gravel and grass choice of the beach terrains, with rows in that order.
 use crate::noise::PerlinNoise;
 
 pub const HEADER: usize = 96;
@@ -91,7 +94,7 @@ impl<'a> Field<'a> {
             int(data, 20),
             int(data, 28),
         );
-        if !matches!(mode, 2 | 3)
+        if !matches!(mode, 2..=4)
             || !(2..=256).contains(&rows)
             || !(0..=1).contains(&repeat)
             || !(0..=10).contains(&octaves)
@@ -99,7 +102,21 @@ impl<'a> Field<'a> {
         {
             return None;
         }
-        if mode == 2 {
+        if mode == 4 {
+            // Seed offsets of the sand and clay noise at 32 and 40, the clay, sand and gravel chances at 48, 52
+            // and 56 and the small and huge blob sizes at 60 and 64
+            if rows != 4
+                || count != 0
+                || repeat != 0
+                || octaves != 0
+                || [48, 52, 56].iter().any(|&p| !float(data, p).is_finite())
+                || [60, 64]
+                    .iter()
+                    .any(|&p| !(float(data, p).is_finite() && float(data, p) > 0.0))
+            {
+                return None;
+            }
+        } else if mode == 2 {
             if count != 0 || !float(data, 24).is_finite() || float(data, 24) <= 0.0 {
                 return None;
             }
@@ -151,7 +168,10 @@ impl<'a> Field<'a> {
         if !maximum_coordinate.is_finite() || maximum_coordinate < 0.0 {
             return false;
         }
-        if self.mode == 2 {
+        if self.mode == 4 {
+            maximum_coordinate / float(self.data, 60).min(float(self.data, 64)) as f64
+                <= (1_u64 << 30) as f64
+        } else if self.mode == 2 {
             (0..self.rows - 1).all(|row| {
                 maximum_coordinate
                     / 4.099_f32 as f64
@@ -168,7 +188,9 @@ impl<'a> Field<'a> {
         }
     }
     pub fn noise_count(&self) -> usize {
-        if self.mode == 2 {
+        if self.mode == 4 {
+            2
+        } else if self.mode == 2 {
             self.rows - 1
         } else if self.octaves > 0 {
             1
@@ -177,17 +199,22 @@ impl<'a> Field<'a> {
         }
     }
     pub fn prepare(&self, seed: i64, worker: &mut Workspace) {
-        let count = if self.mode == 2 {
-            self.rows - 1
-        } else if self.octaves > 0 {
-            1
-        } else {
-            0
-        };
+        let count = self.noise_count();
         // Keep exact-sized storage: historical capacities across changing model slots
         // must not accumulate beyond the frame's total generator budget.
         if worker.noises.len() != count {
             worker.noises = (0..count).map(|_| PerlinNoise::new(0)).collect();
+        }
+        if self.mode == 4 {
+            for (index, noise) in worker.noises.iter_mut().enumerate() {
+                let offset = i64::from_le_bytes(
+                    self.data[32 + index * 8..40 + index * 8]
+                        .try_into()
+                        .unwrap(),
+                );
+                noise.set_seed(seed.wrapping_add(offset));
+            }
+            return;
         }
         let base = if self.mode == 2 {
             seed.wrapping_add(1)
@@ -207,6 +234,12 @@ impl<'a> Field<'a> {
         height: i32,
         relative_layers: bool,
     ) -> i32 {
+        if self.mode == 4 {
+            return int(
+                self.data,
+                HEADER + self.beach_row(worker, x, y, round(surface)) * 16 + 8,
+            );
+        }
         if self.mode == 2 {
             let xx = (x as f32 / 4.099_f32) as f64;
             let yy = (y as f32 / 4.099_f32) as f64;
@@ -271,6 +304,32 @@ impl<'a> Field<'a> {
         }
     }
 }
+impl Field<'_> {
+    /// The row a beach terrain picks at a block, in the Java order of operations: clay where the clay noise reaches
+    /// its chance, otherwise sand or gravel where the two octaves of sand noise lie far enough above or below zero.
+    fn beach_row(&self, worker: &Workspace, x: i32, y: i32, z: i32) -> usize {
+        let (sand, clay) = (&worker.noises[0], &worker.noises[1]);
+        let small = float(self.data, 60);
+        let huge = float(self.data, 64);
+        let xs = (x as f32 / small) as f64;
+        let ys = (y as f32 / small) as f64;
+        let zs = (z as f32 / small) as f64;
+        if clay.get_perlin_noise_3d(xs, ys, zs) >= float(self.data, 48) {
+            return 0;
+        }
+        let mut noise =
+            sand.get_perlin_noise_3d((x as f32 / huge) as f64, (y as f32 / huge) as f64, zs);
+        noise += sand.get_perlin_noise_3d(xs, ys, zs) / 2.0;
+        if noise >= float(self.data, 52) {
+            1
+        } else if -noise >= float(self.data, 56) {
+            2
+        } else {
+            3
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,6 +424,96 @@ mod tests {
         assert!(worker.noises.is_empty());
     }
 
+    fn beach() -> Vec<u8> {
+        let mut data = vec![0; HEADER + 64];
+        for (p, v) in [
+            (0, 0x31464d57),
+            (4, 1),
+            (8, 4),
+            (12, 4),
+            (72, (HEADER + 64) as i32),
+        ] {
+            data[p..p + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        data[32..40].copy_from_slice(&26_796_036_i64.to_le_bytes());
+        data[40..48].copy_from_slice(&161_603_308_i64.to_le_bytes());
+        for (p, v) in [
+            (48, 0.35_f32),
+            (52, 0.12),
+            (56, 0.08),
+            (60, 16.411),
+            (64, 131.101),
+        ] {
+            data[p..p + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        for row in 0..4 {
+            data[HEADER + row * 16 + 8..HEADER + row * 16 + 12]
+                .copy_from_slice(&(0x100 + row as i32).to_le_bytes());
+        }
+        data
+    }
+    #[test]
+    fn beach_rows_follow_the_clay_and_sand_noise() {
+        let data = beach();
+        let field = Field::read(&data).expect("valid beach model");
+        assert_eq!(field.noise_count(), 2);
+        let mut worker = Workspace::default();
+        let seed = 4_224_455_121_i64;
+        field.prepare(seed, &mut worker);
+        let sand = PerlinNoise::new(seed + 26_796_036);
+        let clay = PerlinNoise::new(seed + 161_603_308);
+        let mut seen = [false; 4];
+        for x in (-400..400).step_by(7) {
+            for y in (-300..300).step_by(11) {
+                let surface = 40.0 + ((x + y) & 63) as f32 * 0.6;
+                let z = round(surface);
+                let (xs, ys, zs) = (
+                    (x as f32 / 16.411) as f64,
+                    (y as f32 / 16.411) as f64,
+                    (z as f32 / 16.411) as f64,
+                );
+                let expected = if clay.get_perlin_noise_3d(xs, ys, zs) >= 0.35 {
+                    0
+                } else {
+                    let noise = sand.get_perlin_noise_3d(
+                        (x as f32 / 131.101) as f64,
+                        (y as f32 / 131.101) as f64,
+                        zs,
+                    ) + sand.get_perlin_noise_3d(xs, ys, zs) / 2.0;
+                    if noise >= 0.12 {
+                        1
+                    } else if -noise >= 0.08 {
+                        2
+                    } else {
+                        3
+                    }
+                };
+                seen[expected] = true;
+                assert_eq!(
+                    field.colour(&worker, x, y, surface, z, false),
+                    0x100 + expected as i32
+                );
+            }
+        }
+        assert_eq!(seen, [true; 4], "the samples should reach every row");
+    }
+    #[test]
+    fn malformed_beach_models_are_rejected() {
+        let valid = beach();
+        assert!(Field::read(&valid).is_some());
+        for (p, v) in [
+            (12, 3_i32),
+            (16, 1),
+            (20, 1),
+            (28, 1),
+            (60, 0),
+            (64, f32::NAN.to_bits() as i32),
+        ] {
+            let mut data = valid.clone();
+            data[p..p + 4].copy_from_slice(&v.to_le_bytes());
+            assert!(Field::read(&data).is_none(), "offset {p}");
+        }
+    }
     #[test]
     fn malformed_palette_and_selector_metadata_are_rejected() {
         let valid = layers();

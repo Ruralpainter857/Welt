@@ -56,6 +56,8 @@ final class ViewportRenderAccess {
     private final int[] colours = new int[TERRAINS.length];
     private final byte[] planned = new byte[TERRAINS.length];
     private final MixedMaterial[] mixtures = new MixedMaterial[TERRAINS.length];
+    /** The beach terrains met in the current tile, which get a beach model instead of a colour. */
+    private final boolean[] beaches = new boolean[TERRAINS.length];
     private byte[] sampledTerrains = new byte[0];
     private final Platform platform;
     private ByteBuffer data;
@@ -67,6 +69,12 @@ final class ViewportRenderAccess {
         this.platform = platform;
     }
     private boolean planTerrain(int i) {
+        if ((TERRAINS[i] == Terrain.BEACHES) || (TERRAINS[i] == Terrain.BARE_BEACHES)) {
+            // They pick clay, sand, gravel or grass by noise at the rounded surface height, as the beach model does
+            if (! boundedSurfaceHeights) return false;
+            beaches[i] = true;
+            return true;
+        }
         if (planned[i] == 0 && TERRAINS[i].isCustom()) {
             MixedMaterial material = Terrain.getCustomMaterial(TERRAINS[i].getCustomTerrainIndex());
             // Custom slots can be replaced between redraws. Their colour
@@ -102,6 +110,27 @@ final class ViewportRenderAccess {
         }
         return planned[i] == 1;
     }
+    /**
+     * WMF1 mode 4: the clay, sand, gravel and grass choice of {@link Terrain#BEACHES} and
+     * {@link Terrain#BARE_BEACHES}, with the colours of those materials as its rows.
+     */
+    private static boolean writeBeachModel(ByteBuffer destination, int offset) {
+        if (offset < 0 || (long) offset + BEACH_MODEL_BYTES > destination.limit()) return false;
+        for (int i = 0; i < 96; i += 8) destination.putLong(offset + i, 0L);
+        destination.putInt(offset, 0x31464d57).putInt(offset + 4, 1).putInt(offset + 8, 4).putInt(offset + 12, BEACH_ROWS.length)
+                .putLong(offset + 32, Terrain.BEACH_SAND_SEED_OFFSET).putLong(offset + 40, Terrain.BEACH_CLAY_SEED_OFFSET)
+                .putFloat(offset + 48, Terrain.BEACH_CLAY_CHANCE).putFloat(offset + 52, Terrain.BEACH_SAND_CHANCE)
+                .putFloat(offset + 56, Terrain.BEACH_GRAVEL_CHANCE).putFloat(offset + 60, Constants.SMALL_BLOBS)
+                .putFloat(offset + 64, Constants.HUGE_BLOBS).putInt(offset + 72, BEACH_MODEL_BYTES);
+        for (int i = 0; i < BEACH_ROWS.length; i++) {
+            int p = offset + 96 + i * 16;
+            destination.putLong(p, 0L).putInt(p + 8, ColourScheme.DEFAULT.getColour(BEACH_ROWS[i])).putInt(p + 12, 0);
+        }
+        return true;
+    }
+    private static final org.pepsoft.minecraft.Material[] BEACH_ROWS = {org.pepsoft.minecraft.Material.CLAY,
+            org.pepsoft.minecraft.Material.SAND, org.pepsoft.minecraft.Material.GRAVEL, org.pepsoft.minecraft.Material.GRASS_BLOCK};
+    private static final int BEACH_MODEL_BYTES = 96 + 4 * 16;
     private record Model(Layer layer, int bits, int kind, int colour, long pattern, int frost, LayerRenderer renderer) { }
     private static Model model(Layer layer, LayerRenderer renderer) {
         int bits = switch (layer.dataSize) { case BIT_PER_CHUNK -> 0; case BIT -> 1; case NIBBLE -> 4; case BYTE -> 8; default -> -1; };
@@ -163,6 +192,7 @@ final class ViewportRenderAccess {
         // This min-height bound therefore keeps rounded surfaces away from int saturation.
         boundedSurfaceHeights = tile.getMinHeight() >= -(1 << 24) && tile.getMinHeight() <= (1 << 24);
         Arrays.fill(mixtures, null);
+        Arrays.fill(beaches, false);
         try {
             for (int i = 0; i < TERRAINS.length; i++) if (TERRAINS[i].isCustom()) planned[i] = 0;
             int width = 128 >> shift, area = width * width;
@@ -176,6 +206,7 @@ final class ViewportRenderAccess {
                     || !planTerrain(planningTerrains[cell] & 255)) return false;
             int mixtureCount = 0, mixtureBytes = 0;
             for (MixedMaterial mixture : mixtures) if (mixture != null) { mixtureCount++; mixtureBytes += 12 + mixture.viewportModelBytes(); }
+            for (boolean beach : beaches) if (beach) { mixtureCount++; mixtureBytes += 12 + BEACH_MODEL_BYTES; }
             List<Model> models = new ArrayList<>();
             for (int i = 0; i < layers.length; i++) {
                 if (renderers[i] == null) return false;
@@ -300,9 +331,10 @@ final class ViewportRenderAccess {
                 if (((Dimension) provider).getTopLayerAnchor() == Dimension.LayerAnchor.TERRAIN)
                     data.putInt(20, data.getInt(20) | 8);
                 int entries = offset; offset += mixtureCount * 12; int modelIndex = 0;
-                for (int terrain = 0; terrain < mixtures.length; terrain++) if (mixtures[terrain] != null) {
-                    MixedMaterial mixture = mixtures[terrain]; int size = mixture.viewportModelBytes();
-                    if (size == 0 || !mixture.writeViewportModel(data, offset)) return false;
+                for (int terrain = 0; terrain < mixtures.length; terrain++) if (mixtures[terrain] != null || beaches[terrain]) {
+                    MixedMaterial mixture = mixtures[terrain];
+                    int size = (mixture != null) ? mixture.viewportModelBytes() : BEACH_MODEL_BYTES;
+                    if (size == 0 || !((mixture != null) ? mixture.writeViewportModel(data, offset) : writeBeachModel(data, offset))) return false;
                     data.putInt(entries + modelIndex * 12, terrain).putInt(entries + modelIndex * 12 + 4, offset)
                             .putInt(entries + modelIndex * 12 + 8, size);
                     offset += size; modelIndex++;
@@ -339,6 +371,7 @@ final class ViewportRenderAccess {
             completed++; return true;
         } finally {
             Arrays.fill(mixtures, null);
+        Arrays.fill(beaches, false);
         }
     }
     private void edge(Tile tile, int x, int y, int heightOffset, int wetOffset) {

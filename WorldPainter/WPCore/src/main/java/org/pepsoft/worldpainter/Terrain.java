@@ -392,8 +392,8 @@ public enum Terrain {
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
             if (! sandNoiseSeeding.isSeededFor(seed)) {
                 sandNoiseSeeding.seed(seed, () -> {
-                    sandNoise.setSeed(seed + SAND_SEED_OFFSET);
-                    clayNoise.setSeed(seed + CLAY_SEED_OFFSET);
+                    sandNoise.setSeed(seed + BEACH_SAND_SEED_OFFSET);
+                    clayNoise.setSeed(seed + BEACH_CLAY_SEED_OFFSET);
                 });
             }
             float noise = clayNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, z / SMALL_BLOBS);
@@ -454,8 +454,6 @@ public enum Terrain {
         private final SeedGuard grassNoiseSeeding = new SeedGuard();
         private final PerlinNoise tallGrassNoise = new PerlinNoise(0);
 
-        private static final long SAND_SEED_OFFSET = 26796036;
-        private static final long CLAY_SEED_OFFSET = 161603308;
         private static final long GRASS_SEED_OFFSET = 169191195L;
         private static final long DOUBLE_TALL_GRASS_SEED_OFFSET = 31695680L;
     },
@@ -2854,8 +2852,8 @@ public enum Terrain {
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
             if (! sandNoiseSeeding.isSeededFor(seed)) {
                 sandNoiseSeeding.seed(seed, () -> {
-                    sandNoise.setSeed(seed + SAND_SEED_OFFSET);
-                    clayNoise.setSeed(seed + CLAY_SEED_OFFSET);
+                    sandNoise.setSeed(seed + BEACH_SAND_SEED_OFFSET);
+                    clayNoise.setSeed(seed + BEACH_CLAY_SEED_OFFSET);
                 });
             }
             float noise = clayNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, z / SMALL_BLOBS);
@@ -2878,8 +2876,6 @@ public enum Terrain {
         private final SeedGuard sandNoiseSeeding = new SeedGuard();
         private final PerlinNoise clayNoise = new PerlinNoise(0);
 
-        private static final long SAND_SEED_OFFSET = 26796036;
-        private static final long CLAY_SEED_OFFSET = 161603308;
     },
     MOSS("Moss", MOSS_BLOCK, MOSS_BLOCK, "moss", BIOME_PLAINS),
     PALE_MOSS("Pale Moss", PALE_MOSS_BLOCK, PALE_MOSS_BLOCK, "pale moss", BIOME_PLAINS);
@@ -3107,6 +3103,8 @@ public enum Terrain {
     static final float BEACH_SAND_CHANCE   = PerlinNoise.getLevelForPromillage(400) * 1.5f;
     static final float BEACH_GRAVEL_CHANCE = PerlinNoise.getLevelForPromillage(200) * 1.5f;
     static final float BEACH_CLAY_CHANCE   = PerlinNoise.getLevelForPromillage(40);
+    /** The seed offsets of the sand and clay noise of the beach terrains. */
+    static final long BEACH_SAND_SEED_OFFSET = 26796036, BEACH_CLAY_SEED_OFFSET = 161603308;
 
     static final float GRANITE_CHANCE  = PerlinNoise.getLevelForPromillage(45);
     static final float DIORITE_CHANCE  = PerlinNoise.getLevelForPromillage(45);
