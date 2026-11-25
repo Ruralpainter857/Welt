@@ -612,9 +612,12 @@ public final class NativeSlices {
     }
     private static native int nativeFillBitmapPreview(ByteBuffer buffer, int length);
 
-    /** Complete compact viewport tile; Java retains its original path when unsupported. */
+    /**
+     * Complete compact viewport tile; Java retains its original path when unsupported. On by default, like the native
+     * viewport itself: only {@code wp.native.render=false} switches it off.
+     */
     public static boolean renderViewportTile(ByteBuffer buffer) {
-        if (!Native.isRenderEnabled() || !NativeLoader.areSlicesAvailable() || buffer == null || !buffer.isDirect()
+        if (!NativeFeatures.isEnabled(Native.RENDER_KEY) || !NativeLoader.areSlicesAvailable() || buffer == null || !buffer.isDirect()
                 || buffer.isReadOnly() || buffer.position() != 0 || buffer.limit() < 128 || buffer.limit() > 4194304) return false;
         try { return nativeRenderViewportTile(buffer, buffer.limit()) == 0; }
         catch (UnsatisfiedLinkError e) { return false; }
@@ -2033,8 +2036,9 @@ public final class NativeSlices {
 
     /** Rasterise a complete isometric tile from compact columns in one borrowed direct frame. */
     private static volatile boolean isometricSymbolUnavailable;
+    /** On by default, like the native 3D view itself: only {@code wp.native.render=false} switches it off. */
     public static boolean isIsometricAvailable() {
-        return !isometricSymbolUnavailable && Native.isRenderEnabled() && NativeLoader.areSlicesAvailable();
+        return !isometricSymbolUnavailable && NativeFeatures.isEnabled(Native.RENDER_KEY) && NativeLoader.areSlicesAvailable();
     }
     public static boolean renderIsometricTile(ByteBuffer buffer) {
         if (!isIsometricAvailable() || buffer == null || !buffer.isDirect()
