@@ -845,9 +845,6 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             throw new IllegalArgumentException("Expected render data for every tile cell");
         }
         final byte[] terrain = (terrainOrdinals != null) ? (byte[]) readGrid(TERRAIN) : null;
-        // A raw height below 2^23 above a minimum height within 2^15 of zero makes a float height that is exact, so
-        // rounding it is the same as rounding the raw height in 1/256ths
-        final boolean exactHeights = (minHeight > -32768) && (minHeight < 32768);
         if (tall) {
             final int[] tallHeightMap = (int[]) readGrid(TALL_HEIGHTMAP);
             final short[] tallWaterLevel = (short[]) readGrid(TALL_WATERLEVEL);
@@ -855,8 +852,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 final int raw = tallHeightMap[index];
                 final float height = raw / 256f + minHeight;
                 heights[index] = height;
-                intHeights[index] = (exactHeights && (raw >= 0) && (raw < (1 << 23))) ? minHeight + ((raw + 128) >> 8)
-                        : Math.round(height);
+                intHeights[index] = roundedRenderHeight(raw);
                 waterLevels[index] = (tallWaterLevel[index] & 0xFFFF) + minHeight;
             }
         } else {
@@ -866,13 +862,22 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 final int raw = heightMap[index] & 0xFFFF;
                 final float height = raw / 256f + minHeight;
                 heights[index] = height;
-                intHeights[index] = exactHeights ? minHeight + ((raw + 128) >> 8) : Math.round(height);
+                intHeights[index] = roundedRenderHeight(raw);
                 waterLevels[index] = (waterLevel[index] & 0xFF) + minHeight;
             }
         }
         if (terrainOrdinals != null) {
             System.arraycopy(terrain, 0, terrainOrdinals, 0, area);
         }
+    }
+
+    /**
+     * {@code Math.round(raw / 256f + minHeight)}. A raw height below 2^23 above a minimum height within 2^15 of zero
+     * makes a float height that is exact, so rounding it is the same as rounding the raw height in 1/256ths.
+     */
+    private int roundedRenderHeight(int raw) {
+        return ((minHeight > -32768) && (minHeight < 32768) && (raw >= 0) && (raw < (1 << 23)))
+                ? minHeight + ((raw + 128) >> 8) : Math.round(raw / 256f + minHeight);
     }
 
     public float getLowestHeight() {
@@ -3863,10 +3868,12 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (output.remaining() < width * width) throw new IllegalArgumentException("Insufficient sampled height space");
         final int[] tallHeightMap = tall ? (int[]) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
+        final float[] heights = RENDER_SCRATCH.get().floats(width * width);
         for (int row = 0; row < width; row++) for (int column = 0; column < width; column++) {
             int index = (column << shift) + ((row << shift) << TILE_SIZE_BITS);
-            output.put((tall ? tallHeightMap[index] : heightMap[index] & 0xffff) / 256f + minHeight);
+            heights[column + row * width] = (tall ? tallHeightMap[index] : heightMap[index] & 0xffff) / 256f + minHeight;
         }
+        output.put(heights, 0, width * width);
     }
     /** Read displayed cells and their immediate physical neighbors in one tile transaction. */
     synchronized void copySampledRenderPoints(int shift, ByteBuffer output, int terrainOffset, int heightsOffset, int wetOffset) {
@@ -3880,24 +3887,62 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         final short[] tallWaterLevel = tall ? (short[]) readGrid(TALL_WATERLEVEL) : null;
         final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
+        // Assembled in plain arrays and copied into the frame at once
+        final RenderScratch scratch = RENDER_SCRATCH.get();
+        final byte[] terrains = scratch.bytes(area);
+        final int[] heights = scratch.ints(area * 10), wets = heights;
+        final int wetBase = area * 5;
         for (int row = 0; row < width; row++) for (int col = 0; col < width; col++) {
             int x = col << shift, y = row << shift, point = col + row * width;
-            output.put(terrainOffset + point, terrain[x | (y << 7)]);
+            terrains[point] = terrain[x | (y << 7)];
             for (int neighbor = 0; neighbor < 5; neighbor++) {
                 int nx = x + (neighbor == 2 ? -1 : neighbor == 3 ? 1 : 0);
                 int ny = y + (neighbor == 1 ? -1 : neighbor == 4 ? 1 : 0);
                 int height = org.pepsoft.minecraft.Constants.DEFAULT_WATER_LEVEL, wet = Integer.MIN_VALUE;
                 if (nx >= 0 && nx < 128 && ny >= 0 && ny < 128) {
                     int cell = nx | (ny << 7);
-                    height = Math.round((tall ? tallHeightMap[cell] : heightMap[cell] & 65535) / 256f + minHeight);
+                    height = roundedRenderHeight(tall ? tallHeightMap[cell] : heightMap[cell] & 65535);
                     int water = (tall ? tallWaterLevel[cell] & 65535 : waterLevel[cell] & 255) + minHeight;
                     if (water > height) wet = water;
                 }
-                output.putInt(heightsOffset + (point * 5 + neighbor) * 4, height);
-                output.putInt(wetOffset + (point * 5 + neighbor) * 4, wet);
+                heights[point * 5 + neighbor] = height;
+                wets[wetBase + point * 5 + neighbor] = wet;
             }
         }
+        output.put(terrainOffset, terrains, 0, area);
+        output.slice(heightsOffset, area * 20).order(output.order()).asIntBuffer().put(heights, 0, area * 5);
+        output.slice(wetOffset, area * 20).order(output.order()).asIntBuffer().put(wets, wetBase, area * 5);
     }
+
+    /** Reusable arrays in which a rendering thread assembles sampled snapshots. */
+    private static final class RenderScratch {
+        byte[] bytes(int length) {
+            if (bytes.length < length) {
+                bytes = new byte[length];
+            }
+            return bytes;
+        }
+
+        int[] ints(int length) {
+            if (ints.length < length) {
+                ints = new int[length];
+            }
+            return ints;
+        }
+
+        float[] floats(int length) {
+            if (floats.length < length) {
+                floats = new float[length];
+            }
+            return floats;
+        }
+
+        private byte[] bytes = new byte[0];
+        private int[] ints = new int[0];
+        private float[] floats = new float[0];
+    }
+
+    private static final ThreadLocal<RenderScratch> RENDER_SCRATCH = ThreadLocal.withInitial(RenderScratch::new);
 
     /** Copy a sampled packed plane with one map lookup and no per-cell synchronized getters. */
     synchronized void copySampledLayerPlane(Layer layer, int bits, int shift, ByteBuffer output, int offset) {
