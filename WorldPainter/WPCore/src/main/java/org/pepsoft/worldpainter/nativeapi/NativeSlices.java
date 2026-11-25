@@ -1527,6 +1527,29 @@ public final class NativeSlices {
         }
     }
 
+    /**
+     * Decide, for every block of a column from {@code zFrom} to {@code zTo} inclusive, the first of several 3D Perlin
+     * noises whose value there is at least its threshold: one byte per block, lowest first, of its index plus one, or
+     * zero if none is. A block at {@code v} along an axis is sampled at {@code (double) (v / blobSize) / scales[i]} for
+     * noise {@code i}, which is seeded with {@code seeds[i]}.
+     *
+     * @return {@code false} if the native library cannot do it, in which case {@code output} is unchanged.
+     */
+    public static boolean noiseColumn(long[] seeds, float[] thresholds, double[] scales, float blobSize, int x, int y,
+                                      int zFrom, int zTo, byte[] output) {
+        final long length = (long) zTo - zFrom + 1;
+        if ((! NativeLoader.areSlicesAvailable()) || (seeds == null) || (thresholds == null) || (scales == null)
+                || (output == null) || (seeds.length == 0) || (seeds.length > 64) || (thresholds.length != seeds.length)
+                || (scales.length != seeds.length) || (length <= 0) || (length > 4096) || (output.length < length)) {
+            return false;
+        }
+        try {
+            return nativeNoiseColumn(seeds, thresholds, scales, blobSize, x, y, zFrom, zTo, output) == 0;
+        } catch (final UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
     /** Variant that optionally records JNI input-copy and Rust-kernel nanoseconds. */
     public static boolean resourceMaterialsInto(final int minZ, final int maxZ,
                                           final double[] tinyX, final double[] tinyY,
@@ -1882,6 +1905,9 @@ public final class NativeSlices {
     private static native int nativeStoneMixColumn(long seed, long graniteSeed, long dioriteSeed, long andesiteSeed,
                                                    float graniteChance, float dioriteChance, float andesiteChance,
                                                    float blobSize, int x, int y, int zFrom, int zTo, byte[] output);
+
+    private static native int nativeNoiseColumn(long[] seeds, float[] thresholds, double[] scales, float blobSize,
+                                                int x, int y, int zFrom, int zTo, byte[] output);
 
     private static native int nativeFillResourceMaterials(int minZ, int maxZ,
                                                            double[] tinyX, double[] tinyY,

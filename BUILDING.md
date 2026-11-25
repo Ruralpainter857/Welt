@@ -1134,9 +1134,11 @@ The sweep leaves the block light of a section alone when no block light can reac
 
 The light, and the leaf distance, along the four faces a chunk shares with its neighbours are assembled in a plain array per face and copied into the frame at once, instead of three checked writes into the direct buffer per block; that takes about a third off the time Java spends preparing the sweep of the generated test world, with identical chunks.
 
-### Native Stone Mix sub surface
+### Native sub surface columns
 
 The default theme fills the ground under its slopes and surface layers with the Stone Mix terrain, which takes granite, diorite or andesite wherever the noise of that material, tried in that order, exceeds its chance, and stone elsewhere, fading to tuff and deepslate just below zero. Java evaluated up to three 3D Perlin noises for every block of every column, which made the sub surface by far the largest part of exporting a large world. The materials of a whole column are now decided in Rust (`welt_gen::stone_mix`, `Terrain.stoneMixColumn`) with the column scan of the native Resources exporter: lattice cells whose noise cannot exceed a chance are passed over without sampling, and the blocks a material takes are not sampled again for the next one. Java writes the column a run of identical materials at a time, as before. On by default; `-Dwelt.native.stoneMix=false` selects Java. On a world of 1600 tiles of 384 blocks high exported on four threads, terrain generation went from about 292 to 104 seconds of processor time and the whole export from 190 to 143 seconds, with all 102,400 chunks identical (`StoneMixColumnParityTest` checks the decisions block by block against the terrain).
+
+Custom terrains in blobs mode, which pick the first of their rows (from the least to the most common) whose noise reaches its chance, sampled at the scale of that row, are decided a column at a time the same way when they make up the sub surface (`welt_gen::noise_column`, `MixedMaterial.getMaterialColumn`); Java tried the noise of every row for every block. `-Dwelt.native.blobMaterials=false` selects Java. With a sub surface of four rows in blobs mode, terrain generation of 100 tiles of 384 blocks high went from about 29 to 12 seconds and the export from 68 to 48 seconds on one thread, with all 6,400 chunks identical (`BlobMaterialColumnParityTest`).
 
 ### Reproducible fluid ticks
 

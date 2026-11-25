@@ -6,9 +6,9 @@
 //! by a depth drawn from the position. Only the decisions are made here; Java
 //! maps them to its materials and writes the blocks.
 
-use std::cell::RefCell;
-use welt_core::noise::perlin::{PerlinAxis3D, PerlinColumnBounds};
-use welt_core::noise::PerlinNoise;
+use crate::noise_column::{fill_first_match_column, NoiseColumn};
+
+pub use crate::noise_column::{InvalidColumn, MAX_COLUMN};
 
 /// Stone, or deepslate below the fade.
 pub const STONE: u8 = 0;
@@ -20,9 +20,6 @@ pub const DIORITE: u8 = 2;
 pub const ANDESITE: u8 = 3;
 /// Added to the material of a block below the fade.
 pub const DEEP: u8 = 4;
-
-/// The longest column that can be filled at once.
-pub const MAX_COLUMN: usize = 4096;
 
 /// The settings of the terrain for one world.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,23 +35,6 @@ pub struct StoneMixSettings {
     pub blob_size: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InvalidColumn;
-
-struct Workspace {
-    noise_seeds: [i64; 3],
-    noises: [PerlinNoise; 3],
-    blob_size: f32,
-    /// The prepared vertical positions of the blocks from `axes_from` up.
-    axes: Vec<PerlinAxis3D>,
-    axes_from: i32,
-    marks: Vec<i8>,
-}
-
-thread_local! {
-    static WORKSPACE: RefCell<Option<Workspace>> = const { RefCell::new(None) };
-}
-
 /// Decide the material of every block of the column at `x`, `y` from `z_from`
 /// to `z_to` inclusive, writing one of [`STONE`], [`GRANITE`], [`DIORITE`] or
 /// [`ANDESITE`], plus [`DEEP`] below the fade, per block, lowest first.
@@ -66,96 +46,22 @@ pub fn fill_stone_mix_column(
     z_to: i32,
     output: &mut [u8],
 ) -> Result<(), InvalidColumn> {
-    let length = i64::from(z_to) - i64::from(z_from) + 1;
-    if length <= 0 || length > MAX_COLUMN as i64 || output.len() != length as usize {
-        return Err(InvalidColumn);
-    }
-    if !(settings.blob_size.is_finite() && settings.blob_size > 0.0) {
-        return Err(InvalidColumn);
-    }
-    WORKSPACE.with(|workspace| {
-        let mut workspace = workspace.borrow_mut();
-        let workspace = workspace.get_or_insert_with(|| Workspace::new(settings));
-        workspace.configure(settings);
-        let axes = workspace.axes(z_from, z_to);
-        let (axes, marks) = (&workspace.axes[axes], &mut workspace.marks);
-        marks.clear();
-        marks.resize(length as usize, 0);
-        let column_x = PerlinNoise::prepare_axis_3d(f64::from(x as f32 / settings.blob_size));
-        let column_y = PerlinNoise::prepare_axis_3d(f64::from(y as f32 / settings.blob_size));
-        let bounds = PerlinColumnBounds::new(column_x, column_y);
-        for (material, noise) in workspace.noises.iter().enumerate() {
-            // The terrain asks for a value above the chance, the scan for one at
-            // or above its threshold
-            let threshold = settings.chances[material].next_up();
-            let mut column = noise.prepare_column_3d(column_x, column_y);
-            noise.mark_column_3d_descending_with(
-                &mut column,
-                &bounds,
-                axes,
-                threshold,
-                material as i8 + 1,
-                marks,
-            );
+    // The terrain asks for a value above the chance, the column for one at or
+    // above its threshold
+    let thresholds = settings.chances.map(f32::next_up);
+    let noises = NoiseColumn {
+        seeds: &settings.noise_seeds,
+        thresholds: &thresholds,
+        scales: &[1.0; 3],
+        blob_size: settings.blob_size,
+    };
+    fill_first_match_column(&noises, x, y, z_from, z_to, output)?;
+    for (target, z) in output.iter_mut().zip(z_from..) {
+        if is_deep(settings.seed, x, y, z) {
+            *target += DEEP;
         }
-        for ((target, &mark), z) in output.iter_mut().zip(marks.iter()).zip(z_from..) {
-            *target = mark as u8
-                + if is_deep(settings.seed, x, y, z) {
-                    DEEP
-                } else {
-                    0
-                };
-        }
-    });
+    }
     Ok(())
-}
-
-impl Workspace {
-    fn new(settings: &StoneMixSettings) -> Self {
-        Self {
-            noise_seeds: settings.noise_seeds,
-            noises: settings.noise_seeds.map(PerlinNoise::new),
-            blob_size: settings.blob_size,
-            axes: Vec::new(),
-            axes_from: 0,
-            marks: Vec::new(),
-        }
-    }
-
-    fn configure(&mut self, settings: &StoneMixSettings) {
-        if self.noise_seeds != settings.noise_seeds {
-            for (noise, &seed) in self.noises.iter_mut().zip(&settings.noise_seeds) {
-                noise.set_seed(seed);
-            }
-            self.noise_seeds = settings.noise_seeds;
-        }
-        if self.blob_size.to_bits() != settings.blob_size.to_bits() {
-            self.blob_size = settings.blob_size;
-            self.axes.clear();
-        }
-    }
-
-    /// The range of [`Self::axes`] holding the positions from `z_from` to
-    /// `z_to`, preparing more of them first if needed. Columns of nearby
-    /// blocks span much the same heights, so they are kept for later columns.
-    fn axes(&mut self, z_from: i32, z_to: i32) -> std::ops::Range<usize> {
-        let cached_to = self.axes_from + self.axes.len() as i32 - 1;
-        if self.axes.is_empty() || z_from < self.axes_from || z_to > cached_to {
-            let (from, to) = if self.axes.is_empty() {
-                (z_from, z_to)
-            } else {
-                (z_from.min(self.axes_from), z_to.max(cached_to))
-            };
-            let blob_size = self.blob_size;
-            self.axes.clear();
-            self.axes.extend(
-                (from..=to).map(|z| PerlinNoise::prepare_axis_3d(f64::from(z as f32 / blob_size))),
-            );
-            self.axes_from = from;
-        }
-        let start = (z_from - self.axes_from) as usize;
-        start..start + (z_to - z_from + 1) as usize
-    }
 }
 
 /// Whether the block is below the fade from the mix to tuff and deepslate,
@@ -165,8 +71,8 @@ fn is_deep(seed: i64, x: i32, y: i32, z: i32) -> bool {
     z < 0 && (z < -4 || z < -fade_depth(seed, x, y, z))
 }
 
-/// Java's `fadeDepth`: a depth from 0 to 4 drawn from the position, uniformly
-/// distributed.
+/// The `fadeDepth` of the Java terrain: a depth from 0 to 4 drawn from the
+/// position, uniformly distributed.
 fn fade_depth(seed: i64, x: i32, y: i32, z: i32) -> i32 {
     let mut hash = seed
         ^ i64::from(x).wrapping_mul(0x9E37_79B9_7F4A_7C15_u64 as i64)
@@ -180,6 +86,7 @@ fn fade_depth(seed: i64, x: i32, y: i32, z: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use welt_core::noise::PerlinNoise;
 
     fn settings(seed: i64) -> StoneMixSettings {
         StoneMixSettings {
@@ -226,18 +133,6 @@ mod tests {
                         "seed {seed} at {x},{y},{z}"
                     );
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn columns_of_other_heights_reuse_and_extend_the_prepared_positions() {
-        let settings = settings(42);
-        for (z_from, z_to) in [(10, 20), (-64, 15), (5, 300), (-64, 300), (0, 0)] {
-            let mut output = vec![0u8; (z_to - z_from + 1) as usize];
-            fill_stone_mix_column(&settings, 3, 4, z_from, z_to, &mut output).unwrap();
-            for (z, &material) in (z_from..).zip(&output) {
-                assert_eq!(reference(&settings, 3, 4, z), material);
             }
         }
     }
