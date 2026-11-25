@@ -335,9 +335,21 @@ public class WorldPainterChunkFactory implements ChunkFactory {
     private void applySubSurface(Chunk chunk, int worldX, int worldY, int x, int z, int intHeight,
                                  int subsurfaceMaxHeight, int minZ) {
         final int subSurfaceLayerOffset = subSurfaceLayersRelativeToTerrain ? -(intHeight - subSurfacePatternHeight + 1) : 0;
+        // Runs of the same material are written at once
+        Material run = null;
+        int runStart = 0;
         for (int y = Math.max(minHeight + (bedrock ? 1 : 0), minZ); y <= subsurfaceMaxHeight; y++) {
-            // Sub surface
-            chunk.setMaterial(x, y, z, subsurfaceMaterial.getMaterial(platform, seed, worldX, worldY, y + subSurfaceLayerOffset, intHeight + subSurfaceLayerOffset));
+            final Material material = subsurfaceMaterial.getMaterial(platform, seed, worldX, worldY, y + subSurfaceLayerOffset, intHeight + subSurfaceLayerOffset);
+            if (material != run) {
+                if (run != null) {
+                    chunk.setMaterials(x, runStart, y - 1, z, run);
+                }
+                run = material;
+                runStart = y;
+            }
+        }
+        if (run != null) {
+            chunk.setMaterials(x, runStart, subsurfaceMaxHeight, z, run);
         }
     }
 

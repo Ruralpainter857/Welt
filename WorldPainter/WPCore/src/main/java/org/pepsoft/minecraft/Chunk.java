@@ -237,6 +237,16 @@ public interface Chunk {
     int getHighestNonAirBlock(int x, int z);
 
     /**
+     * Set the blocks of a column from height {@code fromY} to {@code toY} inclusive to the same material, as calling
+     * {@link #setMaterial(int, int, int, Material)} for each of them would.
+     */
+    default void setMaterials(int x, int fromY, int toY, int z, Material material) {
+        for (int y = fromY; y <= toY; y++) {
+            setMaterial(x, y, z, material);
+        }
+    }
+
+    /**
      * Get the Y coordinate of the highest non-air (block ID zero, any data value) block in the chunk. This is allowed
      * to be an approximation, as long as it is the same or higher than the actual highest non-air block.
      *

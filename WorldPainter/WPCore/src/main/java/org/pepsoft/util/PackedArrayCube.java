@@ -295,6 +295,38 @@ public class PackedArrayCube<T> {
     }
 
     /**
+     * Set the values from {@code (x, y, fromZ)} to {@code (x, y, toZ)} inclusive to {@code value}, as that many calls
+     * of {@link #setValue(int, int, int, Object)} would, looking the value up in the palette only once.
+     */
+    public void setValues(int x, int y, int fromZ, int toZ, T value) {
+        if (fromZ > toZ) {
+            return;
+        }
+        final int first = offset(x, y, fromZ), last = offset(x, y, toZ), step = 1 << (bitsPerCoordinate << 1);
+        if (compactIndexes != null) {
+            final int compactIndex = compactIndexFor(value);
+            if (compactIndex >= 0) {
+                for (int index = first; index <= last; index += step) {
+                    compactIndexes[index] = (byte) compactIndex;
+                }
+                return;
+            }
+            expandCompactValues();
+        }
+        if (values != null) {
+            for (int index = first; index <= last; index += step) {
+                values[index] = value;
+            }
+        }
+        if (paletteIndexes != null) {
+            final int paletteIndex = paletteIndexFor(value);
+            for (int index = first; index <= last; index += step) {
+                paletteIndexes[index] = paletteIndex;
+            }
+        }
+    }
+
+    /**
      * The index of this exact instance in the compact palette, adding it if there is room, or {@code -1} if the
      * palette is full.
      */

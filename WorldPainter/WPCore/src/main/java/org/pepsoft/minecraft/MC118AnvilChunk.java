@@ -623,6 +623,36 @@ public final class MC118AnvilChunk extends MCNamedBlocksChunk implements Section
     }
 
     @Override
+    public void setMaterials(int x, int fromY, int toY, int z, Material material) {
+        if (readOnly) {
+            return;
+        }
+        // Section by section, each exactly as setMaterial() would treat its blocks
+        for (int level = fromY >> 4; level <= (toY >> 4); level++) {
+            final int bottom = Math.max(fromY, level << 4), top = Math.min(toY, (level << 4) | 15);
+            Section section = sections[level + undergroundSections];
+            if (section == null) {
+                if (material == AIR) {
+                    continue;
+                }
+                section = new Section((byte) level);
+                sections[level + undergroundSections] = section;
+            }
+            if (section.singleMaterial != null) {
+                if (material == section.singleMaterial) {
+                    continue;
+                }
+                section.materials = new PackedArrayCube<>(16, 4, false, Material.class);
+                if (section.singleMaterial != AIR) {
+                    section.materials.fill(section.singleMaterial);
+                }
+                section.singleMaterial = null;
+            }
+            section.materials.setValues(x, z, bottom & 0xf, top & 0xf, (material == AIR) ? null : material);
+        }
+    }
+
+    @Override
     public boolean isReadOnly() {
         return readOnly;
     }
