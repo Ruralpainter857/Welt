@@ -31,7 +31,6 @@ public class WorldRegion implements MinecraftWorld {
         this.minHeight = minHeight;
         this.maxHeight = maxHeight;
         this.platform = platform;
-        platformProvider = (BlockBasedPlatformProvider) PlatformManager.getInstance().getPlatformProvider(platform);
     }
     
     public WorldRegion(File worldDir, int dimension, int regionX, int regionZ, int minHeight, int maxHeight, Platform platform) {
@@ -40,7 +39,6 @@ public class WorldRegion implements MinecraftWorld {
         this.minHeight = minHeight;
         this.maxHeight = maxHeight;
         this.platform = platform;
-        platformProvider = (BlockBasedPlatformProvider) PlatformManager.getInstance().getPlatformProvider(platform);
         int lowestX = (regionX << 5) - 1;
         int highestX = lowestX + 33;
         int lowestZ = (regionZ << 5) - 1;
@@ -271,7 +269,7 @@ public class WorldRegion implements MinecraftWorld {
      */
     public void save(File worldDir, int dimension, int threads) {
         final boolean profileChunkCapture = Boolean.getBoolean("welt.export.profileChunkCapture");
-        try (ChunkStore chunkStore = platformProvider.getChunkStore(platform, worldDir, dimension)) {
+        try (ChunkStore chunkStore = platformProvider().getChunkStore(platform, worldDir, dimension)) {
             if ((threads > 1) && (! profileChunkCapture) && (chunkStore instanceof JavaChunkStore javaChunkStore)) {
                 saveInParallel(javaChunkStore, threads);
                 return;
@@ -343,7 +341,15 @@ public class WorldRegion implements MinecraftWorld {
     private final Platform platform;
     private final Chunk[][] chunks = new Chunk[CHUNKS_PER_SIDE + 2][CHUNKS_PER_SIDE + 2];
     private final int regionX, regionZ;
-    private final BlockBasedPlatformProvider platformProvider;
+    /** The provider of the platform, looked up when the region is first saved. */
+    private BlockBasedPlatformProvider platformProvider() {
+        if (platformProvider == null) {
+            platformProvider = (BlockBasedPlatformProvider) PlatformManager.getInstance().getPlatformProvider(platform);
+        }
+        return platformProvider;
+    }
+
+    private BlockBasedPlatformProvider platformProvider;
 
 //    private static final Object DISK_ACCESS_MONITOR = new Object();
     

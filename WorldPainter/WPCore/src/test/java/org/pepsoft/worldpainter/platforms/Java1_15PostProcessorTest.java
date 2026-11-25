@@ -5,10 +5,8 @@ import org.pepsoft.minecraft.Material;
 import org.pepsoft.minecraft.MC118AnvilChunk;
 import org.pepsoft.util.Box;
 import org.pepsoft.worldpainter.DefaultPlugin;
-import org.pepsoft.worldpainter.WPContext;
 import org.pepsoft.worldpainter.exporting.WorldRegion;
 import org.pepsoft.worldpainter.objects.MinecraftWorldObject;
-import org.pepsoft.worldpainter.plugins.WPPluginManager;
 
 import java.util.Random;
 
@@ -94,10 +92,6 @@ public class Java1_15PostProcessorTest {
 
     @Test
     public void chunksClassifiedByPaletteMatchColumnsExaminedBlockByBlock() throws Exception {
-        // A world region needs the platform providers
-        if (WPPluginManager.getInstance() == null) {
-            WPPluginManager.initialise(null, WPContext.INSTANCE);
-        }
         final Material grass = Material.get(MC_GRASS_BLOCK).withProperty(SNOWY, false);
         final Material[] scattered = {SAND, GRAVEL, STATIONARY_WATER, STATIONARY_LAVA, AIR, AIR, AIR, grass,
                 grass.withProperty(SNOWY, true), SNOW, Material.get(MC_POPPY), Material.get(MC_DEAD_BUSH),
