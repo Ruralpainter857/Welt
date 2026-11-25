@@ -1036,8 +1036,8 @@ public enum Terrain {
 
         @Override
         public Material getMaterial(Platform platform, final long seed, final int x, final int y, final float z, final int height) {
-            if (seed != this.seed) {
-                init(seed);
+            if (! layersSeeding.isSeededFor(seed)) {
+                layersSeeding.seed(seed, () -> init(seed));
             }
             return LAYERS[mod((int) (z + (perlinNoise.getPerlinNoise(x / GIGANTIC_BLOBS, y / GIGANTIC_BLOBS) * 4 + perlinNoise.getPerlinNoise(x / HUGE_BLOBS, y / HUGE_BLOBS) + perlinNoise.getPerlinNoise(x / LARGE_BLOBS, y / LARGE_BLOBS) + perlinNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS) / 4 + 3.125f) * 8), LAYER_COUNT)];
         }
@@ -1056,7 +1056,6 @@ public enum Terrain {
         }
 
         private void init(long seed) {
-            this.seed = seed;
             perlinNoise.setSeed(seed + NOISE_SEED_OFFSET);
             final Random random = new Random(seed);
             Arrays.fill(LAYERS, Material.HARDENED_CLAY);
@@ -1070,7 +1069,8 @@ public enum Terrain {
 
         private final Material[] LAYERS = new Material[LAYER_COUNT];
         private final PerlinNoise perlinNoise = new PerlinNoise(0);
-        private long seed = Long.MIN_VALUE;
+        /** The layers and their noise are seeded together, before any thread uses them for a new seed. */
+        private final SeedGuard layersSeeding = new SeedGuard();
 
         private final Material[] MATERIALS = {Material.RED_SAND, Material.HARDENED_CLAY, Material.WHITE_CLAY, Material.LIGHT_GREY_CLAY, Material.YELLOW_CLAY, Material.ORANGE_CLAY, Material.RED_CLAY, Material.BROWN_CLAY};
 
