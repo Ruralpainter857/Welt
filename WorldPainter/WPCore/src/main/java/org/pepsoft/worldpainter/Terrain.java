@@ -220,6 +220,12 @@ public enum Terrain {
             }
         }
 
+        /** The same stone and cobblestone, from the same noise, as {@link #ROCK}. */
+        @Override
+        public List<Material> getSubsurfaceColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
+            return ROCK_COLUMN.decide(seed, x, y, zFrom, zTo, indices);
+        }
+
         @Override
         public WPObject getSurfaceObject(Platform platform, long seed, int x, int y, int waterBlocksAbove) {
             return (waterBlocksAbove == 0) ? OBJECT_SNOW : null;
@@ -1041,7 +1047,28 @@ public enum Terrain {
             if (! layersSeeding.isSeededFor(seed)) {
                 layersSeeding.seed(seed, () -> init(seed));
             }
-            return LAYERS[mod((int) (z + (perlinNoise.getPerlinNoise(x / GIGANTIC_BLOBS, y / GIGANTIC_BLOBS) * 4 + perlinNoise.getPerlinNoise(x / HUGE_BLOBS, y / HUGE_BLOBS) + perlinNoise.getPerlinNoise(x / LARGE_BLOBS, y / LARGE_BLOBS) + perlinNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS) / 4 + 3.125f) * 8), LAYER_COUNT)];
+            return LAYERS[mod((int) (z + shift(x, y)), LAYER_COUNT)];
+        }
+
+        /**
+         * The layers depend on the height shifted by noise of the horizontal position only, so a column takes its
+         * shift once instead of for every block.
+         */
+        @Override
+        public List<Material> getSubsurfaceColumn(long seed, int x, int y, int zFrom, int zTo, byte[] indices) {
+            if (! layersSeeding.isSeededFor(seed)) {
+                layersSeeding.seed(seed, () -> init(seed));
+            }
+            final float shift = shift(x, y);
+            for (int z = zFrom; z <= zTo; z++) {
+                indices[z - zFrom] = (byte) mod((int) (z + shift), LAYER_COUNT);
+            }
+            return layerList;
+        }
+
+        /** How far the layers are shifted at a horizontal position, in eighths of a block, times eight. */
+        private float shift(int x, int y) {
+            return (perlinNoise.getPerlinNoise(x / GIGANTIC_BLOBS, y / GIGANTIC_BLOBS) * 4 + perlinNoise.getPerlinNoise(x / HUGE_BLOBS, y / HUGE_BLOBS) + perlinNoise.getPerlinNoise(x / LARGE_BLOBS, y / LARGE_BLOBS) + perlinNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS) / 4 + 3.125f) * 8;
         }
 
         @Override
@@ -1060,9 +1087,12 @@ public enum Terrain {
         private void init(long seed) {
             perlinNoise.setSeed(seed + MESA_NOISE_SEED_OFFSET);
             System.arraycopy(mesaLayers(seed), 0, LAYERS, 0, LAYER_COUNT);
+            layerList = List.of(LAYERS.clone());
         }
 
         private final Material[] LAYERS = new Material[LAYER_COUNT];
+        /** The layers for the current seed, as {@link #getSubsurfaceColumn} hands them out. */
+        private volatile List<Material> layerList;
         private final PerlinNoise perlinNoise = new PerlinNoise(0);
         /** The layers and their noise are seeded together, before any thread uses them for a new seed. */
         private final SeedGuard layersSeeding = new SeedGuard();
@@ -2997,10 +3027,10 @@ public enum Terrain {
 
     /**
      * Decide the materials of the blocks of a column below the surface, from {@code zFrom} to {@code zTo} inclusive,
-     * with native code, as indices into the returned list, one per block, lowest first, exactly as
+     * all at once, as indices into the returned list, one per block, lowest first, exactly as
      * {@link #getMaterial(Platform, long, int, int, int, int)} decides them. The terrains that pick their materials by
-     * noise in a way the native code knows can be decided like that: the stone mix, rock and netherlike terrains, and
-     * custom terrains in blobs mode.
+     * noise in a way the native code knows are decided natively: the stone mix, rock, snow on rock and netherlike
+     * terrains, and custom terrains in blobs mode. The mesa only takes its noise once per column.
      *
      * @return The materials by index, or {@code null} if the column cannot be decided natively, in which case
      * {@code indices} is unchanged.
