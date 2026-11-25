@@ -1,7 +1,8 @@
 //! WMF1 deterministic material selection shared by previews and the fused viewport.
 //!
 //! Mode 2 picks a row by blob noise and mode 3 by layer, as `MixedMaterial` does; mode 4 is the clay, sand,
-//! gravel and grass choice of the beach terrains, with rows in that order.
+//! gravel and grass choice of the beach terrains, with rows in that order; mode 5 picks the first row whose noise
+//! exceeds its threshold, as the rock, stone mix and netherlike terrains do.
 use crate::noise::PerlinNoise;
 
 pub const HEADER: usize = 96;
@@ -66,6 +67,7 @@ pub fn layered_index(
 #[derive(Default)]
 pub struct Workspace {
     noises: Box<[PerlinNoise]>,
+    seed: i64,
 }
 #[derive(Clone, Copy)]
 pub struct Field<'a> {
@@ -94,7 +96,7 @@ impl<'a> Field<'a> {
             int(data, 20),
             int(data, 28),
         );
-        if !matches!(mode, 2..=4)
+        if !matches!(mode, 2..=5)
             || !(2..=256).contains(&rows)
             || !(0..=1).contains(&repeat)
             || !(0..=10).contains(&octaves)
@@ -102,7 +104,23 @@ impl<'a> Field<'a> {
         {
             return None;
         }
-        if mode == 4 {
+        if mode == 5 {
+            // Up to three noises: the seed offset of the noise of row r at 32 + 8r and its blob size at 56 + 4r,
+            // its threshold as a double at the start of the row; the last row has no noise. Repeat 1 selects the
+            // second colour of the rows below the surface fade of the stone mix.
+            if !(2..=4).contains(&rows)
+                || count != 0
+                || !(0..=1).contains(&repeat)
+                || octaves != 0
+                || (0..rows as usize - 1).any(|row| {
+                    let blob = float(data, 56 + row * 4);
+                    !(blob.is_finite() && blob > 0.0)
+                        || !double(data, HEADER + row * 16).is_finite()
+                })
+            {
+                return None;
+            }
+        } else if mode == 4 {
             // Seed offsets of the sand and clay noise at 32 and 40, the clay, sand and gravel chances at 48, 52
             // and 56 and the small and huge blob sizes at 60 and 64
             if rows != 4
@@ -168,7 +186,11 @@ impl<'a> Field<'a> {
         if !maximum_coordinate.is_finite() || maximum_coordinate < 0.0 {
             return false;
         }
-        if self.mode == 4 {
+        if self.mode == 5 {
+            (0..self.rows - 1).all(|row| {
+                maximum_coordinate / float(self.data, 56 + row * 4) as f64 <= (1_u64 << 30) as f64
+            })
+        } else if self.mode == 4 {
             maximum_coordinate / float(self.data, 60).min(float(self.data, 64)) as f64
                 <= (1_u64 << 30) as f64
         } else if self.mode == 2 {
@@ -188,7 +210,9 @@ impl<'a> Field<'a> {
         }
     }
     pub fn noise_count(&self) -> usize {
-        if self.mode == 4 {
+        if self.mode == 5 {
+            self.rows - 1
+        } else if self.mode == 4 {
             2
         } else if self.mode == 2 {
             self.rows - 1
@@ -205,7 +229,8 @@ impl<'a> Field<'a> {
         if worker.noises.len() != count {
             worker.noises = (0..count).map(|_| PerlinNoise::new(0)).collect();
         }
-        if self.mode == 4 {
+        worker.seed = seed;
+        if matches!(self.mode, 4 | 5) {
             for (index, noise) in worker.noises.iter_mut().enumerate() {
                 let offset = i64::from_le_bytes(
                     self.data[32 + index * 8..40 + index * 8]
@@ -239,6 +264,8 @@ impl<'a> Field<'a> {
                 self.data,
                 HEADER + self.beach_row(worker, x, y, round(surface)) * 16 + 8,
             );
+        } else if self.mode == 5 {
+            return self.cascade_colour(worker, x, y, round(surface));
         }
         if self.mode == 2 {
             let xx = (x as f32 / 4.099_f32) as f64;
@@ -305,6 +332,28 @@ impl<'a> Field<'a> {
     }
 }
 impl Field<'_> {
+    /// The colour of the first row whose noise exceeds its threshold at a block, or of the last row, in the second
+    /// colour below the surface fade of the stone mix.
+    fn cascade_colour(&self, worker: &Workspace, x: i32, y: i32, z: i32) -> i32 {
+        let mut row = self.rows - 1;
+        for (index, noise) in worker.noises.iter().enumerate() {
+            let blob = float(self.data, 56 + index * 4);
+            let value = noise.get_perlin_noise_3d(
+                (x as f32 / blob) as f64,
+                (y as f32 / blob) as f64,
+                (z as f32 / blob) as f64,
+            );
+            if value as f64 > double(self.data, HEADER + index * 16) {
+                row = index;
+                break;
+            }
+        }
+        let deep = int(self.data, 20) != 0
+            && z < 0
+            && (z < -4 || z < -stone_mix_fade_depth(worker.seed, x, y, z));
+        int(self.data, HEADER + row * 16 + if deep { 12 } else { 8 })
+    }
+
     /// The row a beach terrain picks at a block, in the Java order of operations: clay where the clay noise reaches
     /// its chance, otherwise sand or gravel where the two octaves of sand noise lie far enough above or below zero.
     fn beach_row(&self, worker: &Workspace, x: i32, y: i32, z: i32) -> usize {
@@ -328,6 +377,17 @@ impl Field<'_> {
             3
         }
     }
+}
+
+/// How far below zero the stone mix keeps its surface materials at a block: 0 to 4, drawn from the position.
+fn stone_mix_fade_depth(seed: i64, x: i32, y: i32, z: i32) -> i32 {
+    let mut hash = seed
+        ^ (x as i64).wrapping_mul(0x9E37_79B9_7F4A_7C15_u64 as i64)
+        ^ (y as i64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F_u64 as i64)
+        ^ (z as i64).wrapping_mul(0x1656_67B1_9E37_79F9_u64 as i64);
+    hash = (hash ^ ((hash as u64) >> 33) as i64).wrapping_mul(0xFF51_AFD7_ED55_8CCD_u64 as i64);
+    hash = (hash ^ ((hash as u64) >> 33) as i64).wrapping_mul(0xC4CE_B9FE_1A85_EC53_u64 as i64);
+    (hash ^ ((hash as u64) >> 33) as i64).rem_euclid(5) as i32
 }
 
 #[cfg(test)]
@@ -496,6 +556,89 @@ mod tests {
             }
         }
         assert_eq!(seen, [true; 4], "the samples should reach every row");
+    }
+    #[test]
+    fn stone_mix_fade_depth_matches_java() {
+        // Computed with the Java implementation in Terrain.STONE_MIX for seed 4224455121
+        let positions = [
+            (0, 0, -1),
+            (17, -33, -2),
+            (-1000, 250, -3),
+            (123_456, -654_321, -4),
+            (5, 5, -1),
+            (-7, 99, -2),
+            (40_000, 1, -3),
+            (3, -3, -4),
+        ];
+        let expected = [4, 2, 4, 2, 1, 1, 4, 4];
+        for ((x, y, z), depth) in positions.into_iter().zip(expected) {
+            assert_eq!(
+                stone_mix_fade_depth(4_224_455_121, x, y, z),
+                depth,
+                "{x},{y},{z}"
+            );
+        }
+    }
+    #[test]
+    fn cascade_takes_the_first_noise_over_its_threshold_and_fades_below_zero() {
+        let mut data = vec![0; HEADER + 3 * 16];
+        for (p, v) in [
+            (0, 0x31464d57),
+            (4, 1),
+            (8, 5),
+            (12, 3),
+            (20, 1),
+            (72, (HEADER + 48) as i32),
+        ] {
+            data[p..p + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        data[32..40].copy_from_slice(&145_827_825_i64.to_le_bytes());
+        data[40..48].copy_from_slice(&59_606_124_i64.to_le_bytes());
+        data[56..60].copy_from_slice(&16.411_f32.to_le_bytes());
+        data[60..64].copy_from_slice(&4.099_f32.to_le_bytes());
+        data[HEADER..HEADER + 8].copy_from_slice(&0.2_f64.to_le_bytes());
+        data[HEADER + 16..HEADER + 24].copy_from_slice(&0.1_f64.to_le_bytes());
+        for row in 0..3 {
+            let p = HEADER + row * 16;
+            data[p + 8..p + 12].copy_from_slice(&(0x100 + row as i32).to_le_bytes());
+            data[p + 12..p + 16].copy_from_slice(&(0x200 + row as i32).to_le_bytes());
+        }
+        let field = Field::read(&data).expect("valid cascade model");
+        assert_eq!(field.noise_count(), 2);
+        let seed = 4_224_455_121_i64;
+        let mut worker = Workspace::default();
+        field.prepare(seed, &mut worker);
+        let first = PerlinNoise::new(seed + 145_827_825);
+        let second = PerlinNoise::new(seed + 59_606_124);
+        let mut seen = [[false; 3]; 2];
+        for x in (-300..300).step_by(13) {
+            for y in (-200..200).step_by(9) {
+                for z in [-9, -4, -3, -1, 0, 30] {
+                    let sample = |noise: &PerlinNoise, blob: f32| {
+                        noise.get_perlin_noise_3d(
+                            (x as f32 / blob) as f64,
+                            (y as f32 / blob) as f64,
+                            (z as f32 / blob) as f64,
+                        )
+                    };
+                    let row = if sample(&first, 16.411) as f64 > 0.2 {
+                        0
+                    } else if sample(&second, 4.099) as f64 > 0.1 {
+                        1
+                    } else {
+                        2
+                    };
+                    let deep = z < 0 && (z < -4 || z < -stone_mix_fade_depth(seed, x, y, z));
+                    seen[usize::from(deep)][row] = true;
+                    let expected = if deep { 0x200 } else { 0x100 } + row as i32;
+                    assert_eq!(field.colour(&worker, x, y, z as f32, z, false), expected);
+                }
+            }
+        }
+        assert_eq!(
+            seen, [[true; 3]; 2],
+            "the samples should reach every row above and below the fade"
+        );
     }
     #[test]
     fn malformed_beach_models_are_rejected() {

@@ -180,7 +180,7 @@ public enum Terrain {
             } else {
                 if (! perlinNoiseSeeding.isSeededFor(seed)) {
                     perlinNoiseSeeding.seed(seed, () -> {
-                        perlinNoise.setSeed(seed + STONE_SEED_OFFSET);
+                        perlinNoise.setSeed(seed + ROCK_STONE_SEED_OFFSET);
                     });
                 }
                 if (perlinNoise.getPerlinNoise(x / TINY_BLOBS, y / TINY_BLOBS, z / TINY_BLOBS) > 0) {
@@ -194,7 +194,6 @@ public enum Terrain {
         private final PerlinNoise perlinNoise = new PerlinNoise(0);
         private final SeedGuard perlinNoiseSeeding = new SeedGuard();
 
-        private static final int STONE_SEED_OFFSET = 188434540;
     },
     WATER("Water", STATIONARY_WATER, STATIONARY_WATER, "⚠ water instead of terrain (NOTE: you may want the Flood tool instead!)", BIOME_RIVER),
     LAVA("Lava", STATIONARY_LAVA, STATIONARY_LAVA, "⚠ lava instead of terrain (NOTE: you may want the Lava tool instead!)", BIOME_PLAINS),
@@ -272,9 +271,9 @@ public enum Terrain {
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
             if (! glowstoneNoiseSeeding.isSeededFor(seed)) {
                 glowstoneNoiseSeeding.seed(seed, () -> {
-                    glowstoneNoise.setSeed(seed + GLOWSTONE_SEED_OFFSET);
-                    soulSandNoise.setSeed(seed + SOUL_SAND_SEED_OFFSET);
-                    lavaNoise.setSeed(seed + LAVA_SEED_OFFSET);
+                    glowstoneNoise.setSeed(seed + NETHERLIKE_GLOWSTONE_SEED_OFFSET);
+                    soulSandNoise.setSeed(seed + NETHERLIKE_SOUL_SAND_SEED_OFFSET);
+                    lavaNoise.setSeed(seed + NETHERLIKE_LAVA_SEED_OFFSET);
                 });
             }
             if (glowstoneNoise.getPerlinNoise(x / SMALL_BLOBS, y / SMALL_BLOBS, z / SMALL_BLOBS) > .4) {
@@ -307,9 +306,6 @@ public enum Terrain {
         private final PerlinNoise lavaNoise = new PerlinNoise(0);
         private final WPObject OBJECT_FIRE = new GenericObject("Fire", 1, 1, 1, new Material[] { Material.FIRE });
 
-        private static final int GLOWSTONE_SEED_OFFSET =  57861047;
-        private static final int LAVA_SEED_OFFSET      = 189831882;
-        private static final int SOUL_SAND_SEED_OFFSET =  81867522;
         private static final int FIRE_CHANCE           =       150;
     },
     @Deprecated
@@ -1119,9 +1115,9 @@ public enum Terrain {
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
             if (! graniteNoiseSeeding.isSeededFor(seed)) {
                 graniteNoiseSeeding.seed(seed, () -> {
-                    graniteNoise.setSeed(seed + GRANITE_SEED_OFFSET);
-                    dioriteNoise.setSeed(seed + DIORITE_SEED_OFFSET);
-                    andesiteNoise.setSeed(seed + ANDESITE_SEED_OFFSET);
+                    graniteNoise.setSeed(seed + STONE_MIX_GRANITE_SEED_OFFSET);
+                    dioriteNoise.setSeed(seed + STONE_MIX_DIORITE_SEED_OFFSET);
+                    andesiteNoise.setSeed(seed + STONE_MIX_ANDESITE_SEED_OFFSET);
                 });
             }
             // The mix fades out over the four blocks below zero; how far depends on the position only, so that it
@@ -1154,9 +1150,6 @@ public enum Terrain {
         private final PerlinNoise dioriteNoise  = new PerlinNoise(0);
         private final PerlinNoise andesiteNoise = new PerlinNoise(0);
 
-        private static final int GRANITE_SEED_OFFSET  = 145827825;
-        private static final int DIORITE_SEED_OFFSET  =  59606124;
-        private static final int ANDESITE_SEED_OFFSET =  87772192;
 
         /** A depth from 0 to 4 drawn from the position, uniformly distributed. */
         private int fadeDepth(long seed, int x, int y, int z) {
@@ -3105,6 +3098,14 @@ public enum Terrain {
     static final float BEACH_CLAY_CHANCE   = PerlinNoise.getLevelForPromillage(40);
     /** The seed offsets of the sand and clay noise of the beach terrains. */
     static final long BEACH_SAND_SEED_OFFSET = 26796036, BEACH_CLAY_SEED_OFFSET = 161603308;
+    /** The seed offset of the noise that mixes stone and cobblestone in rock. */
+    static final long ROCK_STONE_SEED_OFFSET = 188434540;
+    /** The seed offsets of the granite, diorite and andesite noise of the stone mix. */
+    static final long STONE_MIX_GRANITE_SEED_OFFSET = 145827825, STONE_MIX_DIORITE_SEED_OFFSET = 59606124,
+            STONE_MIX_ANDESITE_SEED_OFFSET = 87772192;
+    /** The seed offsets of the glowstone, soul sand and lava noise of the netherlike terrain. */
+    static final long NETHERLIKE_GLOWSTONE_SEED_OFFSET = 57861047, NETHERLIKE_SOUL_SAND_SEED_OFFSET = 81867522,
+            NETHERLIKE_LAVA_SEED_OFFSET = 189831882;
 
     static final float GRANITE_CHANCE  = PerlinNoise.getLevelForPromillage(45);
     static final float DIORITE_CHANCE  = PerlinNoise.getLevelForPromillage(45);

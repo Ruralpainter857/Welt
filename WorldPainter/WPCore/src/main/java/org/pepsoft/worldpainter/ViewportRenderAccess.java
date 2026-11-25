@@ -6,6 +6,7 @@ import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.pepsoft.minecraft.Material;
 import org.pepsoft.worldpainter.layers.*;
 import org.pepsoft.worldpainter.layers.renderers.*;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
@@ -56,8 +57,8 @@ final class ViewportRenderAccess {
     private final int[] colours = new int[TERRAINS.length];
     private final byte[] planned = new byte[TERRAINS.length];
     private final MixedMaterial[] mixtures = new MixedMaterial[TERRAINS.length];
-    /** The beach terrains met in the current tile, which get a beach model instead of a colour. */
-    private final boolean[] beaches = new boolean[TERRAINS.length];
+    /** The terrains with a noise model (see {@link #NOISE_MODELS}) met in the current tile. */
+    private final boolean[] noiseTerrains = new boolean[TERRAINS.length];
     private byte[] sampledTerrains = new byte[0];
     private final Platform platform;
     private ByteBuffer data;
@@ -69,10 +70,10 @@ final class ViewportRenderAccess {
         this.platform = platform;
     }
     private boolean planTerrain(int i) {
-        if ((TERRAINS[i] == Terrain.BEACHES) || (TERRAINS[i] == Terrain.BARE_BEACHES)) {
-            // They pick clay, sand, gravel or grass by noise at the rounded surface height, as the beach model does
+        if (NOISE_MODELS[i] != null) {
+            // The material is picked by noise at the rounded surface height, as the model does
             if (! boundedSurfaceHeights) return false;
-            beaches[i] = true;
+            noiseTerrains[i] = true;
             return true;
         }
         if (planned[i] == 0 && TERRAINS[i].isCustom()) {
@@ -111,26 +112,64 @@ final class ViewportRenderAccess {
         return planned[i] == 1;
     }
     /**
-     * WMF1 mode 4: the clay, sand, gravel and grass choice of {@link Terrain#BEACHES} and
-     * {@link Terrain#BARE_BEACHES}, with the colours of those materials as its rows.
+     * The WMF1 models of the stock terrains that pick their surface material by noise, by ordinal: the beach terrains
+     * (mode 4) and the terrains that take the first material whose noise exceeds its threshold (mode 5). They only
+     * depend on the default colour scheme and the constants of the terrains.
      */
-    private static boolean writeBeachModel(ByteBuffer destination, int offset) {
-        if (offset < 0 || (long) offset + BEACH_MODEL_BYTES > destination.limit()) return false;
-        for (int i = 0; i < 96; i += 8) destination.putLong(offset + i, 0L);
-        destination.putInt(offset, 0x31464d57).putInt(offset + 4, 1).putInt(offset + 8, 4).putInt(offset + 12, BEACH_ROWS.length)
-                .putLong(offset + 32, Terrain.BEACH_SAND_SEED_OFFSET).putLong(offset + 40, Terrain.BEACH_CLAY_SEED_OFFSET)
-                .putFloat(offset + 48, Terrain.BEACH_CLAY_CHANCE).putFloat(offset + 52, Terrain.BEACH_SAND_CHANCE)
-                .putFloat(offset + 56, Terrain.BEACH_GRAVEL_CHANCE).putFloat(offset + 60, Constants.SMALL_BLOBS)
-                .putFloat(offset + 64, Constants.HUGE_BLOBS).putInt(offset + 72, BEACH_MODEL_BYTES);
-        for (int i = 0; i < BEACH_ROWS.length; i++) {
-            int p = offset + 96 + i * 16;
-            destination.putLong(p, 0L).putInt(p + 8, ColourScheme.DEFAULT.getColour(BEACH_ROWS[i])).putInt(p + 12, 0);
-        }
-        return true;
+    private static final byte[][] NOISE_MODELS = new byte[TERRAINS.length][];
+    static {
+        final byte[] beach = model(4, 4, 0);
+        ByteBuffer.wrap(beach).order(ByteOrder.LITTLE_ENDIAN)
+                .putLong(32, Terrain.BEACH_SAND_SEED_OFFSET).putLong(40, Terrain.BEACH_CLAY_SEED_OFFSET)
+                .putFloat(48, Terrain.BEACH_CLAY_CHANCE).putFloat(52, Terrain.BEACH_SAND_CHANCE)
+                .putFloat(56, Terrain.BEACH_GRAVEL_CHANCE).putFloat(60, Constants.SMALL_BLOBS).putFloat(64, Constants.HUGE_BLOBS);
+        rows(beach, new Material[] {Material.CLAY, Material.SAND, Material.GRAVEL, Material.GRASS_BLOCK}, null);
+        NOISE_MODELS[Terrain.BEACHES.ordinal()] = beach;
+        NOISE_MODELS[Terrain.BARE_BEACHES.ordinal()] = beach;
+        NOISE_MODELS[Terrain.ROCK.ordinal()] = cascade(false, new long[] {Terrain.ROCK_STONE_SEED_OFFSET},
+                new float[] {Constants.TINY_BLOBS}, new double[] {0},
+                new Material[] {Material.STONE, Material.COBBLESTONE}, null);
+        NOISE_MODELS[Terrain.STONE_MIX.ordinal()] = cascade(true,
+                new long[] {Terrain.STONE_MIX_GRANITE_SEED_OFFSET, Terrain.STONE_MIX_DIORITE_SEED_OFFSET, Terrain.STONE_MIX_ANDESITE_SEED_OFFSET},
+                new float[] {Constants.SMALL_BLOBS, Constants.SMALL_BLOBS, Constants.SMALL_BLOBS},
+                new double[] {Terrain.GRANITE_CHANCE, Terrain.DIORITE_CHANCE, Terrain.ANDESITE_CHANCE},
+                new Material[] {Material.GRANITE, Material.DIORITE, Material.ANDESITE, Material.STONE},
+                new Material[] {Material.TUFF, Material.DEEPSLATE_X, Material.DEEPSLATE_Z, Material.DEEPSLATE_Y});
+        NOISE_MODELS[Terrain.NETHERLIKE.ordinal()] = cascade(false,
+                new long[] {Terrain.NETHERLIKE_GLOWSTONE_SEED_OFFSET, Terrain.NETHERLIKE_SOUL_SAND_SEED_OFFSET, Terrain.NETHERLIKE_LAVA_SEED_OFFSET},
+                new float[] {Constants.SMALL_BLOBS, Constants.SMALL_BLOBS, Constants.SMALL_BLOBS}, new double[] {.4, .4, .4},
+                new Material[] {Material.GLOWSTONE, Material.SOUL_SAND, Material.LAVA, Material.NETHERRACK}, null);
     }
-    private static final org.pepsoft.minecraft.Material[] BEACH_ROWS = {org.pepsoft.minecraft.Material.CLAY,
-            org.pepsoft.minecraft.Material.SAND, org.pepsoft.minecraft.Material.GRAVEL, org.pepsoft.minecraft.Material.GRASS_BLOCK};
-    private static final int BEACH_MODEL_BYTES = 96 + 4 * 16;
+
+    /** A WMF1 model of the given mode with {@code rows} rows and its header filled in, apart from the settings. */
+    private static byte[] model(int mode, int rows, int repeat) {
+        final byte[] model = new byte[96 + rows * 16];
+        ByteBuffer.wrap(model).order(ByteOrder.LITTLE_ENDIAN).putInt(0, 0x31464d57).putInt(4, 1).putInt(8, mode)
+                .putInt(12, rows).putInt(20, repeat).putInt(72, model.length);
+        return model;
+    }
+
+    /** Fill in the colours of the rows of a model; the second colour of a row is the one below the stone mix fade. */
+    private static void rows(byte[] model, Material[] materials, Material[] deepMaterials) {
+        final ByteBuffer buffer = ByteBuffer.wrap(model).order(ByteOrder.LITTLE_ENDIAN);
+        for (int row = 0; row < materials.length; row++) {
+            buffer.putInt(96 + row * 16 + 8, ColourScheme.DEFAULT.getColour(materials[row]));
+            if (deepMaterials != null) buffer.putInt(96 + row * 16 + 12, ColourScheme.DEFAULT.getColour(deepMaterials[row]));
+        }
+    }
+
+    /** WMF1 mode 5: the material of the first noise that exceeds its threshold, or the last one. */
+    private static byte[] cascade(boolean stoneMixFade, long[] seedOffsets, float[] blobs, double[] thresholds,
+                                  Material[] materials, Material[] deepMaterials) {
+        final byte[] model = model(5, materials.length, stoneMixFade ? 1 : 0);
+        final ByteBuffer buffer = ByteBuffer.wrap(model).order(ByteOrder.LITTLE_ENDIAN);
+        for (int noise = 0; noise < seedOffsets.length; noise++) {
+            buffer.putLong(32 + noise * 8, seedOffsets[noise]).putFloat(56 + noise * 4, blobs[noise])
+                    .putDouble(96 + noise * 16, thresholds[noise]);
+        }
+        rows(model, materials, deepMaterials);
+        return model;
+    }
     private record Model(Layer layer, int bits, int kind, int colour, long pattern, int frost, LayerRenderer renderer) { }
     private static Model model(Layer layer, LayerRenderer renderer) {
         int bits = switch (layer.dataSize) { case BIT_PER_CHUNK -> 0; case BIT -> 1; case NIBBLE -> 4; case BYTE -> 8; default -> -1; };
@@ -192,7 +231,7 @@ final class ViewportRenderAccess {
         // This min-height bound therefore keeps rounded surfaces away from int saturation.
         boundedSurfaceHeights = tile.getMinHeight() >= -(1 << 24) && tile.getMinHeight() <= (1 << 24);
         Arrays.fill(mixtures, null);
-        Arrays.fill(beaches, false);
+        Arrays.fill(noiseTerrains, false);
         try {
             for (int i = 0; i < TERRAINS.length; i++) if (TERRAINS[i].isCustom()) planned[i] = 0;
             int width = 128 >> shift, area = width * width;
@@ -206,7 +245,7 @@ final class ViewportRenderAccess {
                     || !planTerrain(planningTerrains[cell] & 255)) return false;
             int mixtureCount = 0, mixtureBytes = 0;
             for (MixedMaterial mixture : mixtures) if (mixture != null) { mixtureCount++; mixtureBytes += 12 + mixture.viewportModelBytes(); }
-            for (boolean beach : beaches) if (beach) { mixtureCount++; mixtureBytes += 12 + BEACH_MODEL_BYTES; }
+            for (int terrain = 0; terrain < noiseTerrains.length; terrain++) if (noiseTerrains[terrain]) { mixtureCount++; mixtureBytes += 12 + NOISE_MODELS[terrain].length; }
             List<Model> models = new ArrayList<>();
             for (int i = 0; i < layers.length; i++) {
                 if (renderers[i] == null) return false;
@@ -331,10 +370,14 @@ final class ViewportRenderAccess {
                 if (((Dimension) provider).getTopLayerAnchor() == Dimension.LayerAnchor.TERRAIN)
                     data.putInt(20, data.getInt(20) | 8);
                 int entries = offset; offset += mixtureCount * 12; int modelIndex = 0;
-                for (int terrain = 0; terrain < mixtures.length; terrain++) if (mixtures[terrain] != null || beaches[terrain]) {
+                for (int terrain = 0; terrain < mixtures.length; terrain++) if (mixtures[terrain] != null || noiseTerrains[terrain]) {
                     MixedMaterial mixture = mixtures[terrain];
-                    int size = (mixture != null) ? mixture.viewportModelBytes() : BEACH_MODEL_BYTES;
-                    if (size == 0 || !((mixture != null) ? mixture.writeViewportModel(data, offset) : writeBeachModel(data, offset))) return false;
+                    int size = (mixture != null) ? mixture.viewportModelBytes() : NOISE_MODELS[terrain].length;
+                    if (mixture != null) {
+                        if (size == 0 || !mixture.writeViewportModel(data, offset)) return false;
+                    } else {
+                        data.put(offset, NOISE_MODELS[terrain]);
+                    }
                     data.putInt(entries + modelIndex * 12, terrain).putInt(entries + modelIndex * 12 + 4, offset)
                             .putInt(entries + modelIndex * 12 + 8, size);
                     offset += size; modelIndex++;
@@ -371,7 +414,7 @@ final class ViewportRenderAccess {
             completed++; return true;
         } finally {
             Arrays.fill(mixtures, null);
-        Arrays.fill(beaches, false);
+        Arrays.fill(noiseTerrains, false);
         }
     }
     private void edge(Tile tile, int x, int y, int heightOffset, int wetOffset) {

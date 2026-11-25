@@ -10,12 +10,12 @@ import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
 
 /**
- * Checks that tiles with the beach terrains, whose clay, sand, gravel and grass come from noise, are drawn by the
- * native viewport renderer exactly as Java draws them.
+ * Checks that tiles with the stock terrains that pick their surface material by noise (the beach terrains, rock, the
+ * stone mix and the netherlike terrain) are drawn by the native viewport renderer exactly as Java draws them.
  */
-public class BeachViewportParityTest {
+public class NoiseTerrainViewportParityTest {
     @Test
-    public void beachTerrainsMatchJavaAtEveryZoomAndLight() {
+    public void noiseTerrainsMatchJavaAtEveryZoomAndLight() {
         final boolean loaded = NativeLoader.areSlicesAvailable();
         if (Boolean.getBoolean("welt.test.requireCustomViewport")) {
             assertTrue("Release JNI renderer required", loaded);
@@ -46,14 +46,15 @@ public class BeachViewportParityTest {
         }
     }
 
-    /** Four tiles of both beach terrains next to plain ones, dry, over a wide range of heights. */
+    /** Four tiles of the noise terrains next to a plain one, dry, over a wide range of heights including below zero. */
     private static Dimension fixture() {
         final Platform platform = DefaultPlugin.JAVA_ANVIL_1_19;
         final TileFactory factory = TileFactoryFactory.createFlatTileFactory(17L, Terrain.GRASS, platform.minZ,
                 platform.standardMaxHeight, 62, 62, false, false);
         final Dimension dimension = new Dimension(new World2(platform, platform.minZ, platform.standardMaxHeight),
                 "Surface", 4_224_455_121L, factory, Dimension.Anchor.NORMAL_DETAIL);
-        final Terrain[] terrains = {Terrain.BEACHES, Terrain.BARE_BEACHES, Terrain.BEACHES, Terrain.GRASS};
+        final Terrain[] terrains = {Terrain.BEACHES, Terrain.BARE_BEACHES, Terrain.ROCK, Terrain.STONE_MIX,
+                Terrain.NETHERLIKE, Terrain.GRASS};
         for (int tileY = -1; tileY <= 0; tileY++) {
             for (int tileX = -1; tileX <= 0; tileX++) {
                 final Tile tile = factory.createTile(tileX, tileY);
@@ -61,9 +62,9 @@ public class BeachViewportParityTest {
                 try {
                     for (int y = 0; y < 128; y++) {
                         for (int x = 0; x < 128; x++) {
-                            tile.setHeight(x, y, 20 + ((x * 5 + y * 3 + tileX * 37) & 255) * 0.43f);
+                            tile.setHeight(x, y, -12 + ((x * 5 + y * 3 + tileX * 37) & 255) * 0.43f);
                             tile.setWaterLevel(x, y, platform.minZ);
-                            tile.setTerrain(x, y, terrains[(x / 24 + y / 40) & 3]);
+                            tile.setTerrain(x, y, terrains[Math.floorMod(x / 24 + y / 40 + tileY * 3, terrains.length)]);
                         }
                     }
                 } finally {
