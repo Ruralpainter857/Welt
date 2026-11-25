@@ -156,6 +156,38 @@ final class ViewportRenderAccess {
                 new long[] {Terrain.NETHERLIKE_GLOWSTONE_SEED_OFFSET, Terrain.NETHERLIKE_SOUL_SAND_SEED_OFFSET, Terrain.NETHERLIKE_LAVA_SEED_OFFSET},
                 new float[] {Constants.SMALL_BLOBS, Constants.SMALL_BLOBS, Constants.SMALL_BLOBS}, new double[] {.4, .4, .4},
                 new Material[] {Material.GLOWSTONE, Material.SOUL_SAND, Material.LAVA, Material.NETHERRACK}, null);
+        NOISE_MODELS[Terrain.RESOURCES.ordinal()] = resourcesModel();
+    }
+
+    /**
+     * WMF1 mode 7 for {@link Terrain#RESOURCES}: the first deposit whose noise reaches its chance at or below its
+     * highest level, in the order the terrain tries them, or stone. Rows are 32 bytes.
+     */
+    private static byte[] resourcesModel() {
+        final Object[][] deposits = {
+                {Terrain.RESOURCES_COAL_SEED_OFFSET, Constants.TINY_BLOBS, Terrain.COAL_CHANCE, Terrain.COAL_LEVEL, Material.COAL},
+                {Terrain.RESOURCES_DIRT_SEED_OFFSET, Constants.SMALL_BLOBS, Terrain.DIRT_CHANCE, Terrain.DIRT_LEVEL, Material.DIRT},
+                {Terrain.RESOURCES_GRAVEL_SEED_OFFSET, Constants.SMALL_BLOBS, Terrain.GRAVEL_CHANCE, Terrain.GRAVEL_LEVEL, Material.GRAVEL},
+                {Terrain.RESOURCES_REDSTONE_SEED_OFFSET, Constants.TINY_BLOBS, Terrain.REDSTONE_CHANCE, Terrain.REDSTONE_LEVEL, Material.REDSTONE_ORE},
+                {Terrain.RESOURCES_IRON_SEED_OFFSET, Constants.TINY_BLOBS, Terrain.IRON_CHANCE, Terrain.IRON_LEVEL, Material.IRON_ORE},
+                {Terrain.RESOURCES_WATER_SEED_OFFSET, Constants.TINY_BLOBS, Terrain.WATER_CHANCE, Terrain.WATER_LEVEL, Material.WATER},
+                {Terrain.RESOURCES_LAVA_SEED_OFFSET, Constants.TINY_BLOBS, Terrain.LAVA_CHANCE, Terrain.LAVA_LEVEL, Material.LAVA},
+                {Terrain.RESOURCES_GOLD_SEED_OFFSET, Constants.TINY_BLOBS, Terrain.GOLD_CHANCE, Terrain.GOLD_LEVEL, Material.GOLD_ORE},
+                {Terrain.RESOURCES_LAPIS_LAZULI_SEED_OFFSET, Constants.TINY_BLOBS, Terrain.LAPIS_LAZULI_CHANCE, Terrain.LAPIS_LAZULI_LEVEL, Material.LAPIS_LAZULI_ORE},
+                {Terrain.RESOURCES_DIAMOND_SEED_OFFSET, Constants.TINY_BLOBS, Terrain.DIAMOND_CHANCE, Terrain.DIAMOND_LEVEL, Material.DIAMOND_ORE}};
+        final int rows = deposits.length + 1;
+        final byte[] model = new byte[96 + rows * 32];
+        final ByteBuffer buffer = ByteBuffer.wrap(model).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putInt(0, 0x31464d57).putInt(4, 1).putInt(8, 7).putInt(12, rows).putInt(72, model.length);
+        for (int row = 0; row < deposits.length; row++) {
+            final Object[] deposit = deposits[row];
+            final int p = 96 + row * 32;
+            buffer.putLong(p, (Long) deposit[0]).putFloat(p + 8, (Float) deposit[1]).putFloat(p + 12, (Float) deposit[2])
+                    .putInt(p + 16, (Integer) deposit[3]).putInt(p + 20, (deposit[4] == Material.LAVA) ? 1 : 0)
+                    .putInt(p + 24, ColourScheme.DEFAULT.getColour((Material) deposit[4]));
+        }
+        buffer.putInt(96 + deposits.length * 32 + 24, ColourScheme.DEFAULT.getColour(Material.STONE));
+        return model;
     }
 
     /**

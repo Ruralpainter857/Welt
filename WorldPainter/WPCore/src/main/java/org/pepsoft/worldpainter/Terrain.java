@@ -314,16 +314,16 @@ public enum Terrain {
         public Material getMaterial(Platform platform, long seed, int x, int y, int z, int height) {
             if (! goldNoiseSeeding.isSeededFor(seed)) {
                 goldNoiseSeeding.seed(seed, () -> {
-                    goldNoise.setSeed(       seed + GOLD_SEED_OFFSET);
-                    ironNoise.setSeed(       seed + IRON_SEED_OFFSET);
-                    coalNoise.setSeed(       seed + COAL_SEED_OFFSET);
-                    lapisLazuliNoise.setSeed(seed + LAPIS_LAZULI_SEED_OFFSET);
-                    diamondNoise.setSeed(    seed + DIAMOND_SEED_OFFSET);
-                    redstoneNoise.setSeed(   seed + REDSTONE_SEED_OFFSET);
-                    waterNoise.setSeed(      seed + WATER_SEED_OFFSET);
-                    lavaNoise.setSeed(       seed + LAVA_SEED_OFFSET);
-                    dirtNoise.setSeed(       seed + DIRT_SEED_OFFSET);
-                    gravelNoise.setSeed(     seed + GRAVEL_SEED_OFFSET);
+                    goldNoise.setSeed(       seed + RESOURCES_GOLD_SEED_OFFSET);
+                    ironNoise.setSeed(       seed + RESOURCES_IRON_SEED_OFFSET);
+                    coalNoise.setSeed(       seed + RESOURCES_COAL_SEED_OFFSET);
+                    lapisLazuliNoise.setSeed(seed + RESOURCES_LAPIS_LAZULI_SEED_OFFSET);
+                    diamondNoise.setSeed(    seed + RESOURCES_DIAMOND_SEED_OFFSET);
+                    redstoneNoise.setSeed(   seed + RESOURCES_REDSTONE_SEED_OFFSET);
+                    waterNoise.setSeed(      seed + RESOURCES_WATER_SEED_OFFSET);
+                    lavaNoise.setSeed(       seed + RESOURCES_LAVA_SEED_OFFSET);
+                    dirtNoise.setSeed(       seed + RESOURCES_DIRT_SEED_OFFSET);
+                    gravelNoise.setSeed(     seed + RESOURCES_GRAVEL_SEED_OFFSET);
                 });
             }
             final double dx = x / TINY_BLOBS, dy = y / TINY_BLOBS, dz = z / TINY_BLOBS;
@@ -372,16 +372,6 @@ public enum Terrain {
 
 //        private int highestLava = 0;
 
-        private static final long GOLD_SEED_OFFSET         = 148503743;
-        private static final long IRON_SEED_OFFSET         = 171021655;
-        private static final long COAL_SEED_OFFSET         = 81779663;
-        private static final long LAPIS_LAZULI_SEED_OFFSET = 174377337;
-        private static final long DIAMOND_SEED_OFFSET      = 14554756;
-        private static final long REDSTONE_SEED_OFFSET     = 48636151;
-        private static final long WATER_SEED_OFFSET        = 42845153;
-        private static final long LAVA_SEED_OFFSET         = 62452072;
-        private static final long DIRT_SEED_OFFSET         = 193567846;
-        private static final long GRAVEL_SEED_OFFSET       = 19951397;
     },
     BEACHES("Beaches", "grass with patches of sand, gravel and clay, and here and there seagrass and kelp under water", BIOME_BEACH) {
         @Override
@@ -3089,6 +3079,18 @@ public enum Terrain {
     static final float BEACH_CLAY_CHANCE   = PerlinNoise.getLevelForPromillage(40);
     /** The seed offsets of the sand and clay noise of the beach terrains. */
     static final long BEACH_SAND_SEED_OFFSET = 26796036, BEACH_CLAY_SEED_OFFSET = 161603308;
+    /** The seed offsets of the noises of the resources terrain. */
+    static final long RESOURCES_GOLD_SEED_OFFSET = 148503743,
+            RESOURCES_IRON_SEED_OFFSET = 171021655,
+            RESOURCES_COAL_SEED_OFFSET = 81779663,
+            RESOURCES_LAPIS_LAZULI_SEED_OFFSET = 174377337,
+            RESOURCES_DIAMOND_SEED_OFFSET = 14554756,
+            RESOURCES_REDSTONE_SEED_OFFSET = 48636151,
+            RESOURCES_WATER_SEED_OFFSET = 42845153,
+            RESOURCES_LAVA_SEED_OFFSET = 62452072,
+            RESOURCES_DIRT_SEED_OFFSET = 193567846,
+            RESOURCES_GRAVEL_SEED_OFFSET = 19951397;
+
     /** The seed offset of the noise that shifts the layers of the mesa terrain. */
     static final long MESA_NOISE_SEED_OFFSET = 110335839L;
     /** The number of layers of the mesa terrain, which repeat up and down. */

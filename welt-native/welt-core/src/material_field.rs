@@ -3,7 +3,8 @@
 //! Mode 2 picks a row by blob noise and mode 3 by layer, as `MixedMaterial` does; mode 4 is the clay, sand,
 //! gravel and grass choice of the beach terrains, with rows in that order; mode 5 picks the first row whose noise
 //! exceeds its threshold, as the rock, stone mix and netherlike terrains do; mode 6 picks one of the layers of the
-//! mesa terrain by the surface height shifted by two dimensional noise.
+//! mesa terrain by the surface height shifted by two dimensional noise; mode 7 picks the first row whose noise reaches
+//! its threshold at or below its highest level, as the resources terrain does, with rows of 32 bytes.
 use crate::noise::PerlinNoise;
 
 pub const HEADER: usize = 96;
@@ -97,15 +98,33 @@ impl<'a> Field<'a> {
             int(data, 20),
             int(data, 28),
         );
-        if !matches!(mode, 2..=6)
+        if !matches!(mode, 2..=7)
             || !(2..=256).contains(&rows)
             || !(0..=1).contains(&repeat)
             || !(0..=10).contains(&octaves)
-            || data.len() != HEADER + rows as usize * 16
+            || data.len() != HEADER + rows as usize * row_size(mode)
         {
             return None;
         }
-        if mode == 6 {
+        if mode == 7 {
+            // Each row but the last has its noise's seed offset at 0, blob size at 8, threshold at 12, highest level
+            // at 16 and flags at 20 (1: the threshold rises with the square of the height, as for lava); every row
+            // has its colour at 24
+            if !(2..=16).contains(&rows)
+                || count != 0
+                || repeat != 0
+                || octaves != 0
+                || (0..rows as usize - 1).any(|row| {
+                    let p = HEADER + row * 32;
+                    let blob = float(data, p + 8);
+                    !(blob.is_finite() && blob > 0.0)
+                        || !float(data, p + 12).is_finite()
+                        || !(0..=1).contains(&int(data, p + 20))
+                })
+            {
+                return None;
+            }
+        } else if mode == 6 {
             // One noise with its seed offset at 32, sampled at the four blob sizes at 56, 60, 64 and 68; a row per
             // layer
             if count != 0
@@ -200,7 +219,12 @@ impl<'a> Field<'a> {
         if !maximum_coordinate.is_finite() || maximum_coordinate < 0.0 {
             return false;
         }
-        if self.mode == 6 {
+        if self.mode == 7 {
+            (0..self.rows - 1).all(|row| {
+                maximum_coordinate / float(self.data, HEADER + row * 32 + 8) as f64
+                    <= (1_u64 << 30) as f64
+            })
+        } else if self.mode == 6 {
             (0..4).all(|index| {
                 maximum_coordinate / float(self.data, 56 + index * 4) as f64 <= (1_u64 << 30) as f64
             })
@@ -228,7 +252,9 @@ impl<'a> Field<'a> {
         }
     }
     pub fn noise_count(&self) -> usize {
-        if self.mode == 6 {
+        if self.mode == 7 {
+            self.rows - 1
+        } else if self.mode == 6 {
             1
         } else if self.mode == 5 {
             self.rows - 1
@@ -250,6 +276,14 @@ impl<'a> Field<'a> {
             worker.noises = (0..count).map(|_| PerlinNoise::new(0)).collect();
         }
         worker.seed = seed;
+        if self.mode == 7 {
+            for (row, noise) in worker.noises.iter_mut().enumerate() {
+                let p = HEADER + row * 32;
+                let offset = i64::from_le_bytes(self.data[p..p + 8].try_into().unwrap());
+                noise.set_seed(seed.wrapping_add(offset));
+            }
+            return;
+        }
         if matches!(self.mode, 4..=6) {
             for (index, noise) in worker.noises.iter_mut().enumerate() {
                 let offset = i64::from_le_bytes(
@@ -290,6 +324,11 @@ impl<'a> Field<'a> {
             return int(
                 self.data,
                 HEADER + self.mesa_row(worker, x, y, surface) * 16 + 8,
+            );
+        } else if self.mode == 7 {
+            return int(
+                self.data,
+                HEADER + self.leveled_row(worker, x, y, round(surface)) * 32 + 24,
             );
         }
         if self.mode == 2 {
@@ -357,6 +396,31 @@ impl<'a> Field<'a> {
     }
 }
 impl Field<'_> {
+    /// The first row of a mode 7 model whose noise reaches its threshold at a block at or below its highest level, or
+    /// the last row, in the Java order of operations.
+    fn leveled_row(&self, worker: &Workspace, x: i32, y: i32, z: i32) -> usize {
+        for (row, noise) in worker.noises.iter().enumerate() {
+            let p = HEADER + row * 32;
+            if z > int(self.data, p + 16) {
+                continue;
+            }
+            let blob = float(self.data, p + 8);
+            let mut threshold = float(self.data, p + 12);
+            if int(self.data, p + 20) & 1 != 0 {
+                threshold += z.wrapping_mul(z) as f32 / 65536.0;
+            }
+            let value = noise.get_perlin_noise_3d(
+                (x as f32 / blob) as f64,
+                (y as f32 / blob) as f64,
+                (z as f32 / blob) as f64,
+            );
+            if value >= threshold {
+                return row;
+            }
+        }
+        self.rows - 1
+    }
+
     /// The layer of the mesa terrain at a position, in the Java order of float operations: the surface height plus
     /// eight times the noise at four scales, truncated and wrapped around the layers.
     fn mesa_row(&self, worker: &Workspace, x: i32, y: i32, surface: f32) -> usize {
@@ -417,6 +481,15 @@ impl Field<'_> {
         } else {
             3
         }
+    }
+}
+
+/// The size of a row of a model of the given mode.
+fn row_size(mode: i32) -> usize {
+    if mode == 7 {
+        32
+    } else {
+        16
     }
 }
 
@@ -729,6 +802,83 @@ mod tests {
         let mut malformed = data.clone();
         malformed[64..68].copy_from_slice(&0.0_f32.to_le_bytes());
         assert!(Field::read(&malformed).is_none());
+    }
+    #[test]
+    fn leveled_rows_respect_their_levels_and_the_rising_lava_threshold() {
+        // Three noises: one everywhere, one up to level 20, one with a threshold that rises with the height
+        let rows = [
+            (81_779_663_i64, 4.099_f32, 0.3_f32, i32::MAX, 0),
+            (193_567_846, 16.411, 0.1, 20, 0),
+            (62_452_072, 4.099, -0.2, 40, 1),
+        ];
+        let mut data = vec![0; HEADER + 4 * 32];
+        for (p, v) in [
+            (0, 0x31464d57),
+            (4, 1),
+            (8, 7),
+            (12, 4),
+            (72, (HEADER + 4 * 32) as i32),
+        ] {
+            data[p..p + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        for (row, &(offset, blob, threshold, level, flags)) in rows.iter().enumerate() {
+            let p = HEADER + row * 32;
+            data[p..p + 8].copy_from_slice(&offset.to_le_bytes());
+            data[p + 8..p + 12].copy_from_slice(&blob.to_le_bytes());
+            data[p + 12..p + 16].copy_from_slice(&threshold.to_le_bytes());
+            data[p + 16..p + 20].copy_from_slice(&level.to_le_bytes());
+            data[p + 20..p + 24].copy_from_slice(&(flags as i32).to_le_bytes());
+        }
+        for row in 0..4 {
+            let p = HEADER + row * 32 + 24;
+            data[p..p + 4].copy_from_slice(&(0x300 + row as i32).to_le_bytes());
+        }
+        let field = Field::read(&data).expect("valid leveled model");
+        assert_eq!(field.noise_count(), 3);
+        let seed = 9_i64;
+        let mut worker = Workspace::default();
+        field.prepare(seed, &mut worker);
+        let noises: Vec<_> = rows
+            .iter()
+            .map(|row| PerlinNoise::new(seed + row.0))
+            .collect();
+        let mut seen = [false; 4];
+        for x in (-400..400).step_by(17) {
+            for y in (-300..300).step_by(23) {
+                for z in [-30, 0, 15, 20, 21, 39, 40, 41, 90] {
+                    let mut expected = 3;
+                    for (row, &(_, blob, threshold, level, flags)) in rows.iter().enumerate() {
+                        if z > level {
+                            continue;
+                        }
+                        let threshold = if flags == 1 {
+                            threshold + (z * z) as f32 / 65536.0
+                        } else {
+                            threshold
+                        };
+                        let value = noises[row].get_perlin_noise_3d(
+                            (x as f32 / blob) as f64,
+                            (y as f32 / blob) as f64,
+                            (z as f32 / blob) as f64,
+                        );
+                        if value >= threshold {
+                            expected = row;
+                            break;
+                        }
+                    }
+                    seen[expected] = true;
+                    assert_eq!(
+                        field.colour(&worker, x, y, z as f32, z, false),
+                        0x300 + expected as i32
+                    );
+                }
+            }
+        }
+        assert_eq!(seen, [true; 4], "the samples should reach every row");
+        let mut malformed = data.clone();
+        malformed[HEADER + 20..HEADER + 24].copy_from_slice(&2_i32.to_le_bytes());
+        assert!(Field::read(&malformed).is_none());
+        assert!(Field::read(&data[..data.len() - 16]).is_none());
     }
     #[test]
     fn malformed_beach_models_are_rejected() {
