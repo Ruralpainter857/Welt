@@ -30,7 +30,7 @@ public class TileUndoSnapshotTest {
         try {
             write(tile, minHeight, 17);
             Object heightBuffer = maxHeight - minHeight > 256 ? tile.tallHeights : tile.heightMap;
-            Object waterBuffer = maxHeight - minHeight > 256 ? tile.tallWaterLevel : tile.waterLevel;
+            Object waterBuffer = maxHeight - minHeight > 256 ? tile.tallWater : tile.waterLevel;
             TileSnapshot snapshot = new TileSnapshot(tile, undo.getSnapshot());
             undo.savePoint();
             if (!lazy) {
@@ -40,7 +40,7 @@ public class TileUndoSnapshotTest {
             check(tile, minHeight, 93);
             check(snapshot, minHeight, 17);
             assertSame(heightBuffer, maxHeight - minHeight > 256 ? snapshot.tallHeights : snapshot.heightMap);
-            assertSame(waterBuffer, maxHeight - minHeight > 256 ? snapshot.tallWaterLevel : snapshot.waterLevel);
+            assertSame(waterBuffer, maxHeight - minHeight > 256 ? snapshot.tallWater : snapshot.waterLevel);
             assertTrue(undo.undo());
             check(tile, minHeight, 17);
             check(snapshot, minHeight, 17);

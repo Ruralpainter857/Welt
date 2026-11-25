@@ -40,7 +40,7 @@ final class TileHistoryStorage {
     }
 
     /**
-     * Wrap a grid array (short[], int[] or byte[] of one value per cell, or an {@link IntGrid}) for the undo manager.
+     * Wrap a grid array (short[], int[] or byte[] of one value per cell, or a {@link NativeGrid}) for the undo manager.
      */
     static Object wrapGrid(Object array, boolean shared) {
         return ENABLED ? new GridVersion(array, ! shared, null) : array;
@@ -241,6 +241,8 @@ final class TileHistoryStorage {
     static int cell(Object array, int index) {
         if (array instanceof IntGrid grid) {
             return grid.get(index);
+        } else if (array instanceof ShortGrid grid) {
+            return grid.get(index) & 0xffff;
         } else if (array instanceof int[] ints) {
             return ints[index];
         } else if (array instanceof short[] shorts) {
@@ -252,11 +254,11 @@ final class TileHistoryStorage {
 
     static final class GridVersion implements org.pepsoft.util.undo.Cloneable<GridVersion> {
         GridVersion(Object array, boolean owned, GridVersion parent) {
-            this(array, owned, parent, array instanceof IntGrid);
+            this(array, owned, parent, array instanceof NativeGrid);
         }
 
         /**
-         * @param grid Whether the tile keeps this buffer in an {@link IntGrid}, which the version then hands out, while
+         * @param grid Whether the tile keeps this buffer in a {@link NativeGrid}, which the version then hands out, while
          *     its history is kept in arrays like that of any other buffer.
          */
         GridVersion(Object array, boolean owned, GridVersion parent, boolean grid) {
@@ -283,7 +285,13 @@ final class TileHistoryStorage {
 
         /** The cells of the history in the form the tile keeps them in. */
         private Object handedOut(Object cells) {
-            return (grid && (cells instanceof int[] ints)) ? IntGrid.of(ints) : cells;
+            if (grid && (cells instanceof int[] ints)) {
+                return IntGrid.of(ints);
+            } else if (grid && (cells instanceof short[] shorts)) {
+                return ShortGrid.of(shorts);
+            } else {
+                return cells;
+            }
         }
 
         /**
@@ -917,13 +925,21 @@ final class TileHistoryStorage {
             return array;
         }
 
-        /** The cells of a grid buffer as an array: the array itself, or a copy of the cells of an {@link IntGrid}. */
+        /** The cells of a grid buffer as an array: the array itself, or a copy of the cells of a {@link NativeGrid}. */
         static Object plain(Object cells) {
-            return (cells instanceof IntGrid grid) ? grid.toArray() : cells;
+            if (cells instanceof IntGrid grid) {
+                return grid.toArray();
+            } else if (cells instanceof ShortGrid grid) {
+                return grid.toArray();
+            } else {
+                return cells;
+            }
         }
 
         static Object copy(Object array) {
             if (array instanceof IntGrid grid) {
+                return grid.duplicate();
+            } else if (array instanceof ShortGrid grid) {
                 return grid.duplicate();
             } else if (array instanceof short[] values) {
                 return values.clone();
@@ -991,6 +1007,8 @@ final class TileHistoryStorage {
         static int byteSize(Object array) {
             if (array instanceof IntGrid) {
                 return IntGrid.CELLS * 4;
+            } else if (array instanceof ShortGrid) {
+                return ShortGrid.CELLS * 2;
             } else if (array instanceof short[] values) {
                 return values.length * 2;
             } else if (array instanceof int[] values) {
@@ -1001,8 +1019,8 @@ final class TileHistoryStorage {
         }
 
         static int length(Object array) {
-            if (array instanceof IntGrid) {
-                return IntGrid.CELLS;
+            if (array instanceof NativeGrid) {
+                return NativeGrid.CELLS;
             } else if (array instanceof short[] values) {
                 return values.length;
             } else if (array instanceof byte[] values) {

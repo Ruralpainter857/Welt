@@ -92,7 +92,7 @@ public final class FluidBrushAccess {
 
     // ABI WLFB v1: a 64 byte header, X-major strengths, row-major water, and the lava of the whole tile
     static Scratch edit(int x, int y, int width, int height, float[] strengths, int offset, int stride,
-                        int rawLevel, boolean reset, byte[] water, short[] tallWater, BitSet lava) {
+                        int rawLevel, boolean reset, byte[] water, ShortGrid tallWater, BitSet lava) {
         Scratch scratch = BUFFER.get(); ByteBuffer buffer = scratch.buffer;
         int bits = tallWater != null ? 16 : 8, waterOffset = 64 + width * height * 4;
         int lavaOffset = waterOffset + width * height * bits / 8;
@@ -105,7 +105,7 @@ public final class FluidBrushAccess {
         for (int dx = 0; dx < width; dx++) scratch.strengths.put(strengths, offset + dx * stride, height);
         if (tallWater != null) {
             scratch.shorts.clear().position(waterOffset / 2);
-            for (int dy = 0; dy < height; dy++) scratch.shorts.put(tallWater, x + ((y + dy) << TILE_SIZE_BITS), width);
+            tallWater.copyRegionTo(scratch.shorts, x, y, width, height);
         } else {
             buffer.position(waterOffset);
             for (int dy = 0; dy < height; dy++) buffer.put(water, x + ((y + dy) << TILE_SIZE_BITS), width);
@@ -130,11 +130,11 @@ public final class FluidBrushAccess {
         final ShortBuffer shorts = buffer.asShortBuffer();
         float[] sampledStrengths;
 
-        void copyWater(int x, int y, int width, int height, byte[] water, short[] tallWater) {
+        void copyWater(int x, int y, int width, int height, byte[] water, ShortGrid tallWater) {
             int offset = buffer.getInt(44);
             if (tallWater != null) {
                 shorts.clear().position(offset / 2);
-                for (int dy = 0; dy < height; dy++) shorts.get(tallWater, x + ((y + dy) << TILE_SIZE_BITS), width);
+                tallWater.copyRegionFrom(shorts, x, y, width, height);
             } else {
                 buffer.position(offset);
                 for (int dy = 0; dy < height; dy++) buffer.get(water, x + ((y + dy) << TILE_SIZE_BITS), width);

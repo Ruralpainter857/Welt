@@ -298,13 +298,13 @@ public class TileUniformTerrainMemoryTest {
         second.register(undoManager);
         undoManager.armSavePoint();
         assertSame(first.tallHeights, second.tallHeights);
-        assertSame(first.tallWaterLevel, second.tallWaterLevel);
+        assertSame(first.tallWater, second.tallWater);
 
         first.setHeight(3, 5, 73.0f);
         first.setWaterLevel(3, 5, 81);
 
         assertNotSame(first.tallHeights, second.tallHeights);
-        assertNotSame(first.tallWaterLevel, second.tallWaterLevel);
+        assertNotSame(first.tallWater, second.tallWater);
         assertEquals(73.0f, first.getHeight(3, 5), 0.0f);
         assertEquals(0.0f, second.getHeight(3, 5), 0.0f);
         assertEquals(81, first.getWaterLevel(3, 5));
@@ -329,11 +329,11 @@ public class TileUniformTerrainMemoryTest {
         final int[] integerHeights = new int[heights.length];
         initializeGeneratedTile(first, heights, integerHeights, 0);
         initializeGeneratedTile(second, heights, integerHeights, 0);
-        assertSame(first.tallWaterLevel, second.tallWaterLevel);
+        assertSame(first.tallWater, second.tallWater);
 
         undoManager.armSavePoint();
         first.setWaterLevel(11, 13, 37);
-        assertNotSame(first.tallWaterLevel, second.tallWaterLevel);
+        assertNotSame(first.tallWater, second.tallWater);
         assertEquals(0, second.getWaterLevel(11, 13));
         assertTrue(undoManager.undo());
         assertEquals(0, first.getWaterLevel(11, 13));
@@ -429,7 +429,7 @@ public class TileUniformTerrainMemoryTest {
             loaded = (Tile[]) input.readObject();
         }
         assertSame(loaded[0].tallHeights, loaded[1].tallHeights);
-        assertSame(loaded[0].tallWaterLevel, loaded[1].tallWaterLevel);
+        assertSame(loaded[0].tallWater, loaded[1].tallWater);
 
         loaded[0].setHeight(4, 5, 37.0f);
         loaded[0].setWaterLevel(4, 5, 51);

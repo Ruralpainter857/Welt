@@ -83,7 +83,7 @@ final class TileRotationAccess {
         descriptor(buffer, 2, 128, tall ? 16 : 8, offset);
         buffer.position(offset);
         if (tall) {
-            buffer.asShortBuffer().put(source.tallWaterLevel);
+            source.tallWater.copyTo(buffer.asShortBuffer());
         } else {
             buffer.put(source.waterLevel);
         }
@@ -127,8 +127,8 @@ final class TileRotationAccess {
         target.terrain = new byte[CELLS];
         buffer.get(target.terrain);
         if (tall) {
-            target.tallWaterLevel = new short[CELLS];
-            buffer.asShortBuffer().get(target.tallWaterLevel);
+            target.tallWater = ShortGrid.zeroed();
+            target.tallWater.copyFrom(buffer.asShortBuffer());
             buffer.position(buffer.position() + CELLS * 2);
         } else {
             target.waterLevel = new byte[CELLS];

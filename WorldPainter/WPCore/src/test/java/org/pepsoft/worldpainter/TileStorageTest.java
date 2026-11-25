@@ -781,7 +781,7 @@ public class TileStorageTest {
         assertArrayEquals((expected.tallHeights != null) ? expected.tallHeights.toArray() : null, (actual.tallHeights != null) ? actual.tallHeights.toArray() : null);
         assertArrayEquals(expected.terrain, actual.terrain);
         assertArrayEquals(expected.waterLevel, actual.waterLevel);
-        assertArrayEquals(expected.tallWaterLevel, actual.tallWaterLevel);
+        assertArrayEquals((expected.tallWater != null) ? expected.tallWater.toArray() : null, (actual.tallWater != null) ? actual.tallWater.toArray() : null);
         assertEquals(expected.bitLayerData, actual.bitLayerData);
         assertEquals(expected.layerData.keySet(), actual.layerData.keySet());
         for (Map.Entry<org.pepsoft.worldpainter.layers.Layer, byte[]> entry: expected.layerData.entrySet()) {

@@ -25,8 +25,8 @@ public class TallWaterStorageTest {
     }
     private static void restore(String key,String value){if(value==null)System.clearProperty(key);else System.setProperty(key,value);}
     private static HeightMapTileFactory factory(){return new HeightMapTileFactory(197,new ConstantHeightMap(75),-64,320,false,SimpleTheme.createDefault(Terrain.GRASS,-64,320,62,true,true));}
-    private static short[] water(Tile tile) throws Exception {
-        tile.getWaterLevel(0,0);Field field=Tile.class.getDeclaredField("tallWaterLevel");field.setAccessible(true);return(short[])field.get(tile);
+    private static ShortGrid water(Tile tile) throws Exception {
+        tile.getWaterLevel(0,0);Field field=Tile.class.getDeclaredField("tallWater");field.setAccessible(true);return(ShortGrid)field.get(tile);
     }
     private static Tile initialised(int x,int waterLevel,int maxHeight) {
         Tile tile=new Tile(x,0,-64,maxHeight);float[] heights=new float[16384];Arrays.fill(heights,75);
@@ -88,17 +88,18 @@ public class TallWaterStorageTest {
     }
 
     @Test public void evictedLivePlanesRemainReadOnlyAndNonuniformCandidatesStayPrivate() {
-        UniformShortPlaneCache cache=new UniformShortPlaneCache(new short[8],2);
-        short[] old=cache.uniform((short)1);cache.uniform((short)2);cache.uniform((short)3);
+        UniformShortPlaneCache cache=new UniformShortPlaneCache(ShortGrid.zeroed(),2);
+        ShortGrid old=cache.uniform((short)1);cache.uniform((short)2);cache.uniform((short)3);
         assertTrue(cache.isShared(old));assertNotSame(old,cache.uniform((short)1));
-        short[] varying={1,1,1,1,1,1,1,2};assertSame(varying,cache.intern(varying));assertFalse(cache.isShared(varying));
-        assertSame(cache.uniform((short)-1),cache.intern(new short[]{-1,-1,-1,-1,-1,-1,-1,-1}));
+        ShortGrid varying=ShortGrid.filled((short)1);varying.set(ShortGrid.CELLS-1,(short)2);
+        assertSame(varying,cache.intern(varying));assertFalse(cache.isShared(varying));
+        assertSame(cache.uniform((short)-1),cache.intern(ShortGrid.filled((short)-1)));
     }
 
     @Test public void customTileSubclassesRetainPrivateNonzeroBuffers() throws Exception {
         Tile a=new PluginTile(0),b=new PluginTile(1);float[] heights=new float[16384];Arrays.fill(heights,75);
         for(Tile tile:new Tile[]{a,b}){tile.inhibitEvents();try{tile.initializeHeightAndWaterLevels(heights,62);}finally{tile.releaseEvents();}}
-        assertNotSame(water(a),water(b));water(a)[0]=100;
+        assertNotSame(water(a),water(b));water(a).set(0,(short)100);
         assertEquals(62,b.getWaterLevel(0,0));
     }
     private static final class PluginTile extends Tile { PluginTile(int x){super(x,0,-64,320);} }

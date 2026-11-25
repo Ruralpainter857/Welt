@@ -54,19 +54,19 @@ public final class LiveTileStorageBenchmark {
             throw new AssertionError("Complete native generation coverage missing");
         }
         Field[] planes = new Field[7];
-        String[] names = {"heightMap","tallHeightMap","waterLevel","tallWaterLevel","terrain","layerData","bitLayerData"};
+        String[] names = {"heightMap","tallHeights","waterLevel","tallWater","terrain","layerData","bitLayerData"};
         for (int i=0;i<planes.length;i++) { planes[i]=Tile.class.getDeclaredField(names[i]); planes[i].setAccessible(true); }
         var seen = new IdentityHashMap<Object,Boolean>();
-        var waters = new IdentityHashMap<short[],Boolean>();
+        var waters = new IdentityHashMap<ShortGrid,Boolean>();
         long payload=0, waterBytes=0, hash=1;
         int uniform=0;
         var tiles = dimension.getTiles().stream().sorted(Comparator.comparingInt(Tile::getX).thenComparingInt(Tile::getY)).toList();
         for (Tile tile:tiles) {
             tile.getWaterLevel(0,0); // Refresh any lazy history view before inspecting backing arrays.
             for (Field plane:planes) payload += TileStorageInfo.retainedBytes(plane.get(tile),seen);
-            short[] water=(short[])planes[3].get(tile);
-            if (waters.put(water,Boolean.TRUE)==null) waterBytes+=16L+2L*water.length;
-            boolean same=true;for(int i=1;i<water.length;i++) if(water[i]!=water[0]) {same=false;break;}
+            ShortGrid water=(ShortGrid)planes[3].get(tile);
+            if (waters.put(water,Boolean.TRUE)==null) waterBytes+=2L*ShortGrid.CELLS;
+            boolean same=water.isUniform(water.get(0));
             if(same) uniform++;
             hash=hash*31+tile.getX();hash=hash*31+tile.getY();
             var layers=tile.getLayers().stream().sorted(Comparator.comparing(Layer::getId)).toList();

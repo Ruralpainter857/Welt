@@ -112,7 +112,7 @@ final class ScalingTileAccess {
                         for (int at = y; at < endY; at++) {
                             final int index = x + at * 128, src = lx + (scratch.ny[at] & 127) * 128;
                             scratch.active[index] = 1;
-                            scratch.water[index] = (tall ? cached.tallWaterLevel[src] & 65535 : cached.waterLevel[src] & 255) + cached.getMinHeight();
+                            scratch.water[index] = (tall ? cached.tallWater.get(src) & 65535 : cached.waterLevel[src] & 255) + cached.getMinHeight();
                             scratch.terrain[index] = cached.terrain[src];
                         }
                     }

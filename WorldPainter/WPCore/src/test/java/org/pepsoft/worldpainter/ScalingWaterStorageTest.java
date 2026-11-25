@@ -45,20 +45,20 @@ public class ScalingWaterStorageTest {
                 System.setProperty("welt.tile.shareTallWater", "true");
                 final Map<Point, Tile> actual = scaleAll(sources, factory, scale);
                 assertEquals(message, expected.keySet(), actual.keySet());
-                final Set<short[]> privatePlanes = Collections.newSetFromMap(new IdentityHashMap<>());
-                final Set<short[]> sharedPlanes = Collections.newSetFromMap(new IdentityHashMap<>());
+                final Set<ShortGrid> privatePlanes = Collections.newSetFromMap(new IdentityHashMap<>());
+                final Set<ShortGrid> sharedPlanes = Collections.newSetFromMap(new IdentityHashMap<>());
                 for (Point point : expected.keySet()) {
                     final Tile wanted = expected.get(point), tile = actual.get(point);
                     assertTile(wanted, tile, message + " tile " + point);
                     assertArrayEquals(message + " serialized " + point, serialize(wanted), serialize(tile));
-                    privatePlanes.add(wanted.tallWaterLevel);
-                    sharedPlanes.add(tile.tallWaterLevel);
+                    privatePlanes.add(wanted.tallWater);
+                    sharedPlanes.add(tile.tallWater);
                 }
                 assertEquals(message, expected.size(), privatePlanes.size());
                 assertTrue(message + " uniform planes are shared", sharedPlanes.size() < actual.size());
                 // The painted lake keeps a private plane with its exact samples
                 final Tile lake = actual.get(new Point(0, 0));
-                assertFalse(message, isUniform(lake.tallWaterLevel));
+                assertFalse(message, isUniform(lake.tallWater));
                 for (Map.Entry<Point, byte[]> entry : before.entrySet()) {
                     assertArrayEquals(message + " source " + entry.getKey(), entry.getValue(), serialize(sources.get(entry.getKey())));
                 }
@@ -77,9 +77,9 @@ public class ScalingWaterStorageTest {
         Tile first = null, second = null;
         for (Tile tile : dimension.getTiles()) {
             tile.ensureAllReadable();
-            if (!isUniform(tile.tallWaterLevel)) continue;
+            if (!isUniform(tile.tallWater)) continue;
             if (first == null) first = tile;
-            else if (tile.tallWaterLevel == first.tallWaterLevel) { second = tile; break; }
+            else if (tile.tallWater == first.tallWater) { second = tile; break; }
         }
         assertNotNull("two scaled tiles share a uniform water plane", second);
         final UndoManager undo = new UndoManager(8);
@@ -140,9 +140,8 @@ public class ScalingWaterStorageTest {
         return snapshot;
     }
 
-    private static boolean isUniform(short[] plane) {
-        for (short value : plane) if (value != plane[0]) return false;
-        return true;
+    private static boolean isUniform(ShortGrid plane) {
+        return plane.isUniform(plane.get(0));
     }
 
     private static byte[] serialize(Tile tile) throws Exception {
@@ -160,7 +159,7 @@ public class ScalingWaterStorageTest {
         assertArrayEquals(message + " tall height", (expected.tallHeights != null) ? expected.tallHeights.toArray() : null, (actual.tallHeights != null) ? actual.tallHeights.toArray() : null);
         assertArrayEquals(message + " terrain", expected.terrain, actual.terrain);
         assertArrayEquals(message + " water", expected.waterLevel, actual.waterLevel);
-        assertArrayEquals(message + " tall water", expected.tallWaterLevel, actual.tallWaterLevel);
+        assertArrayEquals(message + " tall water", (expected.tallWater != null) ? expected.tallWater.toArray() : null, (actual.tallWater != null) ? actual.tallWater.toArray() : null);
         assertEquals(message + " bit layers", expected.bitLayerData, actual.bitLayerData);
         assertEquals(message + " layer keys", expected.layerData.keySet(), actual.layerData.keySet());
         for (Layer layer : expected.layerData.keySet()) {

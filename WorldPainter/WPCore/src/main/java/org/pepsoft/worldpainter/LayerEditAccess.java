@@ -37,11 +37,10 @@ final class LayerEditAccess {
         return NativeSlices.editLayerPlanes(buffer) ? buffer : null;
     }
 
-    static void copyFluidWater(ByteBuffer buffer, short[] destination) {
+    static void copyFluidWater(ByteBuffer buffer, ShortGrid destination) {
         FluidScratch scratch = FLUID_BUFFER.get();
         if (buffer != scratch.buffer) throw new IllegalArgumentException("Unexpected fluid buffer");
-        scratch.water.clear().limit(destination.length);
-        scratch.water.get(destination);
+        destination.copyFrom(scratch.water);
     }
 
     private static final class FluidScratch {
