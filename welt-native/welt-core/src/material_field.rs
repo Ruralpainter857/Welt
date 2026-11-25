@@ -98,7 +98,7 @@ impl<'a> Field<'a> {
             int(data, 20),
             int(data, 28),
         );
-        if !matches!(mode, 2..=7)
+        if !matches!(mode, 2..=8)
             || !(2..=256).contains(&rows)
             || !(0..=1).contains(&repeat)
             || !(0..=10).contains(&octaves)
@@ -106,7 +106,15 @@ impl<'a> Field<'a> {
         {
             return None;
         }
-        if mode == 7 {
+        if mode == 8 {
+            // A material per block drawn from a hash of its position, the rows repeated by their occurrences
+            if octaves != 0
+                || !(1..=1_000_000).contains(&count)
+                || !occurrences_add_up(data, rows as usize, count)
+            {
+                return None;
+            }
+        } else if mode == 7 {
             // Each row but the last has its noise's seed offset at 0, blob size at 8, threshold at 12, highest level
             // at 16 and flags at 20 (1: the threshold rises with the square of the height, as for lava); every row
             // has its colour at 24
@@ -219,7 +227,9 @@ impl<'a> Field<'a> {
         if !maximum_coordinate.is_finite() || maximum_coordinate < 0.0 {
             return false;
         }
-        if self.mode == 7 {
+        if self.mode == 8 {
+            true
+        } else if self.mode == 7 {
             (0..self.rows - 1).all(|row| {
                 maximum_coordinate / float(self.data, HEADER + row * 32 + 8) as f64
                     <= (1_u64 << 30) as f64
@@ -252,7 +262,9 @@ impl<'a> Field<'a> {
         }
     }
     pub fn noise_count(&self) -> usize {
-        if self.mode == 7 {
+        if self.mode == 8 {
+            0
+        } else if self.mode == 7 {
             self.rows - 1
         } else if self.mode == 6 {
             1
@@ -276,6 +288,9 @@ impl<'a> Field<'a> {
             worker.noises = (0..count).map(|_| PerlinNoise::new(0)).collect();
         }
         worker.seed = seed;
+        if self.mode == 8 {
+            return;
+        }
         if self.mode == 7 {
             for (row, noise) in worker.noises.iter_mut().enumerate() {
                 let p = HEADER + row * 32;
@@ -313,7 +328,9 @@ impl<'a> Field<'a> {
         height: i32,
         relative_layers: bool,
     ) -> i32 {
-        if self.mode == 4 {
+        if self.mode == 8 {
+            return self.noise_colour(worker.seed, x, y, surface.floor() as i32);
+        } else if self.mode == 4 {
             return int(
                 self.data,
                 HEADER + self.beach_row(worker, x, y, round(surface)) * 16 + 8,
@@ -396,6 +413,21 @@ impl<'a> Field<'a> {
     }
 }
 impl Field<'_> {
+    /// The colour of a mode 8 model at a block: the row of the material Java's `MixedMaterial.noiseIndex` draws for
+    /// it, counting each row as many times as it occurs.
+    fn noise_colour(&self, seed: i64, x: i32, y: i32, z: i32) -> i32 {
+        let mut index = noise_index(seed, x, y, z, self.count);
+        for row in 0..self.rows {
+            let at = HEADER + row * 16;
+            let occurrence = int(self.data, at + 12);
+            if index < occurrence {
+                return int(self.data, at + 8);
+            }
+            index -= occurrence;
+        }
+        unreachable!("the occurrences add up to the count")
+    }
+
     /// The first row of a mode 7 model whose noise reaches its threshold at a block at or below its highest level, or
     /// the last row, in the Java order of operations.
     fn leveled_row(&self, worker: &Workspace, x: i32, y: i32, z: i32) -> usize {
@@ -482,6 +514,31 @@ impl Field<'_> {
             3
         }
     }
+}
+
+/// Whether the occurrences of the rows, at 12 in each row, are all positive and add up to `count`.
+fn occurrences_add_up(data: &[u8], rows: usize, count: i32) -> bool {
+    let mut total = 0_i64;
+    for row in 0..rows {
+        let occurrence = int(data, HEADER + row * 16 + 12);
+        if occurrence <= 0 {
+            return false;
+        }
+        total += i64::from(occurrence);
+    }
+    total == i64::from(count)
+}
+
+/// Java's `MixedMaterial.noiseIndex`: the material of a block drawn from a hash of its position, from 0 to `count`
+/// exclusive.
+fn noise_index(seed: i64, x: i32, y: i32, z: i32, count: i32) -> i32 {
+    let mut hash = seed
+        ^ i64::from(x).wrapping_mul(0x9E37_79B9_7F4A_7C15_u64 as i64)
+        ^ i64::from(y).wrapping_mul(0xC2B2_AE3D_27D4_EB4F_u64 as i64)
+        ^ i64::from(z).wrapping_mul(0x1656_67B1_9E37_79F9_u64 as i64);
+    hash = (hash ^ ((hash as u64) >> 33) as i64).wrapping_mul(0xFF51_AFD7_ED55_8CCD_u64 as i64);
+    hash = (hash ^ ((hash as u64) >> 33) as i64).wrapping_mul(0xC4CE_B9FE_1A85_EC53_u64 as i64);
+    (hash ^ ((hash as u64) >> 33) as i64).rem_euclid(i64::from(count)) as i32
 }
 
 /// The size of a row of a model of the given mode.

@@ -246,7 +246,7 @@ public final class TileRenderer {
 //        synchronized (tile) {
 
         final int tileX = tile.getX(), tileY = tile.getY();
-        final boolean viewportCandidate = colourScheme == ColourScheme.DEFAULT && !hiddenLayers.contains(TERRAIN_AS_LAYER)
+        final boolean viewportCandidate = !hiddenLayers.contains(TERRAIN_AS_LAYER)
                 && isNativeViewportEnabled() && NativeLoader.areSlicesAvailable();
         // An intersection is rendered natively when it can be described to the WVR frame; otherwise Java renders it
         ViewportRenderAccess.Intersection intersection = null;
@@ -294,7 +294,7 @@ public final class TileRenderer {
             renderers[i] = getRenderer(layers[i]);
         }
         if ((zoom == 0 || compactViewport) && !hideTerrain && nativeIntersection && viewportCandidate) {
-            if (viewportRenderAccess == null) viewportRenderAccess = new ViewportRenderAccess(platform);
+            if (viewportRenderAccess == null) viewportRenderAccess = new ViewportRenderAccess(platform, colourScheme);
             if (viewportRenderAccess.render(tile, tileProvider, layers, renderers, floatHeightCache, intHeightCache, intFluidHeightCache,
                     terrainOrdinalCache, contourLines, contourSeparation, lightOrigin.ordinal(), hideFluids, bottomless,
                     _void, notAllBlocksPresent, !hideFluids && tileLayers.contains(FloodWithLava.INSTANCE),

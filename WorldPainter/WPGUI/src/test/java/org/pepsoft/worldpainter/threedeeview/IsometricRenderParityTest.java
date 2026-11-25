@@ -72,14 +72,15 @@ public class IsometricRenderParityTest {
             }
         } finally { for (int i = 0; i < saved.length; i++) Terrain.setCustomMaterial(i, saved[i]); }
     }
-    @Test public void customColourSchemesKeepJavaCallbacksAndExactPixels() {
+    @Test public void customColourSchemesAreRasterisedNativelyWithExactPixels() {
         Dimension dimension = IsometricSceneBenchmark.scene(); Tile tile = dimension.getTile(-1,-1);
         ColourScheme custom = material -> ColourScheme.DEFAULT.getColour(material) ^ 0x000f0f0f;
         var java = new Tile3DRenderer(dimension, custom, new CustomBiomeManager(), 3, Tile3DRenderer.LayerVisibilityMode.SURFACE, Collections.emptySet());
         var rust = new Tile3DRenderer(dimension, custom, new CustomBiomeManager(), 3, Tile3DRenderer.LayerVisibilityMode.SURFACE, Collections.emptySet());
         select(false); BufferedImage expected = java.render(tile);
         select(true); long before = IsometricRenderAccess.completedTiles(); BufferedImage actual = rust.render(tile);
-        assertEquals(0, IsometricRenderAccess.completedTiles() - before); compare(expected, actual, "custom colour scheme fallback");
+        // Every colour comes from the scheme of the renderer, as in Java, so the editor's own scheme is drawn natively
+        assertEquals(1, IsometricRenderAccess.completedTiles() - before); compare(expected, actual, "custom colour scheme");
     }
     @Test public void customTilesAndNeighbourHeightCallbacksRetainTheCompleteJavaPath() {
         Dimension dimension = IsometricSceneBenchmark.scene();

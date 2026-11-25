@@ -50,7 +50,7 @@ public class NoiseTerrainViewportParityTest {
 
     /** Four tiles of the noise terrains next to a plain one, dry, over a wide range of heights including below zero. */
     @SuppressWarnings("deprecation") // Terrain.SNOW, still found in old worlds
-    private static Dimension fixture() {
+    static Dimension fixture() {
         final Platform platform = DefaultPlugin.JAVA_ANVIL_1_19;
         final TileFactory factory = TileFactoryFactory.createFlatTileFactory(17L, Terrain.GRASS, platform.minZ,
                 platform.standardMaxHeight, 62, 62, false, false);

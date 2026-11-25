@@ -68,13 +68,19 @@ final class ViewportRenderAccess {
     private long mesaModelSeed;
     private byte[] sampledTerrains = new byte[0];
     private final Platform platform;
+    /** The colour scheme of the renderer, from which every colour of a material is taken. */
+    private final ColourScheme colourScheme;
+    /** The noise models of the stock terrains in the colours of {@link #colourScheme}, by terrain ordinal. */
+    private final byte[][] noiseModels;
     private ByteBuffer data;
     private final boolean[] usedBiomes = new boolean[256];
     long completed;
     private boolean boundedSurfaceHeights;
 
-    ViewportRenderAccess(Platform platform) {
+    ViewportRenderAccess(Platform platform, ColourScheme colourScheme) {
         this.platform = platform;
+        this.colourScheme = colourScheme;
+        noiseModels = (colourScheme == ColourScheme.DEFAULT) ? DEFAULT_NOISE_MODELS : noiseModels(colourScheme);
     }
     /** Plan a terrain ordinal met in the current tile; each one is planned once per tile. */
     private boolean planTerrainOnce(int i) {
@@ -102,7 +108,7 @@ final class ViewportRenderAccess {
             } else if (material != null && material.getMode() == MixedMaterial.Mode.SIMPLE && single != null && boundedSurfaceHeights) {
                 // Rounded surface heights cannot trigger the helper's AIR branch
                 // in this bounded range, so the single material has a fixed colour.
-                colours[i] = ColourScheme.DEFAULT.getColour(single);
+                colours[i] = colourScheme.getColour(single);
                 planned[i] = 1;
             } else if (material != null && boundedSurfaceHeights && material.viewportModelBytes() > 0) {
                 mixtures[i] = material; colours[i] = 0; planned[i] = 1;
@@ -123,51 +129,56 @@ final class ViewportRenderAccess {
             supported |= TERRAINS[i] == Terrain.GRASS_PATH;
             // The stock float material method rounds the same height as the render
             // snapshot, so the displayed surface uses its constant top material.
-            if (supported) colours[i] = TERRAINS[i].getColour(0L, 0, 0, 0f, 0, platform, ColourScheme.DEFAULT);
+            if (supported) colours[i] = TERRAINS[i].getColour(0L, 0, 0, 0f, 0, platform, colourScheme);
             planned[i] = (byte) (supported ? 1 : 2);
         }
         return planned[i] == 1;
     }
     /**
      * The WMF1 models of the stock terrains that pick their surface material by noise, by ordinal: the beach terrains
-     * (mode 4) and the terrains that take the first material whose noise exceeds its threshold (mode 5). They only
-     * depend on the default colour scheme and the constants of the terrains.
+     * (mode 4), the terrains that take the first material whose noise exceeds its threshold (mode 5) and the resources
+     * terrain (mode 7), in the colours of a colour scheme. They only depend on that scheme and the constants of the
+     * terrains.
      */
-    private static final byte[][] NOISE_MODELS = new byte[TERRAINS.length][];
-    @SuppressWarnings("deprecation") // Still found in old worlds
-    private static final int SNOW_ON_ROCK = Terrain.SNOW.ordinal();
-    static {
+    private static byte[][] noiseModels(ColourScheme colourScheme) {
+        final byte[][] models = new byte[TERRAINS.length][];
         final byte[] beach = model(4, 4, 0);
         ByteBuffer.wrap(beach).order(ByteOrder.LITTLE_ENDIAN)
                 .putLong(32, Terrain.BEACH_SAND_SEED_OFFSET).putLong(40, Terrain.BEACH_CLAY_SEED_OFFSET)
                 .putFloat(48, Terrain.BEACH_CLAY_CHANCE).putFloat(52, Terrain.BEACH_SAND_CHANCE)
                 .putFloat(56, Terrain.BEACH_GRAVEL_CHANCE).putFloat(60, Constants.SMALL_BLOBS).putFloat(64, Constants.HUGE_BLOBS);
-        rows(beach, new Material[] {Material.CLAY, Material.SAND, Material.GRAVEL, Material.GRASS_BLOCK}, null);
-        NOISE_MODELS[Terrain.BEACHES.ordinal()] = beach;
-        NOISE_MODELS[Terrain.BARE_BEACHES.ordinal()] = beach;
-        NOISE_MODELS[Terrain.ROCK.ordinal()] = cascade(false, new long[] {Terrain.ROCK_STONE_SEED_OFFSET},
+        rows(beach, new Material[] {Material.CLAY, Material.SAND, Material.GRAVEL, Material.GRASS_BLOCK}, null, colourScheme);
+        models[Terrain.BEACHES.ordinal()] = beach;
+        models[Terrain.BARE_BEACHES.ordinal()] = beach;
+        models[Terrain.ROCK.ordinal()] = cascade(false, new long[] {Terrain.ROCK_STONE_SEED_OFFSET},
                 new float[] {Constants.TINY_BLOBS}, new double[] {0},
-                new Material[] {Material.STONE, Material.COBBLESTONE}, null);
+                new Material[] {Material.STONE, Material.COBBLESTONE}, null, colourScheme);
         // The deprecated snow on rock shows the same stone and cobblestone at the surface, from the same noise
-        NOISE_MODELS[SNOW_ON_ROCK] = NOISE_MODELS[Terrain.ROCK.ordinal()];
-        NOISE_MODELS[Terrain.STONE_MIX.ordinal()] = cascade(true,
+        models[SNOW_ON_ROCK] = models[Terrain.ROCK.ordinal()];
+        models[Terrain.STONE_MIX.ordinal()] = cascade(true,
                 new long[] {Terrain.STONE_MIX_GRANITE_SEED_OFFSET, Terrain.STONE_MIX_DIORITE_SEED_OFFSET, Terrain.STONE_MIX_ANDESITE_SEED_OFFSET},
                 new float[] {Constants.SMALL_BLOBS, Constants.SMALL_BLOBS, Constants.SMALL_BLOBS},
                 new double[] {Terrain.GRANITE_CHANCE, Terrain.DIORITE_CHANCE, Terrain.ANDESITE_CHANCE},
                 new Material[] {Material.GRANITE, Material.DIORITE, Material.ANDESITE, Material.STONE},
-                new Material[] {Material.TUFF, Material.DEEPSLATE_X, Material.DEEPSLATE_Z, Material.DEEPSLATE_Y});
-        NOISE_MODELS[Terrain.NETHERLIKE.ordinal()] = cascade(false,
+                new Material[] {Material.TUFF, Material.DEEPSLATE_X, Material.DEEPSLATE_Z, Material.DEEPSLATE_Y}, colourScheme);
+        models[Terrain.NETHERLIKE.ordinal()] = cascade(false,
                 new long[] {Terrain.NETHERLIKE_GLOWSTONE_SEED_OFFSET, Terrain.NETHERLIKE_SOUL_SAND_SEED_OFFSET, Terrain.NETHERLIKE_LAVA_SEED_OFFSET},
                 new float[] {Constants.SMALL_BLOBS, Constants.SMALL_BLOBS, Constants.SMALL_BLOBS}, new double[] {.4, .4, .4},
-                new Material[] {Material.GLOWSTONE, Material.SOUL_SAND, Material.LAVA, Material.NETHERRACK}, null);
-        NOISE_MODELS[Terrain.RESOURCES.ordinal()] = resourcesModel();
+                new Material[] {Material.GLOWSTONE, Material.SOUL_SAND, Material.LAVA, Material.NETHERRACK}, null, colourScheme);
+        models[Terrain.RESOURCES.ordinal()] = resourcesModel(colourScheme);
+        return models;
     }
+
+    @SuppressWarnings("deprecation") // Still found in old worlds
+    private static final int SNOW_ON_ROCK = Terrain.SNOW.ordinal();
+    /** The noise models in the default colour scheme, which most renderers share. */
+    private static final byte[][] DEFAULT_NOISE_MODELS = noiseModels(ColourScheme.DEFAULT);
 
     /**
      * WMF1 mode 7 for {@link Terrain#RESOURCES}: the first deposit whose noise reaches its chance at or below its
      * highest level, in the order the terrain tries them, or stone. Rows are 32 bytes.
      */
-    private static byte[] resourcesModel() {
+    private static byte[] resourcesModel(ColourScheme colourScheme) {
         final Object[][] deposits = {
                 {Terrain.RESOURCES_COAL_SEED_OFFSET, Constants.TINY_BLOBS, Terrain.COAL_CHANCE, Terrain.COAL_LEVEL, Material.COAL},
                 {Terrain.RESOURCES_DIRT_SEED_OFFSET, Constants.SMALL_BLOBS, Terrain.DIRT_CHANCE, Terrain.DIRT_LEVEL, Material.DIRT},
@@ -188,9 +199,9 @@ final class ViewportRenderAccess {
             final int p = 96 + row * 32;
             buffer.putLong(p, (Long) deposit[0]).putFloat(p + 8, (Float) deposit[1]).putFloat(p + 12, (Float) deposit[2])
                     .putInt(p + 16, (Integer) deposit[3]).putInt(p + 20, (deposit[4] == Material.LAVA) ? 1 : 0)
-                    .putInt(p + 24, ColourScheme.DEFAULT.getColour((Material) deposit[4]));
+                    .putInt(p + 24, colourScheme.getColour((Material) deposit[4]));
         }
-        buffer.putInt(96 + deposits.length * 32 + 24, ColourScheme.DEFAULT.getColour(Material.STONE));
+        buffer.putInt(96 + deposits.length * 32 + 24, colourScheme.getColour(Material.STONE));
         return model;
     }
 
@@ -200,7 +211,7 @@ final class ViewportRenderAccess {
      */
     private byte[] noiseModel(int terrain) {
         if (TERRAINS[terrain] != Terrain.MESA) {
-            return NOISE_MODELS[terrain];
+            return noiseModels[terrain];
         }
         if ((mesaModel == null) || (mesaModelSeed != seed)) {
             final Material[] layers = Terrain.mesaLayers(seed);
@@ -208,7 +219,7 @@ final class ViewportRenderAccess {
             ByteBuffer.wrap(model).order(ByteOrder.LITTLE_ENDIAN).putLong(32, Terrain.MESA_NOISE_SEED_OFFSET)
                     .putFloat(56, Constants.GIGANTIC_BLOBS).putFloat(60, Constants.HUGE_BLOBS)
                     .putFloat(64, Constants.LARGE_BLOBS).putFloat(68, Constants.SMALL_BLOBS);
-            rows(model, layers, null);
+            rows(model, layers, null, colourScheme);
             mesaModel = model;
             mesaModelSeed = seed;
         }
@@ -224,24 +235,24 @@ final class ViewportRenderAccess {
     }
 
     /** Fill in the colours of the rows of a model; the second colour of a row is the one below the stone mix fade. */
-    private static void rows(byte[] model, Material[] materials, Material[] deepMaterials) {
+    private static void rows(byte[] model, Material[] materials, Material[] deepMaterials, ColourScheme colourScheme) {
         final ByteBuffer buffer = ByteBuffer.wrap(model).order(ByteOrder.LITTLE_ENDIAN);
         for (int row = 0; row < materials.length; row++) {
-            buffer.putInt(96 + row * 16 + 8, ColourScheme.DEFAULT.getColour(materials[row]));
-            if (deepMaterials != null) buffer.putInt(96 + row * 16 + 12, ColourScheme.DEFAULT.getColour(deepMaterials[row]));
+            buffer.putInt(96 + row * 16 + 8, colourScheme.getColour(materials[row]));
+            if (deepMaterials != null) buffer.putInt(96 + row * 16 + 12, colourScheme.getColour(deepMaterials[row]));
         }
     }
 
     /** WMF1 mode 5: the material of the first noise that exceeds its threshold, or the last one. */
     private static byte[] cascade(boolean stoneMixFade, long[] seedOffsets, float[] blobs, double[] thresholds,
-                                  Material[] materials, Material[] deepMaterials) {
+                                  Material[] materials, Material[] deepMaterials, ColourScheme colourScheme) {
         final byte[] model = model(5, materials.length, stoneMixFade ? 1 : 0);
         final ByteBuffer buffer = ByteBuffer.wrap(model).order(ByteOrder.LITTLE_ENDIAN);
         for (int noise = 0; noise < seedOffsets.length; noise++) {
             buffer.putLong(32 + noise * 8, seedOffsets[noise]).putFloat(56 + noise * 4, blobs[noise])
                     .putDouble(96 + noise * 16, thresholds[noise]);
         }
-        rows(model, materials, deepMaterials);
+        rows(model, materials, deepMaterials, colourScheme);
         return model;
     }
     private record Model(Layer layer, int bits, int kind, int colour, long pattern, int frost, LayerRenderer renderer) { }
@@ -466,7 +477,7 @@ final class ViewportRenderAccess {
                     MixedMaterial mixture = mixtures[terrain];
                     int size = (mixture != null) ? mixture.viewportModelBytes() : noiseModel(terrain).length;
                     if (mixture != null) {
-                        if (size == 0 || !mixture.writeViewportModel(data, offset)) return false;
+                        if (size == 0 || !mixture.writeViewportModel(data, offset, colourScheme)) return false;
                     } else {
                         data.put(offset, noiseModel(terrain));
                     }

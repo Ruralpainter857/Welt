@@ -39,7 +39,7 @@ public final class IsometricRenderAccess {
                           int stoneColour, int waterColour, int lavaColour, int iceColour) {
         if (!isEnabled() || dimension.getClass() != Dimension.class || tile.getClass() != Tile.class
                 || dimension.getTile(tile.getX(), tile.getY()) != tile
-                || colours != ColourScheme.DEFAULT || rotation < 0 || rotation > 3
+                || rotation < 0 || rotation > 3
                 || target.getType() != BufferedImage.TYPE_INT_ARGB || target.getWidth() != 256
                 || target.getRaster().getDataBuffer().getOffset() != 0
                 || target.getRaster().getDataBuffer().getSize() != (long) target.getWidth() * target.getHeight()

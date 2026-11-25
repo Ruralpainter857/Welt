@@ -82,10 +82,9 @@ public class CustomTerrainViewportParityTest {
             Terrain.setCustomMaterial(0,fixed(0xb13973));Terrain.setCustomMaterial(1,MixedMaterial.create("Changed simple",Material.SAND));
             compare(d,java,rust,0,true);assertFalse(Arrays.equals(previous,draw(d,rust,true,0)));
             MixedMaterial randomMaterial=new MixedMaterial("Uncoloured random",rows(),-1,null);Terrain.setCustomMaterial(0,randomMaterial);
-            // Drawn from the position: deterministic, and still rendered in Java
-            int[] expected=draw(d,java,false,0);
-            long before=rust.completedNativeViewportTiles();assertArrayEquals(expected,draw(d,rust,true,0));
-            assertEquals(before,rust.completedNativeViewportTiles());
+            // Drawn from a hash of the position: deterministic, and drawn natively too, also zoomed out
+            compare(d,java,rust,0,true);
+            for(int zoom:new int[]{-1,-3}){TileRenderer javaOut=renderer(d,zoom),rustOut=renderer(d,zoom);compare(d,javaOut,rustOut,zoom,true);}
             Terrain.setCustomMaterial(0,fixed(0x3719cb));compare(d,java,rust,0,true);
         }
     }
@@ -103,7 +102,7 @@ public class CustomTerrainViewportParityTest {
             Tile tile=new Tile(-1,0,Integer.MAX_VALUE-1024,Integer.MAX_VALUE-512);
             byte[] terrains=new byte[16384];Arrays.fill(terrains,(byte)Terrain.CUSTOM_1.ordinal());
             int[] output=new int[16384];Arrays.fill(output,42);
-            assertFalse(new ViewportRenderAccess(d.getWorld().getPlatform()).render(tile,d,new Layer[0],new LayerRenderer[0],new float[16384],new int[16384],new int[16384],terrains,
+            assertFalse(new ViewportRenderAccess(d.getWorld().getPlatform(),ColourScheme.DEFAULT).render(tile,d,new Layer[0],new LayerRenderer[0],new float[16384],new int[16384],new int[16384],terrains,
                 false,10,0,false,false,false,false,false,0,0,0,0,0,output,0));
             for(int value:output)assertEquals(42,value);
         }

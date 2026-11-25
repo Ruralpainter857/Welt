@@ -13,24 +13,27 @@ public class MaterialFieldSnapshotTest {
     @Test public void snapshotsRetainDerivedThresholdsAndDoNotExpandLayeredPalettes() {
         MixedMaterial blobs=new MixedMaterial("Blobs",rows(),-1,null,1.3f);
         assertEquals(128,blobs.viewportModelBytes());ByteBuffer data=ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN);
-        assertTrue(blobs.writeViewportModel(data,0));assertEquals(0x31464d57,data.getInt(0));assertEquals(2,data.getInt(8));
+        assertTrue(blobs.writeViewportModel(data,0,ColourScheme.DEFAULT));assertEquals(0x31464d57,data.getInt(0));assertEquals(2,data.getInt(8));
         assertEquals(Float.floatToIntBits(rows()[0].scale),Float.floatToIntBits(data.getFloat(96)));
         assertEquals(Float.floatToIntBits(blobs.getRows()[0].chance),Float.floatToIntBits(data.getFloat(100)));
         assertEquals(ColourScheme.DEFAULT.getColour(Material.STONE),data.getInt(104));
         MixedMaterial.Row[] many={new MixedMaterial.Row(Material.STONE,200000,1),new MixedMaterial.Row(Material.DIRT,300000,1)};
         MixedMaterial layered=new MixedMaterial("Strata",many,-1,null,new NoiseSettings(0,17,3,1.2f),-.7,.4,true);
-        assertEquals(128,layered.viewportModelBytes());assertTrue(layered.writeViewportModel(data,0));
+        assertEquals(128,layered.viewportModelBytes());assertTrue(layered.writeViewportModel(data,0,ColourScheme.DEFAULT));
         assertEquals(3,data.getInt(8));assertEquals(500000,data.getInt(16));assertEquals(200000,data.getInt(108));assertEquals(300000,data.getInt(124));
         assertEquals(55904327L,data.getLong(80));assertEquals(-.7,data.getDouble(48),0);assertEquals(.4,data.getDouble(56),0);
-        assertEquals(0,new MixedMaterial("Random",rows(),-1,null).viewportModelBytes());
+        // Materials drawn by position are described by their rows and occurrences (mode 8)
+        MixedMaterial random=new MixedMaterial("Random",rows(),-1,null);
+        assertEquals(96+rows().length*16,random.viewportModelBytes());assertTrue(random.writeViewportModel(data,0,ColourScheme.DEFAULT));
+        assertEquals(8,data.getInt(8));assertEquals(rows().length,data.getInt(12));
         assertEquals(0,MixedMaterial.create("Simple",Material.STONE).viewportModelBytes());
     }
     @Test public void snapshotsRefreshEditsAndGuardDestinationBounds() {
         MixedMaterial material=new MixedMaterial("Live",rows(),-1,null,1.2f);
         ByteBuffer data=ByteBuffer.allocate(144).order(ByteOrder.LITTLE_ENDIAN);
-        assertTrue(material.writeViewportModel(data,16));assertFalse(material.writeViewportModel(data,17));
+        assertTrue(material.writeViewportModel(data,16,ColourScheme.DEFAULT));assertFalse(material.writeViewportModel(data,17,ColourScheme.DEFAULT));
         material.edit("Changed",new MixedMaterial.Row[]{new MixedMaterial.Row(Material.SAND,2,.9f),new MixedMaterial.Row(Material.DIRT,3,1.7f)},-1,MixedMaterial.Mode.BLOBS,.4f,null,null,0,0,false);
-        assertTrue(material.writeViewportModel(data,16));assertEquals(.4f,data.getFloat(40),0);
+        assertTrue(material.writeViewportModel(data,16,ColourScheme.DEFAULT));assertEquals(.4f,data.getFloat(40),0);
         assertEquals(ColourScheme.DEFAULT.getColour(Material.SAND),data.getInt(120));
     }
     @Test public void sampledFloatHeightsPreserveFractionsAndHistoricalVersions() {
