@@ -72,12 +72,13 @@ abstract class NativeGrid {
     }
 
     /**
-     * The address of index 0 of a direct buffer in native byte order of at least {@code required} bytes, or 0 if it is
-     * not one.
+     * The address of index 0 of a direct buffer of at least {@code required} bytes, in native byte order unless its
+     * elements are single bytes, or 0 if it is not one.
      */
     static long directAddress(Buffer buffer, int elementSize, long required) {
+        // The order of a buffer of single bytes makes no difference
         if (buffer.isDirect() && (buffer.capacity() * (long) elementSize >= required)
-                && (order(buffer) == ByteOrder.nativeOrder())) {
+                && ((elementSize == 1) || (order(buffer) == ByteOrder.nativeOrder()))) {
             return UNSAFE.getLong(buffer, BUFFER_ADDRESS);
         } else {
             return 0;

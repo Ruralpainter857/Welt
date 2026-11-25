@@ -779,7 +779,7 @@ public class TileStorageTest {
         assertEquals(expected.getMaxHeight(), actual.getMaxHeight());
         assertArrayEquals(expected.heightMap, actual.heightMap);
         assertArrayEquals((expected.tallHeights != null) ? expected.tallHeights.toArray() : null, (actual.tallHeights != null) ? actual.tallHeights.toArray() : null);
-        assertArrayEquals(expected.terrain, actual.terrain);
+        assertArrayEquals((expected.terrainGrid != null) ? expected.terrainGrid.toArray() : null, (actual.terrainGrid != null) ? actual.terrainGrid.toArray() : null);
         assertArrayEquals(expected.waterLevel, actual.waterLevel);
         assertArrayEquals((expected.tallWater != null) ? expected.tallWater.toArray() : null, (actual.tallWater != null) ? actual.tallWater.toArray() : null);
         assertEquals(expected.bitLayerData, actual.bitLayerData);

@@ -27,7 +27,7 @@ public class TileUniformTerrainMemoryTest {
     public void freshTilesShareDefaultTerrainUntilEitherTileChanges() {
         final Tile first = new Tile(0, 0, 0, 256);
         final Tile second = new Tile(1, 0, 0, 256);
-        assertSame(first.terrain, second.terrain);
+        assertSame(first.terrainGrid, second.terrainGrid);
         assertSame(first.heightMap, second.heightMap);
         assertSame(first.waterLevel, second.waterLevel);
         assertEquals(Terrain.GRASS, first.getTerrain(0, 0));
@@ -35,7 +35,7 @@ public class TileUniformTerrainMemoryTest {
         final Terrain otherTerrain = Terrain.values()[1];
         first.setTerrain(17, 29, otherTerrain);
 
-        assertNotSame(first.terrain, second.terrain);
+        assertNotSame(first.terrainGrid, second.terrainGrid);
         assertEquals(otherTerrain, first.getTerrain(17, 29));
         assertEquals(Terrain.GRASS, second.getTerrain(17, 29));
     }
@@ -348,7 +348,7 @@ public class TileUniformTerrainMemoryTest {
         final Tile first = factory.createTile(0, 0);
         final Tile second = factory.createTile(1, 0);
 
-        assertSame(first.terrain, second.terrain);
+        assertSame(first.terrainGrid, second.terrainGrid);
         assertEquals(Terrain.GRASS, first.getTerrain(63, 71));
         assertEquals(Terrain.GRASS, second.getTerrain(28, 112));
     }
@@ -396,13 +396,13 @@ public class TileUniformTerrainMemoryTest {
         try (ObjectOutputStream output = new ObjectOutputStream(bytes)) {
             output.writeObject(new Tile[]{first, second});
         }
-        assertSame(first.terrain, second.terrain);
+        assertSame(first.terrainGrid, second.terrainGrid);
 
         final Tile[] loaded;
         try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
             loaded = (Tile[]) input.readObject();
         }
-        assertSame(loaded[0].terrain, loaded[1].terrain);
+        assertSame(loaded[0].terrainGrid, loaded[1].terrainGrid);
         assertSame(loaded[0].heightMap, loaded[1].heightMap);
         assertSame(loaded[0].waterLevel, loaded[1].waterLevel);
         assertSame(loaded[0].layerData, loaded[1].layerData);
@@ -472,7 +472,7 @@ public class TileUniformTerrainMemoryTest {
                 tiles.add(new Tile(i, 0, 0, 256));
             }
         });
-        assertSame(tiles.get(0).terrain, tiles.get(tileCount - 1).terrain);
+        assertSame(tiles.get(0).terrainGrid, tiles.get(tileCount - 1).terrainGrid);
         assertSame(tiles.get(0).heightMap, tiles.get(tileCount - 1).heightMap);
         assertSame(tiles.get(0).waterLevel, tiles.get(tileCount - 1).waterLevel);
         final long bytesPerCell = Short.BYTES + 2L * Byte.BYTES;

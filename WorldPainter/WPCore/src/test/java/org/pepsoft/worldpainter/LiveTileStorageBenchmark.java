@@ -54,7 +54,7 @@ public final class LiveTileStorageBenchmark {
             throw new AssertionError("Complete native generation coverage missing");
         }
         Field[] planes = new Field[7];
-        String[] names = {"heightMap","tallHeights","waterLevel","tallWater","terrain","layerData","bitLayerData"};
+        String[] names = {"heightMap","tallHeights","waterLevel","tallWater","terrainGrid","layerData","bitLayerData"};
         for (int i=0;i<planes.length;i++) { planes[i]=Tile.class.getDeclaredField(names[i]); planes[i].setAccessible(true); }
         var seen = new IdentityHashMap<Object,Boolean>();
         var waters = new IdentityHashMap<ShortGrid,Boolean>();

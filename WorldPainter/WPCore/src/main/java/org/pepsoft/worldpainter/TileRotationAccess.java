@@ -78,7 +78,7 @@ final class TileRotationAccess {
         }
         offset += CELLS * (tall ? 4 : 2);
         descriptor(buffer, 1, 128, 8, offset);
-        buffer.position(offset).put(source.terrain);
+        buffer.position(offset); source.terrainGrid.copyRegionTo(buffer, 0, 0, 128, 128);
         offset += CELLS;
         descriptor(buffer, 2, 128, tall ? 16 : 8, offset);
         buffer.position(offset);
@@ -124,8 +124,8 @@ final class TileRotationAccess {
             buffer.asShortBuffer().get(target.heightMap);
             buffer.position(buffer.position() + CELLS * 2);
         }
-        target.terrain = new byte[CELLS];
-        buffer.get(target.terrain);
+        target.terrainGrid = ByteGrid.zeroed();
+        target.terrainGrid.copyRegionFrom(buffer, 0, 0, 128, 128);
         if (tall) {
             target.tallWater = ShortGrid.zeroed();
             target.tallWater.copyFrom(buffer.asShortBuffer());

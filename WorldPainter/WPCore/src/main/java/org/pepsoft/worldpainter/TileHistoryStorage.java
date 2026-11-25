@@ -243,6 +243,8 @@ final class TileHistoryStorage {
             return grid.get(index);
         } else if (array instanceof ShortGrid grid) {
             return grid.get(index) & 0xffff;
+        } else if (array instanceof ByteGrid grid) {
+            return grid.get(index) & 0xff;
         } else if (array instanceof int[] ints) {
             return ints[index];
         } else if (array instanceof short[] shorts) {
@@ -289,6 +291,8 @@ final class TileHistoryStorage {
                 return IntGrid.of(ints);
             } else if (grid && (cells instanceof short[] shorts)) {
                 return ShortGrid.of(shorts);
+            } else if (grid && (cells instanceof byte[] bytes)) {
+                return ByteGrid.of(bytes);
             } else {
                 return cells;
             }
@@ -931,6 +935,8 @@ final class TileHistoryStorage {
                 return grid.toArray();
             } else if (cells instanceof ShortGrid grid) {
                 return grid.toArray();
+            } else if (cells instanceof ByteGrid grid) {
+                return grid.toArray();
             } else {
                 return cells;
             }
@@ -940,6 +946,8 @@ final class TileHistoryStorage {
             if (array instanceof IntGrid grid) {
                 return grid.duplicate();
             } else if (array instanceof ShortGrid grid) {
+                return grid.duplicate();
+            } else if (array instanceof ByteGrid grid) {
                 return grid.duplicate();
             } else if (array instanceof short[] values) {
                 return values.clone();
@@ -1009,6 +1017,8 @@ final class TileHistoryStorage {
                 return IntGrid.CELLS * 4;
             } else if (array instanceof ShortGrid) {
                 return ShortGrid.CELLS * 2;
+            } else if (array instanceof ByteGrid) {
+                return ByteGrid.CELLS;
             } else if (array instanceof short[] values) {
                 return values.length * 2;
             } else if (array instanceof int[] values) {

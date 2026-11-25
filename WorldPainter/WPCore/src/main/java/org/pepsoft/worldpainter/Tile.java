@@ -63,7 +63,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 heightMap = DEFAULT_HEIGHTMAP_BUFFER;
                 waterLevel = DEFAULT_WATERLEVEL_BUFFER;
             }
-            terrain = DEFAULT_TERRAIN_BUFFER;
+            terrainGrid = DEFAULT_TERRAIN_BUFFER;
             layerData = DEFAULT_LAYER_DATA_BUFFER;
             bitLayerData = DEFAULT_BIT_LAYER_DATA_BUFFER;
             init();
@@ -264,9 +264,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         for (int i = 0; i < area; i++) {
             if (data != null && (data.get(64 + area * 5 + i) & 1) == 0) continue;
             int target = data == null ? terrains[i] : data.get(64 + area * 4 + i) & 255;
-            if ((terrain[i] & 255) == target) continue;
+            if ((terrainGrid.get(i) & 255) == target) continue;
             if (!changed) { ensureWriteable(TERRAIN); changed = true; }
-            terrain[i] = (byte) target;
+            terrainGrid.set(i, (byte) target);
         }
         if (changed) terrainChanged();
         for (int l = 0; l < layers.length; l++) {
@@ -411,7 +411,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         BitSet river = bitLayerData.get(org.pepsoft.worldpainter.layers.River.INSTANCE);
         BitSet lava = bitLayerData.get(FloodWithLava.INSTANCE);
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
-            int ordinal = terrain[i] & 0xff;
+            int ordinal = terrainGrid.get(i) & 0xff;
             if (ordinal >= scratch.biomes.length || scratch.biomes[ordinal] < 0 || scratch.biomes[ordinal] > 255) return false;
             int raw = tall ? tallHeights.get(i) : heightMap[i] & 0xffff;
             int water = (tall ? tallWater.get(i) & 0xffff : waterLevel[i] & 0xff) + minHeight;
@@ -566,7 +566,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         boolean bit = layer != null && layer.dataSize == DataSize.BIT;
         if (bit) ensureReadable(BIT_LAYER_DATA);
         BitSet bits = bit ? bitLayerData.get(layer) : null;
-        byte[] values = layer == null ? (byte[]) readGrid(TERRAIN) : bit ? null : readLayer(layer);
+        byte[] values = layer == null ? ((ByteGrid) readGrid(TERRAIN)).toArray() : bit ? null : readLayer(layer);
         int defaults = layer == null || bit ? 0 : layer.getDefaultValue();
         boolean nibble = layer != null && layer.dataSize == NIBBLE;
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
@@ -599,7 +599,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     bits = bitLayerData.get(layer);
                     if (bits == null) { bits = new BitSet(16384); bitLayerData.put(layer, bits); cachedLayers = null; }
                 } else {
-                    values = layer == null ? terrain : layerData.get(layer);
+                    values = layer == null ? terrainGrid.toArray() : layerData.get(layer);
                     if (values == null) {
                         values = new byte[nibble ? 8192 : 16384]; int defaults = layer.getDefaultValue();
                         if (defaults != 0) Arrays.fill(values, (byte) (nibble ? defaults | defaults << 4 : defaults));
@@ -616,6 +616,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 values[cell / 2] = (byte) ((values[cell / 2] & ~(15 << shift)) | value << shift);
             } else values[cell] = (byte) value;
         }
+        if (changed && (layer == null)) terrainGrid.copyFrom(values);
         if (changed) { if (layer == null) terrainChanged(); else layerDataChanged(layer); }
     }
 
@@ -739,7 +740,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
             if ((flags & 4) != 0) {
                 if (!terrains) { ensureWriteable(TERRAIN); terrains = true; }
-                terrain[cell] = (byte) Terrain.BEACHES.ordinal();
+                terrainGrid.set(cell, (byte) Terrain.BEACHES.ordinal());
             }
         }
         if (heights) heightMapChanged(); if (waters) waterLevelChanged(); if (terrains) terrainChanged();
@@ -779,7 +780,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 }
                 if ((flags & 2) != 0) {
                     if (!terrainsChanged) { ensureWriteable(TERRAIN); terrainsChanged = true; }
-                    terrain[cell] = (byte) material.ordinal();
+                    terrainGrid.set(cell, (byte) material.ordinal());
                 }
             }
         }
@@ -847,7 +848,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 || ((terrainOrdinals != null) && (terrainOrdinals.length != area))) {
             throw new IllegalArgumentException("Expected render data for every tile cell");
         }
-        final byte[] terrain = (terrainOrdinals != null) ? (byte[]) readGrid(TERRAIN) : null;
+        final ByteGrid terrain = (terrainOrdinals != null) ? (ByteGrid) readGrid(TERRAIN) : null;
         if (tall) {
             final IntGrid tallHeights = (IntGrid) readGrid(TALL_HEIGHTMAP);
             final ShortGrid tallWater = (ShortGrid) readGrid(TALL_WATERLEVEL);
@@ -870,7 +871,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
         }
         if (terrainOrdinals != null) {
-            System.arraycopy(terrain, 0, terrainOrdinals, 0, area);
+            terrain.copyTo(terrainOrdinals);
         }
     }
 
@@ -922,7 +923,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             final int raw = (int) ((buffer.getFloat(heightOutput + i * 4) - minHeight) * 256);
             if (tall) { tallHeights.set(i, raw); tallWater.set(i, (short) (water[i] - minHeight)); }
             else { heightMap[i] = (short) raw; waterLevel[i] = (byte) (water[i] - minHeight); }
-            terrain[i] = terrains[i];
+            terrainGrid.set(i, terrains[i]);
         }
         for (int p = 0; p < layers.size(); p++) {
             final Layer layer = layers.get(p);
@@ -1075,7 +1076,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         synchronized (this) {
             ensureWriteable(TERRAIN);
-            System.arraycopy(terrainOrdinals, 0, terrain, 0, terrainOrdinals.length);
+            terrainGrid.copyFrom(terrainOrdinals);
         }
         terrainChanged();
     }
@@ -1358,26 +1359,28 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
 
     public synchronized Terrain getTerrain(int x, int y) {
         ensureReadable(TERRAIN);
-        return TERRAIN_VALUES[terrain[x | (y << TILE_SIZE_BITS)] & 0xFF];
+        return TERRAIN_VALUES[terrainGrid.get(x | (y << TILE_SIZE_BITS)) & 0xFF];
     }
 
     public void setTerrain(int x, int y, Terrain terrain) {
         synchronized (this) {
             ensureWriteable(TERRAIN);
             // Sanity checks because of NPE's observed in the wild from this method
-            if (this.terrain == null) {
+            if (this.terrainGrid == null) {
                 throw new NullPointerException("setTerrain(" + x + ", " + y + ", " + terrain + "): this.terrain is null for tile @ " + this.x + "," + this.y);
             } else if (terrain == null) {
                 throw new NullPointerException("setTerrain(" + x + ", " + y + ", null): terrain parameter is null for tile @ " + this.x + "," + this.y);
             }
-            this.terrain[x | (y << TILE_SIZE_BITS)] = (byte) terrain.ordinal();
+            this.terrainGrid.set(x | (y << TILE_SIZE_BITS), (byte) terrain.ordinal());
         }
         terrainChanged();
     }
 
     public synchronized Set<Terrain> getAllTerrains() {
         BitSet terrainIndices = new BitSet(256);
-        for (byte terrainIndex: (byte[]) readGrid(TERRAIN)) {
+        final ByteGrid terrainGrid = (ByteGrid) readGrid(TERRAIN);
+        for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
+            final byte terrainIndex = terrainGrid.get(i);
             terrainIndices.set(terrainIndex & 0xff);
         }
         return terrainIndices.stream().mapToObj(i -> TERRAIN_VALUES[i]).collect(toSet());
@@ -2417,7 +2420,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     transform.transformInPlace(transformedCoords);
                     transformedCoords.x &= TILE_SIZE_MASK;
                     transformedCoords.y &= TILE_SIZE_MASK;
-                    transformedTile.setTerrain(transformedCoords.x, transformedCoords.y, TERRAIN_VALUES[terrain[x | (y << TILE_SIZE_BITS)] & 0xFF]);
+                    transformedTile.setTerrain(transformedCoords.x, transformedCoords.y, TERRAIN_VALUES[terrainGrid.get(x | (y << TILE_SIZE_BITS)) & 0xFF]);
                     transformedTile.setRawHeight(transformedCoords.x, transformedCoords.y, tall ? tallHeights.get(x | (y << TILE_SIZE_BITS)) : (heightMap[x | (y << TILE_SIZE_BITS)] & 0xFFFF));
                     transformedTile.setWaterLevel(transformedCoords.x, transformedCoords.y, (tall ? (tallWater.get(x | y << TILE_SIZE_BITS) & 0xFFFF) : (waterLevel[x | y << TILE_SIZE_BITS] & 0xFF)) + minHeight);
                 }
@@ -2514,7 +2517,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             transformedTile = new Tile(transformedCoords.x >> TILE_SIZE_BITS, transformedCoords.y >> TILE_SIZE_BITS, minHeight, maxHeight, false);
             transformedTile.heightMap = isSharedUniformHeightMapBuffer(heightMap) ? heightMap : copyObject(heightMap);
             transformedTile.tallHeights = (isSharedUniformTallHeightMapBuffer(tallHeights) || (tallHeights == null)) ? tallHeights : tallHeights.duplicate();
-            transformedTile.terrain = (terrain == DEFAULT_TERRAIN_BUFFER) ? DEFAULT_TERRAIN_BUFFER : terrain.clone();
+            transformedTile.terrainGrid = (terrainGrid == DEFAULT_TERRAIN_BUFFER) ? DEFAULT_TERRAIN_BUFFER : terrainGrid.duplicate();
             transformedTile.waterLevel = isSharedUniformWaterLevelBuffer(waterLevel) ? waterLevel : copyObject(waterLevel);
             transformedTile.tallWater = (isSharedUniformTallWaterLevelBuffer(tallWater) || (tallWater == null)) ? tallWater : tallWater.duplicate();
             transformedTile.layerData = layerData.isEmpty() ? DEFAULT_LAYER_DATA_BUFFER : copyObject(layerData);
@@ -2563,9 +2566,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             tallHeights = null;
             tallWater = null;
         }
-        if (terrain == null) {
+        if (terrainGrid == null) {
             out.println("Terrain type map for tile " + x + "," + y + " lost");
-            terrain = DEFAULT_TERRAIN_BUFFER;
+            terrainGrid = DEFAULT_TERRAIN_BUFFER;
         }
         if (layerData == null) {
             out.println("Non-bit valued layer data for tile " + x + "," + y + " lost");
@@ -3377,7 +3380,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         return switch (buffer) {
             case HEIGHTMAP -> heightMap;
             case TALL_HEIGHTMAP -> tallHeights;
-            case TERRAIN -> terrain;
+            case TERRAIN -> terrainGrid;
             case WATERLEVEL -> waterLevel;
             case TALL_WATERLEVEL -> tallWater;
             default -> throw new IllegalArgumentException("Not a grid buffer: " + buffer);
@@ -3388,7 +3391,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         switch (buffer) {
             case HEIGHTMAP -> heightMap = (short[]) array;
             case TALL_HEIGHTMAP -> tallHeights = (IntGrid) array;
-            case TERRAIN -> terrain = (byte[]) array;
+            case TERRAIN -> terrainGrid = (ByteGrid) array;
             case WATERLEVEL -> waterLevel = (byte[]) array;
             case TALL_WATERLEVEL -> tallWater = (ShortGrid) array;
             default -> throw new IllegalArgumentException("Not a grid buffer: " + buffer);
@@ -3427,7 +3430,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     tallHeights = readUndoBuffer(TALL_HEIGHTMAP_BUFFER_KEY);
                     break;
                 case TERRAIN:
-                    terrain = readUndoBuffer(TERRAIN_BUFFER_KEY);
+                    terrainGrid = readUndoBuffer(TERRAIN_BUFFER_KEY);
                     break;
                 case WATERLEVEL:
                     waterLevel = readUndoBuffer(WATERLEVEL_BUFFER_KEY);
@@ -3486,10 +3489,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                         }
                         break;
                     case TERRAIN:
-                        terrain = editUndoBuffer(TERRAIN_BUFFER_KEY);
-                        if (terrain == DEFAULT_TERRAIN_BUFFER) {
-                            terrain = DEFAULT_TERRAIN_BUFFER.clone();
-                            addUndoGrid(TERRAIN_BUFFER_KEY, terrain, false);
+                        terrainGrid = editUndoBuffer(TERRAIN_BUFFER_KEY);
+                        if (terrainGrid == DEFAULT_TERRAIN_BUFFER) {
+                            terrainGrid = DEFAULT_TERRAIN_BUFFER.duplicate();
+                            addUndoGrid(TERRAIN_BUFFER_KEY, terrainGrid, false);
                         }
                         break;
                     case WATERLEVEL:
@@ -3537,7 +3540,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     tallHeights = editUndoBuffer(TALL_HEIGHTMAP_BUFFER_KEY);
                     break;
                 case TERRAIN:
-                    terrain = editUndoBuffer(TERRAIN_BUFFER_KEY);
+                    terrainGrid = editUndoBuffer(TERRAIN_BUFFER_KEY);
                     break;
                 case WATERLEVEL:
                     waterLevel = editUndoBuffer(WATERLEVEL_BUFFER_KEY);
@@ -3583,12 +3586,12 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         ensureReadable(TERRAIN);
         byte ordinal = (byte) value.ordinal();
         boolean changed = false;
-        for (byte cell : terrain) if (cell != ordinal) { changed = true; break; }
+        changed = ! terrainGrid.isUniform((byte) ordinal);
         if (!changed) return true;
         ByteBuffer buffer = LayerEditAccess.constant(128, 8, value.ordinal());
         if (buffer == null) return false;
         ensureWriteable(TERRAIN);
-        buffer.position(40); buffer.get(terrain);
+        buffer.position(40); terrainGrid.copyRegionFrom(buffer, 0, 0, TILE_SIZE, TILE_SIZE);
         terrainChanged();
         return true;
     }
@@ -3633,13 +3636,13 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         int side = layer != null && layer.dataSize == DataSize.BIT_PER_CHUNK ? 8 : 128;
         ByteBuffer buffer = MaskedPlaneAccess.edit(x, y, width, height, bits, side,
                 layer == null ? terrainValue.ordinal() : value,
-                layer == null ? terrain : bit ? null : layerData.get(layer), bit ? bitLayerData.get(layer) : null,
+                layer == null ? terrainGrid.toArray() : bit ? null : layerData.get(layer), bit ? bitLayerData.get(layer) : null,
                 layer == null || bit ? 0 : layer.getDefaultValue(), mask, offset, stride);
         if (buffer == null) return false;
         if (buffer.getInt(36) == 0) return true;
         ensureWriteable(layer == null ? TERRAIN : bit ? BIT_LAYER_DATA : LAYER_DATA);
         if (layer == null) {
-            buffer.position(48); buffer.get(terrain); terrainChanged();
+            buffer.position(48); terrainGrid.copyRegionFrom(buffer, 0, 0, TILE_SIZE, TILE_SIZE); terrainChanged();
         } else {
             if (bit) bitLayerData.put(layer, SelectionTileAccess.applyBits(buffer, 48, side * side / 8, bitLayerData.get(layer)));
             else applyNumericLayerPlane(layer, buffer, 48, 16384 * bits / 8);
@@ -3706,7 +3709,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         ensureReadable(LAYER_DATA); if (terrainValue != null) ensureReadable(TERRAIN);
         boolean biomePresent = layerData.containsKey(Biome.INSTANCE);
         ByteBuffer buffer = NibbleBrushAccess.editCombined(x, y, width, height, strengths, mask, offset, stride, mode,
-                layerData.get(layer), layer.getDefaultValue(), terrainValue == null ? null : terrain,
+                layerData.get(layer), layer.getDefaultValue(), terrainValue == null ? null : terrainGrid.toArray(),
                 biomeValue < 0 ? null : layerData.get(Biome.INSTANCE), terrainValue == null ? -1 : terrainValue.ordinal(), biomeValue);
         if (buffer == null) {
             editNibbleRegion(layer, x, y, width, height, strengths, offset, stride, mode);
@@ -3722,7 +3725,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         if (buffer.getInt(44) != 0) {
             if (terrainValue != null) {
-                ensureWriteable(TERRAIN); buffer.position(8256); buffer.get(terrain); terrainChanged();
+                ensureWriteable(TERRAIN); buffer.position(8256); terrainGrid.copyRegionFrom(buffer, 0, 0, TILE_SIZE, TILE_SIZE); terrainChanged();
             }
             if (biomeValue >= 0 && (biomePresent || biomeValue != Biome.INSTANCE.getDefaultValue())) {
                 ensureWriteable(LAYER_DATA); applyNumericLayerPlane(Biome.INSTANCE, buffer, 8256 + (terrainValue != null ? 16384 : 0), 16384);
@@ -3892,7 +3895,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 final byte[] waterLevel = tall ? null : (byte[]) readGrid(WATERLEVEL);
                 for (int i = 0; i < 16384; i++) data.putInt(base+i*4, (tall ? tallWater.get(i) & 65535 : waterLevel[i] & 255) + minHeight);
             } else if (role == 2) {
-                data.position(base); data.put((byte[]) readGrid(TERRAIN));
+                data.position(base); ((ByteGrid) readGrid(TERRAIN)).copyRegionTo(data, 0, 0, TILE_SIZE, TILE_SIZE);
             } else if (kind >= 3) {
                 ensureReadable(BIT_LAYER_DATA); BitSet bits = bitLayerData.get(layer); exists = bits != null;
                 for (int i = 0; i < length; i += 8) data.putLong(base+i, 0);
@@ -3987,7 +3990,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 for (int i = 0; i < 16384; i++) if (tall) tallWater.set(i, (short) (data.getInt(base+i*4)-minHeight)); else waterLevel[i] = (byte) (data.getInt(base+i*4)-minHeight);
                 waterLevelChanged();
             } else if (role == 2) {
-                ensureWriteable(TERRAIN); data.position(base); data.get(terrain); terrainChanged();
+                ensureWriteable(TERRAIN); data.position(base); terrainGrid.copyRegionFrom(data, 0, 0, TILE_SIZE, TILE_SIZE); terrainChanged();
             } else {
                 ensureWriteable(kind >= 3 ? BIT_LAYER_DATA : LAYER_DATA);
                 if (kind >= 3) bitLayerData.put(layer, SelectionTileAccess.applyBits(data, base, SelectionCopyAccess.length(kind), bitLayerData.get(layer)));
@@ -4010,9 +4013,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (shift < 1 || shift > 7) throw new IllegalArgumentException("Compact shift must be 1..7");
         int width = 128 >> shift;
         if (output.length < width * width) throw new IllegalArgumentException("Insufficient terrain space");
-        final byte[] terrain = (byte[]) readGrid(TERRAIN);
+        final ByteGrid terrain = (ByteGrid) readGrid(TERRAIN);
         for (int row = 0; row < width; row++) for (int col = 0; col < width; col++)
-            output[col + row * width] = terrain[(col << shift) + ((row << shift) << TILE_SIZE_BITS)];
+            output[col + row * width] = terrain.get((col << shift) + ((row << shift) << TILE_SIZE_BITS));
     }
     /** Copy unrounded sampled surfaces from the readable height version in one transaction. */
     synchronized void copySampledRenderHeights(int shift, java.nio.FloatBuffer output) {
@@ -4035,7 +4038,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (terrainOffset < 0 || heightsOffset < 0 || wetOffset < 0
                 || terrainOffset + (long) area > output.limit() || heightsOffset + area * 20L > output.limit()
                 || wetOffset + area * 20L > output.limit()) throw new IndexOutOfBoundsException("Invalid sampled viewport bounds");
-        final byte[] terrain = (byte[]) readGrid(TERRAIN);
+        final ByteGrid terrain = (ByteGrid) readGrid(TERRAIN);
         final IntGrid tallHeights = tall ? (IntGrid) readGrid(TALL_HEIGHTMAP) : null;
         final short[] heightMap = tall ? null : (short[]) readGrid(HEIGHTMAP);
         final ShortGrid tallWater = tall ? (ShortGrid) readGrid(TALL_WATERLEVEL) : null;
@@ -4051,7 +4054,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             final int y = row << shift;
             for (int col = 0; col < width; col++) {
                 final int x = col << shift, point = col + row * width;
-                terrains[point] = terrain[x | (y << 7)];
+                terrains[point] = terrain.get(x | (y << 7));
                 for (int neighbour = 0; neighbour < 5; neighbour++) {
                     final int nx = x + SAMPLE_NEIGHBOUR_X[neighbour], ny = y + SAMPLE_NEIGHBOUR_Y[neighbour];
                     int height = org.pepsoft.minecraft.Constants.DEFAULT_WATER_LEVEL, wet = Integer.MIN_VALUE;
@@ -4141,7 +4144,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     /** Snapshot a compact layer plane; null denotes terrain. */
     synchronized boolean copyCombinedLayerPlane(Layer layer, int bits, ByteBuffer buffer, int offset) {
         if (layer == null) {
-            buffer.position(offset); buffer.put((byte[]) readGrid(TERRAIN));
+            buffer.position(offset); ((ByteGrid) readGrid(TERRAIN)).copyRegionTo(buffer, 0, 0, TILE_SIZE, TILE_SIZE);
             return true;
         }
         int bytes = bits == 0 ? 8 : 16384 * bits / 8;
@@ -4169,7 +4172,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (eventInhibitionCounter == 0) throw new IllegalStateException("Combined layers require inhibited events");
         if (layer == null) {
             ensureWriteable(TERRAIN);
-            buffer.position(offset); buffer.get(terrain);
+            buffer.position(offset); terrainGrid.copyRegionFrom(buffer, 0, 0, TILE_SIZE, TILE_SIZE);
             terrainChanged();
             return;
         }
@@ -4199,7 +4202,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             case TALL_HEIGHTMAP:
                 return isSharedUniformTallHeightMapBuffer(tallHeights);
             case TERRAIN:
-                return terrain == DEFAULT_TERRAIN_BUFFER;
+                return terrainGrid == DEFAULT_TERRAIN_BUFFER;
             case WATERLEVEL:
                 return isSharedUniformWaterLevelBuffer(waterLevel);
             case TALL_WATERLEVEL:
@@ -4225,7 +4228,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 tallHeights = tallHeights.duplicate();
                 break;
             case TERRAIN:
-                terrain = DEFAULT_TERRAIN_BUFFER.clone();
+                terrainGrid = DEFAULT_TERRAIN_BUFFER.duplicate();
                 break;
             case WATERLEVEL:
                 waterLevel = waterLevel.clone();
@@ -4620,7 +4623,6 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private void writeTile(ObjectOutputStream out) throws IOException {
         prepareForSaving();
         final short[] currentHeightMap = heightMap;
-        final byte[] currentTerrain = terrain;
         final byte[] currentWaterLevel = waterLevel;
         final Map<Layer, byte[]> currentLayerData = layerData;
         try {
@@ -4628,10 +4630,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 heightMap = currentHeightMap.clone();
             }
             tallHeightMap = (tallHeights != null) ? tallHeights.toArray() : null;
-            if (currentTerrain == DEFAULT_TERRAIN_BUFFER) {
-                // Keep serialized tiles independent for readers that do not implement this buffer sharing.
-                terrain = currentTerrain.clone();
-            }
+            // Each tile keeps its own array in the stream, for readers that do not share uniform planes
+            terrain = (terrainGrid != null) ? terrainGrid.toArray() : null;
             if (isSharedUniformWaterLevelBuffer(currentWaterLevel)) {
                 waterLevel = currentWaterLevel.clone();
             }
@@ -4654,7 +4654,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         } finally {
             heightMap = currentHeightMap;
             tallHeightMap = null;
-            terrain = currentTerrain;
+            terrain = null;
             waterLevel = currentWaterLevel;
             tallWaterLevel = null;
             layerData = currentLayerData;
@@ -4690,8 +4690,12 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         } else if (tallHeights != null) {
             tallHeights = internUniformTallHeightMapBuffer(tallHeights);
         }
-        if ((terrain != null) && (terrain != DEFAULT_TERRAIN_BUFFER) && isAllZero(terrain)) {
-            terrain = DEFAULT_TERRAIN_BUFFER;
+        if (terrain != null) {
+            // Read from a saved tile
+            terrainGrid = isAllZero(terrain) ? DEFAULT_TERRAIN_BUFFER : ByteGrid.of(terrain);
+            terrain = null;
+        } else if ((terrainGrid != null) && (terrainGrid != DEFAULT_TERRAIN_BUFFER) && terrainGrid.isUniform((byte) 0)) {
+            terrainGrid = DEFAULT_TERRAIN_BUFFER;
         }
         if (waterLevel != null) {
             waterLevel = internUniformWaterLevelBuffer(waterLevel);
@@ -4740,7 +4744,13 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
      * an {@code int[]} under this name.
      */
     private int[] tallHeightMap;
-    protected byte[] terrain;
+    /** The terrain of each block column of the tile, as {@link Terrain} ordinals, in native memory. */
+    protected transient ByteGrid terrainGrid;
+    /**
+     * The same terrain as an array, only while the tile is being written or read: the serialised form of a tile keeps
+     * a {@code byte[]} under this name.
+     */
+    private byte[] terrain;
     protected byte[] waterLevel;
     /** The water levels of a tall tile above {@code minHeight}, in native memory. */
     protected transient ShortGrid tallWater;
@@ -4788,7 +4798,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private static final Terrain[] TERRAIN_VALUES = Terrain.values();
     private static final short[] DEFAULT_HEIGHTMAP_BUFFER = new short[TILE_SIZE * TILE_SIZE];
     private static final IntGrid DEFAULT_TALL_HEIGHTMAP_BUFFER = IntGrid.zeroed();
-    private static final byte[] DEFAULT_TERRAIN_BUFFER = new byte[TILE_SIZE * TILE_SIZE];
+    private static final ByteGrid DEFAULT_TERRAIN_BUFFER = ByteGrid.zeroed();
     private static final Map<Layer, byte[]> DEFAULT_LAYER_DATA_BUFFER = Collections.emptyMap();
     private static final Map<Layer, BitSet> DEFAULT_BIT_LAYER_DATA_BUFFER = Collections.emptyMap();
     private static final byte[] DEFAULT_WATERLEVEL_BUFFER = new byte[TILE_SIZE * TILE_SIZE];

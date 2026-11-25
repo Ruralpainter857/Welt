@@ -50,6 +50,9 @@ final class ParkedPlane {
         } else if (array instanceof ShortGrid grid) {
             handle = NativeTileStore.store(grid.toArray());
             kind = Kind.SHORT_GRID;
+        } else if (array instanceof ByteGrid grid) {
+            handle = NativeTileStore.store(grid.toArray());
+            kind = Kind.BYTE_GRID;
         } else {
             return null;
         }
@@ -84,10 +87,10 @@ final class ParkedPlane {
         final Object array;
         final boolean loaded;
         switch (kind) {
-            case BYTES, NIBBLES -> {
+            case BYTES, NIBBLES, BYTE_GRID -> {
                 final byte[] bytes = new byte[NativeTileStore.CELLS];
                 loaded = NativeTileStore.load(address, bytes);
-                array = (kind == Kind.NIBBLES) ? packNibbles(bytes) : bytes;
+                array = (kind == Kind.NIBBLES) ? packNibbles(bytes) : (kind == Kind.BYTE_GRID) ? ByteGrid.of(bytes) : bytes;
             }
             case SHORTS, SHORT_GRID -> {
                 final short[] shorts = new short[NativeTileStore.CELLS];
@@ -151,6 +154,13 @@ final class ParkedPlane {
                 cells = (cells != null) ? cells : new short[NativeTileStore.CELLS];
                 loaded = NativeTileStore.load(address, (short[]) cells);
             }
+            case BYTE_GRID -> {
+                final byte[] bytes = DECODED_BYTES.get();
+                loaded = NativeTileStore.load(address, bytes);
+                final ByteGrid grid = (cells != null) ? (ByteGrid) cells : ByteGrid.zeroed();
+                grid.copyFrom(bytes);
+                cells = grid;
+            }
             case SHORT_GRID -> {
                 final short[] shorts = DECODED_SHORTS.get();
                 loaded = NativeTileStore.load(address, shorts);
@@ -187,7 +197,7 @@ final class ParkedPlane {
      * @return The cell, or {@link Long#MIN_VALUE} if it cannot be read this way, in which case {@link #peek()} can.
      */
     long edgeCell(int x, int y) {
-        if ((kind == Kind.BYTES) || (kind == Kind.NIBBLES) || (handle.address == 0)) {
+        if ((kind == Kind.BYTES) || (kind == Kind.NIBBLES) || (kind == Kind.BYTE_GRID) || (handle.address == 0)) {
             return Long.MIN_VALUE;
         }
         final int edge, position;
@@ -278,6 +288,7 @@ final class ParkedPlane {
     /** The array into which each thread decodes a plane it peeks at for an {@link IntGrid}. */
     private static final ThreadLocal<int[]> DECODED = ThreadLocal.withInitial(() -> new int[NativeTileStore.CELLS]);
     private static final ThreadLocal<short[]> DECODED_SHORTS = ThreadLocal.withInitial(() -> new short[NativeTileStore.CELLS]);
+    private static final ThreadLocal<byte[]> DECODED_BYTES = ThreadLocal.withInitial(() -> new byte[NativeTileStore.CELLS]);
     private static final ThreadLocal<LastEdge> LAST_EDGE = ThreadLocal.withInitial(LastEdge::new);
 
     /**
@@ -296,13 +307,13 @@ final class ParkedPlane {
 
     /**
      * The type of the cells: {@code byte[]}, nibbles in a {@code byte[]}, {@code short[]}, {@code int[]}, an
-     * {@link IntGrid} or a {@link ShortGrid}.
+     * {@link IntGrid}, a {@link ShortGrid} or a {@link ByteGrid}.
      */
-    private enum Kind { BYTES, NIBBLES, SHORTS, INTS, GRID, SHORT_GRID }
+    private enum Kind { BYTES, NIBBLES, SHORTS, INTS, GRID, SHORT_GRID, BYTE_GRID }
 
     /** Whether the plane was parked from a {@link NativeGrid}, and is given back as one. */
     boolean isGrid() {
-        return (kind == Kind.GRID) || (kind == Kind.SHORT_GRID);
+        return (kind == Kind.GRID) || (kind == Kind.SHORT_GRID) || (kind == Kind.BYTE_GRID);
     }
 
     /** The cleaning action; it must not refer to the {@link ParkedPlane} itself. */

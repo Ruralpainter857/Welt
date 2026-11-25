@@ -118,6 +118,7 @@ final class WorldCanonicalDigest {
                     // Kept in native memory, and saved as the arrays of the serialised form
                     hash = mix(hash, digest((tile.tallHeights != null) ? tile.tallHeights.toArray() : null, path + ".tallHeights"));
                     hash = mix(hash, digest((tile.tallWater != null) ? tile.tallWater.toArray() : null, path + ".tallWater"));
+                    hash = mix(hash, digest((tile.terrainGrid != null) ? tile.terrainGrid.toArray() : null, path + ".terrainGrid"));
                 }
             } else {
                 hash = digestFields(object, type, path, hash);
