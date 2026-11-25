@@ -11,6 +11,7 @@ import org.pepsoft.worldpainter.exporting.MinecraftWorld;
 import org.pepsoft.worldpainter.exporting.SecondPassLayerExporter;
 import org.pepsoft.worldpainter.layers.Caves;
 import org.pepsoft.worldpainter.layers.Layer;
+import org.pepsoft.worldpainter.util.ThreadConfinedRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,7 +51,8 @@ public class CavesExporter extends AbstractCavesExporter<Caves> implements Secon
                 maxZForWorld = Math.min(settings.getMaximumLevel(), minecraftWorld.getMaxHeight() - 1),
                 minimumLevel = settings.getCavesEverywhereLevel();
         final boolean surfaceBreaking = settings.isSurfaceBreaking();
-        final Random random = new Random();
+        // The generators below are used by this thread only, and drawn from for every block of every column
+        final Random random = new ThreadConfinedRandom();
         final CaveSettings caveSettings = new CaveSettings();
         caveSettings.minZ = minZ;
         caveSettings.waterLevel = settings.waterLevel;
@@ -82,7 +84,7 @@ public class CavesExporter extends AbstractCavesExporter<Caves> implements Secon
                                 if (cavesValue > random.nextInt(CAVE_CHANCE)) {
                                     caveSettings.start = new Point3i(x, y, z);
                                     caveSettings.length = MathUtils.clamp(0, (int) Math.round((random.nextGaussian() + 2.0) * (MAX_CAVE_LENGTH / 3.0)), MAX_CAVE_LENGTH);
-                                    createTunnel(minecraftWorld, area, exportedArea, dimension, new Random(random.nextLong()), caveSettings, surfaceBreaking, minimumLevel);
+                                    createTunnel(minecraftWorld, area, exportedArea, dimension, new ThreadConfinedRandom(random.nextLong()), caveSettings, surfaceBreaking, minimumLevel);
                                 }
                             }
                         }
@@ -95,7 +97,7 @@ public class CavesExporter extends AbstractCavesExporter<Caves> implements Secon
 
     @Override
     public List<Fixup> addFeatures(Rectangle area, Rectangle exportedArea, MinecraftWorld minecraftWorld) {
-        final Random random = new Random(dimension.getSeed() + exportedArea.x & 65537L + exportedArea.y);
+        final Random random = new ThreadConfinedRandom(dimension.getSeed() + exportedArea.x & 65537L + exportedArea.y);
         excavatedBlocks.stream().forEach(blockIndex -> {
             final int z = (blockIndex / (area.height * area.width)) + minHeight;
             final int y = ((blockIndex / area.width) % area.height) + area.y;
@@ -125,7 +127,7 @@ public class CavesExporter extends AbstractCavesExporter<Caves> implements Secon
             }
             if (((location.x + radius) >= exportedArea.x) && ((location.x - radius) <= (exportedArea.x + exportedArea.width))
                     && ((location.y + radius) >= exportedArea.y) && ((location.y - radius) <= (exportedArea.y + exportedArea.height))) {
-                excavate(world, area, dimension, new Random((long) (segmentSeed + length)), tunnelSettings, location, radius, surfaceBreaking);
+                excavate(world, area, dimension, new ThreadConfinedRandom((long) (segmentSeed + length)), tunnelSettings, location, radius, surfaceBreaking);
             }
             length += direction.length();
             location.add(direction);
