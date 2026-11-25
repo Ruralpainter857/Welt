@@ -57,6 +57,35 @@ public class TunnelLayerRenderer extends PaintRenderer implements DimensionAware
         }
     }
     
+    /**
+     * The surface effect as the native viewport renderer takes it: the floor mode and level and the roof mode and
+     * level, with the modes coded 0 for a constant depth, 1 for a fixed height, 2 for an inverted depth and, for the
+     * roof only, 3 for a fixed height above the floor; or a floor mode of -1 when there is no dimension and the paint
+     * is drawn everywhere. {@code null} when the floor follows another dimension, which only Java draws.
+     */
+    public int[] getViewportSurfaceEffect() {
+        if (dimension == null) {
+            return new int[] {-1, 0, 0, 0};
+        }
+        final int floor = viewportModeCode(floorMode, false), roof = viewportModeCode(roofMode, true);
+        return ((floor < 0) || (roof < 0)) ? null : new int[] {floor, floorLevel, roof, roofLevel};
+    }
+
+    private static int viewportModeCode(TunnelLayer.Mode mode, boolean roof) {
+        switch (mode) {
+            case CONSTANT_DEPTH:
+                return 0;
+            case FIXED_HEIGHT:
+                return 1;
+            case INVERTED_DEPTH:
+                return 2;
+            case FIXED_HEIGHT_ABOVE_FLOOR:
+                return roof ? 3 : -1;
+            default:
+                return -1;
+        }
+    }
+
     private Effect getEffect(int x, int y) {
         final int terrainHeight = dimension.getIntHeightAt(x, y);
         final int floorLevel;

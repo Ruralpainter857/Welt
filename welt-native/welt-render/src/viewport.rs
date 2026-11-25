@@ -310,7 +310,7 @@ pub fn render_with_noise(
             } else if version == 2 {
                 6
             } else {
-                7
+                8
             })
                 .contains(&kind)
             || int(data, p + 12) as usize != cursor
@@ -318,6 +318,7 @@ pub fn render_with_noise(
             || kind <= 4 && int(data, p + 28) != 0
             || matches!(kind, 2 | 3) && bits == 4
             || kind == 4 && bits != 4
+            || kind == 8 && bits > 1
             || kind == 5 && bits != 4
             || kind == 6 && bits != 8
             || bits == 8 && kind != 6
@@ -364,9 +365,19 @@ pub fn render_with_noise(
                     cursor += 1024;
                 }
             }
-            7 => {
+            7 | 8 => {
                 if plane.lookup != cursor || cursor + 16 > data.len() {
                     return Err(bad);
+                }
+                if plane.kind == 8 {
+                    // The tunnel surface effect ahead of the paint: floor mode and level, roof mode and level
+                    if cursor + 32 > data.len()
+                        || !(-1..=2).contains(&int(data, cursor))
+                        || !(0..=3).contains(&int(data, cursor + 8))
+                    {
+                        return Err(bad);
+                    }
+                    cursor += 16;
                 }
                 let w = int(data, cursor) as usize;
                 let h = int(data, cursor + 4) as usize;
@@ -706,6 +717,24 @@ pub fn render_with_noise(
                                 rgb,
                                 if plane.bits <= 1 { value * 15 } else { value },
                             ),
+                            8 => {
+                                let painted = paint(
+                                    Plane {
+                                        lookup: plane.lookup + 16,
+                                        ..*plane
+                                    },
+                                    data,
+                                    origin_x.wrapping_add(x as i32),
+                                    origin_y.wrapping_add(y as i32),
+                                    rgb,
+                                    value * 15,
+                                );
+                                match tunnel_effect(data, plane.lookup, h) {
+                                    TunnelEffect::BreaksSurface => painted,
+                                    TunnelEffect::None => mix(painted, rgb, 64, false),
+                                    TunnelEffect::Underground => mix(painted, rgb, 160, false),
+                                }
+                            }
                             _ => unreachable!(),
                         };
                     }
@@ -728,6 +757,44 @@ pub fn render_with_noise(
         }
     }
     Ok(())
+}
+
+enum TunnelEffect {
+    None,
+    BreaksSurface,
+    Underground,
+}
+
+/// Java's `TunnelLayerRenderer.getEffect()` for a cell of terrain height `height`, from the floor and roof modes and
+/// levels at `at`; a floor mode of -1 draws the paint everywhere, as Java does without a dimension.
+fn tunnel_effect(data: &[u8], at: usize, height: i32) -> TunnelEffect {
+    let floor_mode = int(data, at);
+    if floor_mode < 0 {
+        return TunnelEffect::BreaksSurface;
+    }
+    let (floor_level, roof_mode, roof_level) =
+        (int(data, at + 4), int(data, at + 8), int(data, at + 12));
+    let floor = match floor_mode {
+        0 => height.wrapping_sub(floor_level),
+        1 => floor_level,
+        _ => floor_level.wrapping_sub(height.wrapping_sub(floor_level)),
+    };
+    if floor >= height {
+        return TunnelEffect::None;
+    }
+    let roof = match roof_mode {
+        0 => height.wrapping_sub(roof_level),
+        1 => roof_level,
+        2 => roof_level.wrapping_sub(height.wrapping_sub(roof_level)),
+        _ => floor.wrapping_add(roof_level),
+    };
+    if floor >= roof {
+        TunnelEffect::None
+    } else if height <= roof {
+        TunnelEffect::BreaksSurface
+    } else {
+        TunnelEffect::Underground
+    }
 }
 
 /// Java's `oppositesOverlap` for one rendered cell at tile coordinates (x, y).

@@ -244,6 +244,13 @@ final class ViewportRenderAccess {
     private static Model model(Layer layer, LayerRenderer renderer) {
         int bits = switch (layer.dataSize) { case BIT_PER_CHUNK -> 0; case BIT -> 1; case NIBBLE -> 4; case BYTE -> 8; default -> -1; };
         if (bits < 0) return null;
+        if (bits <= 1 && renderer.getClass() == org.pepsoft.worldpainter.layers.tunnel.TunnelLayerRenderer.class) {
+            // The paint, mixed in more lightly where the tunnels stay below the surface
+            org.pepsoft.worldpainter.layers.tunnel.TunnelLayerRenderer tunnel = (org.pepsoft.worldpainter.layers.tunnel.TunnelLayerRenderer) renderer;
+            if (tunnel.getViewportSurfaceEffect() == null || tunnel.getRed() != null && (tunnel.getW() <= 0 || tunnel.getH() <= 0
+                    || tunnel.getW() > tunnel.getH() || (long) tunnel.getW() * tunnel.getH() > 65536)) return null;
+            return new Model(layer, bits, 8, tunnel.getColour(), 0L, 0, renderer);
+        }
         if (bits <= 4 && renderer.getClass() == PaintRenderer.class) {
             PaintRenderer paint = (PaintRenderer) renderer;
             if (paint.getRed() != null && (paint.getW() <= 0 || paint.getH() <= 0 || paint.getW() > paint.getH()
@@ -342,9 +349,9 @@ final class ViewportRenderAccess {
             int end = planes; for (Model model : models) end += bytes(model.bits, area);
             int required = end + area * 4;
             for (Model model : models) required += model.kind == 5 ? 64 : model.kind == 6 ? 256 * 1024 + 1024 : 0;
-            for (Model model : models) if (model.kind == 7) {
+            for (Model model : models) if (model.kind == 7 || model.kind == 8) {
                 PaintRenderer paint = (PaintRenderer) model.renderer;
-                required += 16 + (paint.getRed() == null ? 0 : paint.getW() * paint.getH() * 16);
+                required += (model.kind == 8 ? 32 : 16) + (paint.getRed() == null ? 0 : paint.getW() * paint.getH() * 16);
             }
             if (mixtureCount != 0) required += mixtureBytes + area * 4;
             if (intersection != null) required += AREA * 4;
@@ -406,9 +413,16 @@ final class ViewportRenderAccess {
             }
             for (int i = 0; i < models.size(); i++) {
                 Model m = models.get(i);
-                if (m.kind == 7) {
+                if (m.kind == 7 || m.kind == 8) {
                     PaintRenderer paint = (PaintRenderer) m.renderer;
                     data.putInt(table + i * 32 + 28, offset);
+                    if (m.kind == 8) {
+                        // The floor mode and level and the roof mode and level ahead of the paint
+                        int[] effect = ((org.pepsoft.worldpainter.layers.tunnel.TunnelLayerRenderer) paint).getViewportSurfaceEffect();
+                        if (effect == null) return false;
+                        data.putInt(offset, effect[0]).putInt(offset + 4, effect[1]).putInt(offset + 8, effect[2]).putInt(offset + 12, effect[3]);
+                        offset += 16;
+                    }
                     boolean textured = paint.getRed() != null;
                     int cells = textured ? paint.getW() * paint.getH() : 0;
                     data.putInt(offset, textured ? paint.getW() : 0).putInt(offset + 4, textured ? paint.getH() : 0)
