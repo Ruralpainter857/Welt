@@ -320,7 +320,17 @@ fn predicted_size(residuals: &[u64]) -> usize {
 }
 
 fn varint_size(value: u64) -> usize {
-    (64 - (value | 1).leading_zeros() as usize).div_ceil(7)
+    // The number of seven bit groups for each number of significant bits
+    const GROUPS: [u8; 65] = {
+        let mut groups = [0u8; 65];
+        let mut bits = 0;
+        while bits <= 64 {
+            groups[bits] = bits.div_ceil(7) as u8;
+            bits += 1;
+        }
+        groups
+    };
+    GROUPS[64 - (value | 1).leading_zeros() as usize] as usize
 }
 
 fn encode_predicted(width: CellWidth, residuals: &[u64]) -> Vec<u8> {
@@ -401,22 +411,27 @@ fn rice_parameter(row: &[u64]) -> (u32, u64) {
         .sum::<u64>()
         / row.len() as u64;
     let estimate = 64 - mean.leading_zeros();
-    let cost = |k: u32| -> u64 {
-        row.iter()
-            .map(|&residual| {
-                let quotient = residual >> k;
-                if quotient < ESCAPE {
-                    quotient + 1 + k as u64
-                } else {
-                    ESCAPE + ESCAPE_BITS as u64
-                }
-            })
-            .sum()
-    };
-    (estimate.saturating_sub(2)..=(estimate + 1).min(ESCAPE_BITS))
-        .map(|k| (k, cost(k)))
+    // The candidates around the estimate; when the residuals are so large that none is left, the parameter is zero
+    let first = estimate.saturating_sub(2);
+    let last = (estimate + 1).min(ESCAPE_BITS);
+    let (first, last) = if first <= last { (first, last) } else { (0, 0) };
+    // Their costs, summed in one pass over the row
+    let mut costs = [0u64; 4];
+    for &residual in row {
+        for (offset, cost) in costs.iter_mut().enumerate() {
+            let k = first + offset as u32;
+            let quotient = residual >> k;
+            *cost += if quotient < ESCAPE {
+                quotient + 1 + k as u64
+            } else {
+                ESCAPE + ESCAPE_BITS as u64
+            };
+        }
+    }
+    (first..=last)
+        .map(|k| (k, costs[(k - first) as usize]))
         .min_by_key(|&(_, cost)| cost)
-        .unwrap_or((0, cost(0)))
+        .expect("there is at least one candidate")
 }
 
 /// A run of zero residuals is written as a zero token followed by the run
@@ -740,6 +755,72 @@ impl Reader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The parameter search, written out as one pass per candidate.
+    fn rice_parameter_reference(row: &[u64]) -> (u32, u64) {
+        let mean = row
+            .iter()
+            .map(|&residual| residual.min(1 << 40))
+            .sum::<u64>()
+            / row.len() as u64;
+        let estimate = 64 - mean.leading_zeros();
+        let cost = |k: u32| -> u64 {
+            row.iter()
+                .map(|&residual| {
+                    let quotient = residual >> k;
+                    if quotient < ESCAPE {
+                        quotient + 1 + k as u64
+                    } else {
+                        ESCAPE + ESCAPE_BITS as u64
+                    }
+                })
+                .sum()
+        };
+        (estimate.saturating_sub(2)..=(estimate + 1).min(ESCAPE_BITS))
+            .map(|k| (k, cost(k)))
+            .min_by_key(|&(_, cost)| cost)
+            .unwrap_or((0, cost(0)))
+    }
+
+    #[test]
+    fn rice_parameters_match_the_search_one_candidate_at_a_time() {
+        let mut next = noise(41);
+        for magnitude in [0u32, 1, 3, 8, 15, 24, 33, 38, 42, 63] {
+            for _ in 0..20 {
+                let row: Vec<u64> = (0..SIDE)
+                    .map(|_| {
+                        let value = next();
+                        if magnitude == 0 {
+                            0
+                        } else {
+                            value >> (64 - magnitude)
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    rice_parameter(&row),
+                    rice_parameter_reference(&row),
+                    "magnitude {magnitude}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn varint_sizes_count_seven_bit_groups() {
+        // A varint holds seven bits per byte, and zero takes one byte
+        assert_eq!(varint_size(0), 1);
+        for bits in 1..=64u32 {
+            let largest = if bits == 64 {
+                u64::MAX
+            } else {
+                (1u64 << bits) - 1
+            };
+            let expected = bits.div_ceil(7) as usize;
+            assert_eq!(varint_size(largest), expected, "{bits} bits");
+            assert_eq!(varint_size(1u64 << (bits - 1)), expected, "{bits} bits");
+        }
+    }
 
     fn round_trip(width: CellWidth, cells: &[i32]) -> usize {
         let encoded = encode(width, cells);
