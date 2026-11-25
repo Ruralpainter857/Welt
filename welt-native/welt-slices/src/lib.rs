@@ -234,7 +234,7 @@ use welt_gen::height_map_tree::{
     fill_height_map_tree, fill_height_map_tree_points, fill_slope_samples, HeightMapNode,
     MAX_PROGRAM_NODES,
 };
-use welt_gen::noise_column::{fill_first_match_column, Noise, MAX_NOISES};
+use welt_gen::noise_column::{fill_biased_column, fill_first_match_column, Noise, MAX_NOISES};
 use welt_gen::noise_height_map::NoiseHeightMapBulk;
 use welt_gen::resource_noise::fill_resource_materials_into;
 use welt_gen::stone_mix::{fill_stone_mix_column, StoneMixSettings, MAX_COLUMN};
@@ -4501,6 +4501,7 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
 thread_local! {
     static STONE_MIX_COLUMN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static NOISE_COLUMN: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static BIASED_COLUMN: RefCell<(Vec<f32>, Vec<u8>)> = const { RefCell::new((Vec::new(), Vec::new())) };
 }
 
 /// Decide the materials of a column of the Stone Mix terrain, one byte per
@@ -4668,6 +4669,80 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
                 let set_byte: SetByteArrayRegion =
                     std::mem::transmute(function(env, SET_BYTE_ARRAY_REGION));
                 set_byte(env, output, 0, length as jint, column.as_ptr().cast());
+                WeltError::Ok as jint
+            })
+        })
+    }
+}
+
+/// Decide, for `length` blocks of a column from `z_from` up, whether
+/// `(value + offset) - bias > level` with the bias of each block from
+/// `biases` (see `welt_gen::noise_column::fill_biased_column`): one byte per
+/// block, into `output`.
+///
+/// # Safety
+/// `env` and both arrays must be valid references supplied by the current JVM frame.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeBiasedColumn(
+    env: *mut JNIEnv,
+    _class: jclass,
+    seed: jlong,
+    horizontal_blob_size: f32,
+    vertical_blob_size: f32,
+    x: jint,
+    y: jint,
+    z_from: jint,
+    length: jint,
+    offset: f32,
+    level: f32,
+    biases: jobject,
+    output: jobject,
+) -> jint {
+    unsafe {
+        jni_catch(env, || {
+            if biases.is_null() || output.is_null() {
+                return WeltError::IllegalArgument as jint;
+            }
+            type GetArrayLength = unsafe extern "system" fn(*mut JNIEnv, jobject) -> jint;
+            type GetFloatArrayRegion =
+                unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *mut f32);
+            type SetByteArrayRegion =
+                unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *const i8);
+            let get_array_length: GetArrayLength =
+                std::mem::transmute(function(env, GET_ARRAY_LENGTH));
+            if !(1..=MAX_COLUMN as jint).contains(&length)
+                || get_array_length(env, biases) < length
+                || get_array_length(env, output) < length
+            {
+                return WeltError::IllegalArgument as jint;
+            }
+            let get_float: GetFloatArrayRegion =
+                std::mem::transmute(function(env, GET_FLOAT_ARRAY_REGION));
+            let set_byte: SetByteArrayRegion =
+                std::mem::transmute(function(env, SET_BYTE_ARRAY_REGION));
+            BIASED_COLUMN.with(|buffers| {
+                let (bias_values, decisions) = &mut *buffers.borrow_mut();
+                bias_values.resize(length as usize, 0.0);
+                decisions.resize(length as usize, 0);
+                get_float(env, biases, 0, length, bias_values.as_mut_ptr());
+                if fill_biased_column(
+                    seed,
+                    horizontal_blob_size,
+                    vertical_blob_size,
+                    x,
+                    y,
+                    z_from,
+                    offset,
+                    level,
+                    bias_values,
+                    decisions,
+                )
+                .is_err()
+                {
+                    return WeltError::IllegalArgument as jint;
+                }
+                set_byte(env, output, 0, length, decisions.as_ptr().cast());
                 WeltError::Ok as jint
             })
         })

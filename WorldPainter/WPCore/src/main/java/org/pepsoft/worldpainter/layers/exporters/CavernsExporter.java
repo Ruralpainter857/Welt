@@ -15,6 +15,8 @@ import org.pepsoft.worldpainter.exporting.MinecraftWorld;
 import org.pepsoft.worldpainter.exporting.SecondPassLayerExporter;
 import org.pepsoft.worldpainter.layers.Caverns;
 import org.pepsoft.worldpainter.layers.Void;
+import org.pepsoft.worldpainter.nativeapi.NativeFeatures;
+import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
 import java.awt.*;
 import java.io.IOException;
@@ -73,10 +75,11 @@ public class CavernsExporter extends AbstractCavesExporter<Caverns> implements S
                     final int cavernsValue = Math.max(minimumLevel, tile.getLayerValue(Caverns.INSTANCE, localX, localY));
                     if (cavernsValue > 0) {
                         final int terrainheight = Math.min(tile.getIntHeight(localX, localY), maxY);
-//                        if ((x == 0) && (z == 0)) {
-//                            System.out.println("terrainHeight: " + terrainheight);
-//                        }
-                        for (int y = terrainheight; fallThrough ? (y >= minHeight) : (y >= minYAdjusted); y--) {
+                        final int bottom = fallThrough ? minHeight : minYAdjusted;
+                        final byte[] caverns = (terrainheight >= bottom)
+                                ? cavernColumn(seed, worldX, worldY, terrainheight, bottom, cavernsValue, surfaceBreaking, fallThrough, minY, extremeY)
+                                : null;
+                        for (int y = terrainheight; y >= bottom; y--) {
                             if (chunk.getMaterial(x, y, z).empty) {
                                 // There is already a void here; assume that things
                                 // like removing water, etc. have already been done
@@ -84,23 +87,7 @@ public class CavernsExporter extends AbstractCavesExporter<Caverns> implements S
                                 emptyBlockEncountered();
                                 continue;
                             }
-                            float bias = CAVERN_CHANCE
-                                    * Math.max(
-                                    0.1f * (10 - Math.min(
-                                            Math.min(
-                                                    surfaceBreaking ? Integer.MAX_VALUE : (terrainheight - Math.max(dimension.getTopLayerDepth(worldX, worldY, terrainheight), 3) - y),
-                                                    (fallThrough ? extremeY : (y - 1)) - minY),
-                                            10)),
-                                    1.0f - cavernsValue / 15.0f);
-                            if (fallThrough && (y < minHeight + 5)) {
-                                // Widen the caverns towards the bottom
-                                bias -= (minHeight + 5 - y) * 0.05f;
-                            }
-                            final float cavernLikelyhood = perlinNoise.getPerlinNoise(worldX / MEDIUM_BLOBS, worldY / MEDIUM_BLOBS, y / SMALL_BLOBS) + 0.5f - bias;
-//                            if ((x == 0) && (z == 0)) {
-//                                System.out.println(y + ": bias: " + bias + ", cavernLikelyHood: " + cavernLikelyhood);
-//                            }
-                            processBlock(chunk, x, y, z, cavernLikelyhood > CAVERN_CHANCE);
+                            processBlock(chunk, x, y, z, caverns[y - bottom] != 0);
                         }
                     }
                     if (glassCeiling) {
@@ -141,21 +128,13 @@ public class CavernsExporter extends AbstractCavesExporter<Caverns> implements S
                     final int cavernsValue = Math.max(minimumLevel, tile.getLayerValue(Caverns.INSTANCE, xInTile, yInTile));
                     if (cavernsValue > 0) {
                         final int terrainheight = Math.min(tile.getIntHeight(xInTile, yInTile), maxY);
-                        for (int y = terrainheight; fallThrough ? (y >= minHeight) : (y >= minYAdjusted); y--) {
-                            float bias = CAVERN_CHANCE
-                                    * Math.max(
-                                    0.1f * (10 - Math.min(
-                                            Math.min(
-                                                    surfaceBreaking ? Integer.MAX_VALUE : (terrainheight - Math.max(dimension.getTopLayerDepth(worldX, worldY, terrainheight), 3) - y),
-                                                    (fallThrough ? extremeY : (y - 1)) - minY),
-                                            10)),
-                                    1.0f - cavernsValue / 15.0f);
-                            if (fallThrough && (y < minHeight + 5)) {
-                                // Widen the caverns towards the bottom
-                                bias -= (minHeight + 5 - y) * 0.05f;
-                            }
-                            final float cavernLikelyhood = perlinNoise.getPerlinNoise(worldX / MEDIUM_BLOBS, worldY / MEDIUM_BLOBS, y / SMALL_BLOBS) + 0.5f - bias;
-                            if (cavernLikelyhood > CAVERN_CHANCE) {
+                        final int bottom = fallThrough ? minHeight : minYAdjusted;
+                        if (terrainheight < bottom) {
+                            continue;
+                        }
+                        final byte[] caverns = cavernColumn(seed, worldX, worldY, terrainheight, bottom, cavernsValue, surfaceBreaking, fallThrough, minY, extremeY);
+                        for (int y = terrainheight; y >= bottom; y--) {
+                            if (caverns[y - bottom] != 0) {
                                 decorateBlock(minecraftWorld, random, worldX, worldY, y);
                             }
                         }
@@ -167,8 +146,65 @@ public class CavernsExporter extends AbstractCavesExporter<Caverns> implements S
         return null;
     }
 
+    /**
+     * Decide where the caverns of a column go, from {@code bottom} to {@code top} inclusive.
+     *
+     * @return An array of this thread in which the entry at {@code y - bottom} is not zero where the block at height
+     * {@code y} lies in a cavern; valid until the next call.
+     */
+    private byte[] cavernColumn(long seed, int worldX, int worldY, int top, int bottom, int cavernsValue,
+                                boolean surfaceBreaking, boolean fallThrough, int minY, int extremeY) {
+        final int length = top - bottom + 1;
+        final ColumnBuffers buffers = COLUMN_BUFFERS.get().ensureCapacity(length);
+        final float[] biases = buffers.biases;
+        final byte[] caverns = buffers.caverns;
+        // The depth of the top layer depends on the column only
+        final int topLayerDepth = surfaceBreaking ? 0 : Math.max(dimension.getTopLayerDepth(worldX, worldY, top), 3);
+        for (int y = bottom; y <= top; y++) {
+            float bias = CAVERN_CHANCE
+                    * Math.max(
+                    0.1f * (10 - Math.min(
+                            Math.min(
+                                    surfaceBreaking ? Integer.MAX_VALUE : (top - topLayerDepth - y),
+                                    (fallThrough ? extremeY : (y - 1)) - minY),
+                            10)),
+                    1.0f - cavernsValue / 15.0f);
+            if (fallThrough && (y < minHeight + 5)) {
+                // Widen the caverns towards the bottom
+                bias -= (minHeight + 5 - y) * 0.05f;
+            }
+            biases[y - bottom] = bias;
+        }
+        if (NativeFeatures.isEnabled(NativeFeatures.CAVERNS)
+                && NativeSlices.biasedColumn(seed + SEED_OFFSET, MEDIUM_BLOBS, SMALL_BLOBS, worldX, worldY, bottom,
+                        length, 0.5f, CAVERN_CHANCE, biases, caverns)) {
+            return caverns;
+        }
+        for (int y = bottom; y <= top; y++) {
+            final float cavernLikelyhood = perlinNoise.getPerlinNoise(worldX / MEDIUM_BLOBS, worldY / MEDIUM_BLOBS, y / SMALL_BLOBS) + 0.5f - biases[y - bottom];
+            caverns[y - bottom] = (byte) ((cavernLikelyhood > CAVERN_CHANCE) ? 1 : 0);
+        }
+        return caverns;
+    }
+
     private final PerlinNoise perlinNoise = new PerlinNoise(0);
 //    private int lowestValueCavern = Integer.MAX_VALUE;
+
+    /** The biases and decisions of the column being decided by each thread. */
+    private static final class ColumnBuffers {
+        ColumnBuffers ensureCapacity(int length) {
+            if (biases.length < length) {
+                biases = new float[length];
+                caverns = new byte[length];
+            }
+            return this;
+        }
+
+        float[] biases = new float[512];
+        byte[] caverns = new byte[512];
+    }
+
+    private static final ThreadLocal<ColumnBuffers> COLUMN_BUFFERS = ThreadLocal.withInitial(ColumnBuffers::new);
     
     private static final float CAVERN_CHANCE = 0.5f;
     private static final long SEED_OFFSET = 37;

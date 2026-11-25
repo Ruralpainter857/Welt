@@ -300,6 +300,119 @@ impl AxisSet {
     }
 }
 
+/// Decide, for every block of the column at `x`, `y` from `z_from` up, one
+/// per entry of `biases`, whether `(value + offset) - bias > level` in single
+/// precision, as the Java caverns decide where to carve: one for yes, zero for
+/// no. The noise is sampled at `x` and `y` divided by `horizontal_blob_size`
+/// and the height divided by `vertical_blob_size`, in single precision.
+///
+/// Only blocks whose noise reaches the lowest value that could pass, with a
+/// margin far wider than the rounding of the expression, are sampled exactly;
+/// the column scan passes over the others without sampling.
+#[allow(clippy::too_many_arguments)]
+pub fn fill_biased_column(
+    seed: i64,
+    horizontal_blob_size: f32,
+    vertical_blob_size: f32,
+    x: i32,
+    y: i32,
+    z_from: i32,
+    offset: f32,
+    level: f32,
+    biases: &[f32],
+    output: &mut [u8],
+) -> Result<(), InvalidColumn> {
+    let length = biases.len();
+    let blob_sizes_valid = [horizontal_blob_size, vertical_blob_size]
+        .iter()
+        .all(|size| size.is_finite() && *size > 0.0);
+    if length == 0
+        || length > MAX_COLUMN
+        || output.len() != length
+        || !blob_sizes_valid
+        || !(offset.is_finite() && level.is_finite())
+        || !biases.iter().all(|bias| bias.is_finite())
+        || i64::from(z_from) + length as i64 - 1 > i64::from(i32::MAX)
+    {
+        return Err(InvalidColumn);
+    }
+    let z_to = z_from + (length as i32 - 1);
+    let lowest_bias = biases.iter().copied().fold(f32::INFINITY, f32::min);
+    let lowest = f64::from(level) - f64::from(offset) + f64::from(lowest_bias) - BIASED_MARGIN;
+    let candidate = (lowest as f32).next_down();
+    BIASED_WORKSPACE.with(|workspace| {
+        let mut workspace = workspace.borrow_mut();
+        let workspace = match &mut *workspace {
+            Some(workspace)
+                if workspace.seed == seed
+                    && workspace
+                        .axes
+                        .serves(&Noise::new(seed, 0.0, vertical_blob_size)) =>
+            {
+                workspace
+            }
+            slot => slot.insert(BiasedWorkspace {
+                seed,
+                perlin: PerlinNoise::new(seed),
+                axes: AxisSet::new(vertical_blob_size, 1.0),
+                marks: Vec::new(),
+            }),
+        };
+        workspace.axes.prepare(z_from, z_to);
+        workspace.marks.clear();
+        workspace.marks.resize(length, 0);
+        let position = |value: i32, size: f32| f64::from(value as f32 / size);
+        let (position_x, position_y) = (
+            position(x, horizontal_blob_size),
+            position(y, horizontal_blob_size),
+        );
+        let column_x = PerlinNoise::prepare_axis_3d(position_x);
+        let column_y = PerlinNoise::prepare_axis_3d(position_y);
+        let mut column = workspace.perlin.prepare_column_3d(column_x, column_y);
+        workspace.perlin.mark_column_3d_descending_with(
+            &mut column,
+            &PerlinColumnBounds::new(column_x, column_y),
+            workspace.axes.range(z_from, z_to),
+            candidate,
+            1,
+            &mut workspace.marks,
+        );
+        for (((target, &mark), &bias), z) in output
+            .iter_mut()
+            .zip(workspace.marks.iter())
+            .zip(biases)
+            .zip(z_from..)
+        {
+            *target = if mark != 0 {
+                let value = workspace.perlin.get_perlin_noise_3d(
+                    position_x,
+                    position_y,
+                    position(z, vertical_blob_size),
+                );
+                ((value + offset) - bias > level) as u8
+            } else {
+                0
+            };
+        }
+    });
+    Ok(())
+}
+
+/// How far below the exact boundary the candidates of [`fill_biased_column`]
+/// start: thousands of times the rounding error of its expression.
+const BIASED_MARGIN: f64 = 1.0e-4;
+
+struct BiasedWorkspace {
+    seed: i64,
+    perlin: PerlinNoise,
+    axes: AxisSet,
+    marks: Vec<i8>,
+}
+
+thread_local! {
+    static BIASED_WORKSPACE: RefCell<Option<BiasedWorkspace>> = const { RefCell::new(None) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,6 +521,81 @@ mod tests {
             check(&first, &COLUMNS[..2]);
             check(&second, &COLUMNS[..2]);
         }
+    }
+
+    /// The caverns expression for each block on its own.
+    fn biased_reference(seed: i64, x: i32, y: i32, z: i32, bias: f32) -> u8 {
+        let value = PerlinNoise::new(seed).get_perlin_noise_3d(
+            f64::from(x as f32 / 13.123),
+            f64::from(y as f32 / 13.123),
+            f64::from(z as f32 / 16.411),
+        );
+        ((value + 0.5) - bias > 0.5) as u8
+    }
+
+    #[test]
+    fn biased_columns_match_block_by_block() {
+        for seed in [37, -1_234_567_890_123] {
+            for &(x, y, z_from, z_to) in &COLUMNS {
+                let biases: Vec<f32> = (z_from..=z_to)
+                    .map(|z| match z.rem_euclid(7) {
+                        0 => 0.5,
+                        1 => 0.0,
+                        2 => -0.1,
+                        _ => 0.2333 + (z as f32 * 0.001),
+                    })
+                    .collect();
+                let mut output = vec![0; biases.len()];
+                fill_biased_column(
+                    seed,
+                    13.123,
+                    16.411,
+                    x,
+                    y,
+                    z_from,
+                    0.5,
+                    0.5,
+                    &biases,
+                    &mut output,
+                )
+                .unwrap();
+                for ((z, &decided), &bias) in (z_from..).zip(&output).zip(&biases) {
+                    assert_eq!(
+                        biased_reference(seed, x, y, z, bias),
+                        decided,
+                        "{seed} at {x},{y},{z}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_biased_columns_are_refused() {
+        let mut output = [0; 2];
+        assert_eq!(
+            Err(InvalidColumn),
+            fill_biased_column(
+                1,
+                13.123,
+                16.411,
+                0,
+                0,
+                0,
+                0.5,
+                0.5,
+                &[0.1, f32::NAN],
+                &mut output
+            )
+        );
+        assert_eq!(
+            Err(InvalidColumn),
+            fill_biased_column(1, 0.0, 16.411, 0, 0, 0, 0.5, 0.5, &[0.1, 0.2], &mut output)
+        );
+        assert_eq!(
+            Err(InvalidColumn),
+            fill_biased_column(1, 13.123, 16.411, 0, 0, 0, 0.5, 0.5, &[0.1], &mut output)
+        );
     }
 
     #[test]
