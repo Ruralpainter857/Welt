@@ -845,22 +845,28 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             throw new IllegalArgumentException("Expected render data for every tile cell");
         }
         final byte[] terrain = (terrainOrdinals != null) ? (byte[]) readGrid(TERRAIN) : null;
+        // A raw height below 2^23 above a minimum height within 2^15 of zero makes a float height that is exact, so
+        // rounding it is the same as rounding the raw height in 1/256ths
+        final boolean exactHeights = (minHeight > -32768) && (minHeight < 32768);
         if (tall) {
             final int[] tallHeightMap = (int[]) readGrid(TALL_HEIGHTMAP);
             final short[] tallWaterLevel = (short[]) readGrid(TALL_WATERLEVEL);
             for (int index = 0; index < area; index++) {
-                final float height = tallHeightMap[index] / 256f + minHeight;
+                final int raw = tallHeightMap[index];
+                final float height = raw / 256f + minHeight;
                 heights[index] = height;
-                intHeights[index] = Math.round(height);
+                intHeights[index] = (exactHeights && (raw >= 0) && (raw < (1 << 23))) ? minHeight + ((raw + 128) >> 8)
+                        : Math.round(height);
                 waterLevels[index] = (tallWaterLevel[index] & 0xFFFF) + minHeight;
             }
         } else {
             final short[] heightMap = (short[]) readGrid(HEIGHTMAP);
             final byte[] waterLevel = (byte[]) readGrid(WATERLEVEL);
             for (int index = 0; index < area; index++) {
-                final float height = (heightMap[index] & 0xFFFF) / 256f + minHeight;
+                final int raw = heightMap[index] & 0xFFFF;
+                final float height = raw / 256f + minHeight;
                 heights[index] = height;
-                intHeights[index] = Math.round(height);
+                intHeights[index] = exactHeights ? minHeight + ((raw + 128) >> 8) : Math.round(height);
                 waterLevels[index] = (waterLevel[index] & 0xFF) + minHeight;
             }
         }

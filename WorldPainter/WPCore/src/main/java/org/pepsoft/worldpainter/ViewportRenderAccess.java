@@ -59,6 +59,9 @@ final class ViewportRenderAccess {
     private final MixedMaterial[] mixtures = new MixedMaterial[TERRAINS.length];
     /** The terrains with a noise model (see {@link #NOISE_MODELS}) met in the current tile. */
     private final boolean[] noiseTerrains = new boolean[TERRAINS.length];
+    /** The terrain ordinals already planned for the current tile. */
+    private final boolean[] plannedInTile = new boolean[256];
+    private final int[] wetRow = new int[128];
     private byte[] sampledTerrains = new byte[0];
     private final Platform platform;
     private ByteBuffer data;
@@ -68,6 +71,13 @@ final class ViewportRenderAccess {
 
     ViewportRenderAccess(Platform platform) {
         this.platform = platform;
+    }
+    /** Plan a terrain ordinal met in the current tile; each one is planned once per tile. */
+    private boolean planTerrainOnce(int i) {
+        if (i >= TERRAINS.length) return false;
+        if (plannedInTile[i]) return true;
+        plannedInTile[i] = true;
+        return planTerrain(i);
     }
     private boolean planTerrain(int i) {
         if (NOISE_MODELS[i] != null) {
@@ -244,8 +254,8 @@ final class ViewportRenderAccess {
                 tile.copySampledTerrainOrdinals(shift, sampledTerrains);
             }
             byte[] planningTerrains = compact ? sampledTerrains : terrains;
-            for (int cell = 0; cell < area; cell++) if ((planningTerrains[cell] & 255) >= TERRAINS.length
-                    || !planTerrain(planningTerrains[cell] & 255)) return false;
+            Arrays.fill(plannedInTile, false);
+            for (int cell = 0; cell < area; cell++) if (!planTerrainOnce(planningTerrains[cell] & 255)) return false;
             int mixtureCount = 0, mixtureBytes = 0;
             for (MixedMaterial mixture : mixtures) if (mixture != null) { mixtureCount++; mixtureBytes += 12 + mixture.viewportModelBytes(); }
             for (int terrain = 0; terrain < noiseTerrains.length; terrain++) if (noiseTerrains[terrain]) { mixtureCount++; mixtureBytes += 12 + NOISE_MODELS[terrain].length; }
@@ -298,7 +308,7 @@ final class ViewportRenderAccess {
                 tile.copySampledRenderPoints(shift, data, terrainOffset, heightOffset, wetOffset);
                 for (int cell = 0; cell < area; cell++) {
                     int terrain = data.get(terrainOffset + cell) & 255;
-                    if (terrain >= TERRAINS.length || !planTerrain(terrain)) return false;
+                    if (!planTerrainOnce(terrain)) return false;
                 }
                 for (int i = 0; i < width; i++) {
                     edge(edges[0], i << shift, 127, heightOffset + (i * 5 + 1) * 4, wetOffset + (i * 5 + 1) * 4);
@@ -310,12 +320,15 @@ final class ViewportRenderAccess {
                 data.position(terrainOffset); data.put(terrains);
                 data.position(heightOffset);
                 IntBuffer heightHalo = data.slice().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+                data.position(wetOffset);
+                IntBuffer wetHalo = data.slice().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
                 for (int y = 0; y < 128; y++) {
                     heightHalo.position((y + 1) * 130 + 1); heightHalo.put(heights, y * 128, 128);
                     for (int x = 0; x < 128; x++) {
                         int cell = x + y * 128;
-                        data.putInt(wetOffset + ((y + 1) * 130 + x + 1) * 4, water[cell] > heights[cell] ? water[cell] : Integer.MIN_VALUE);
+                        wetRow[x] = water[cell] > heights[cell] ? water[cell] : Integer.MIN_VALUE;
                     }
+                    wetHalo.position((y + 1) * 130 + 1); wetHalo.put(wetRow);
                 }
                 for (int i = 0; i < 128; i++) {
                     edge(edges[0], i, 127, heightOffset + (i + 1) * 4, wetOffset + (i + 1) * 4);
