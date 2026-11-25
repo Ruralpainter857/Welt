@@ -2,8 +2,15 @@ package org.pepsoft.worldpainter.platforms;
 
 import org.junit.Test;
 import org.pepsoft.minecraft.Material;
+import org.pepsoft.minecraft.MC118AnvilChunk;
 import org.pepsoft.util.Box;
+import org.pepsoft.worldpainter.DefaultPlugin;
+import org.pepsoft.worldpainter.WPContext;
+import org.pepsoft.worldpainter.exporting.WorldRegion;
 import org.pepsoft.worldpainter.objects.MinecraftWorldObject;
+import org.pepsoft.worldpainter.plugins.WPPluginManager;
+
+import java.util.Random;
 
 import static org.junit.Assert.*;
 import static org.pepsoft.minecraft.Constants.*;
@@ -12,7 +19,8 @@ import static org.pepsoft.worldpainter.platforms.JavaExportSettings.FloatMode.*;
 
 /**
  * Each family of block rules still applies to the blocks it is meant for, in the middle of terrain that no rule
- * touches.
+ * touches, and chunks in the 1.18 format, whose blocks are classified by section palette, come out exactly as when
+ * every column is examined block by block.
  */
 public class Java1_15PostProcessorTest {
     @Test
@@ -80,6 +88,62 @@ public class Java1_15PostProcessorTest {
         for (int x = 0; x < 32; x++) {
             for (int y = 0; y < 32; y++) {
                 assertSame(STONE, world.getMaterialAt(x, y, 0));
+            }
+        }
+    }
+
+    @Test
+    public void chunksClassifiedByPaletteMatchColumnsExaminedBlockByBlock() throws Exception {
+        // A world region needs the platform providers
+        if (WPPluginManager.getInstance() == null) {
+            WPPluginManager.initialise(null, WPContext.INSTANCE);
+        }
+        final Material grass = Material.get(MC_GRASS_BLOCK).withProperty(SNOWY, false);
+        final Material[] scattered = {SAND, GRAVEL, STATIONARY_WATER, STATIONARY_LAVA, AIR, AIR, AIR, grass,
+                grass.withProperty(SNOWY, true), SNOW, Material.get(MC_POPPY), Material.get(MC_DEAD_BUSH),
+                Material.get(MC_OAK_LEAVES).withProperty(PERSISTENT, false), FIRE, DIRT,
+                Material.get(MC_TALL_GRASS).withProperty(HALF, "lower"), Material.get(MC_LILY_PAD)};
+        for (long seed = 1; seed <= 4; seed++) {
+            final Box volume = new Box(0, 32, 0, 32, 0, 160);
+            // Chunks taller than their region cannot be classified by palette, so their columns are examined block
+            // by block, in the same kind of world
+            final WorldRegion columns = new WorldRegion(0, 0, 0, 160, DefaultPlugin.JAVA_ANVIL_1_20_5);
+            final WorldRegion chunks = new WorldRegion(0, 0, 0, 160, DefaultPlugin.JAVA_ANVIL_1_20_5);
+            for (int chunkX = 0; chunkX < 2; chunkX++) {
+                for (int chunkZ = 0; chunkZ < 2; chunkZ++) {
+                    columns.addChunk(new MC118AnvilChunk(chunkX, chunkZ, 0, 176));
+                    chunks.addChunk(new MC118AnvilChunk(chunkX, chunkZ, 0, 160));
+                }
+            }
+            final Random random = new Random(seed);
+            for (int x = 0; x < 32; x++) {
+                for (int y = 0; y < 32; y++) {
+                    final int surface = 50 + random.nextInt(60);
+                    for (int z = 0; z <= surface + 3; z++) {
+                        final Material material;
+                        if (z > surface) {
+                            material = (random.nextInt(4) == 0) ? scattered[random.nextInt(scattered.length)] : AIR;
+                        } else if ((random.nextInt(12) == 0) || (z == surface)) {
+                            material = scattered[random.nextInt(scattered.length)];
+                        } else {
+                            material = STONE;
+                        }
+                        columns.setMaterialAt(x, y, z, material);
+                        chunks.setMaterialAt(x, y, z, material);
+                    }
+                }
+            }
+            final JavaExportSettings settings = new JavaExportSettings(DROP, DROP, SUPPORT, DROP, DROP, true, true,
+                    false, false, false, false, true, true);
+            new Java1_15PostProcessor().postProcess(columns, volume, settings, null);
+            new Java1_15PostProcessor().postProcess(chunks, volume, settings, null);
+            for (int x = 0; x < 32; x++) {
+                for (int y = 0; y < 32; y++) {
+                    for (int z = 0; z < 160; z++) {
+                        assertSame("seed " + seed + " at " + x + "," + y + "," + z, columns.getMaterialAt(x, y, z),
+                                chunks.getMaterialAt(x, y, z));
+                    }
+                }
             }
         }
     }

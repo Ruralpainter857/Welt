@@ -200,7 +200,8 @@ public class Java1_15PostProcessor extends PostProcessor {
             if (top < minZ) {
                 return true;
             }
-            final long[] subjects = new long[((top - bottom + 1) << 8) >> 6], supports = new long[subjects.length];
+            final int columnWords = MC118AnvilChunk.columnWords(bottom, top);
+            final long[] subjects = new long[256 * columnWords], supports = new long[subjects.length];
             if ((! chunk.markMaterials(bottom, top, material -> (flags(material) & SUBJECT) != 0, subjects))
                     || (! chunk.markMaterials(bottom, top, material -> (flags(material) & SUPPORT) != 0, supports))) {
                 return false;
@@ -208,16 +209,19 @@ public class Java1_15PostProcessor extends PostProcessor {
             for (int x = fromX; x <= toX; x++) {
                 for (int y = fromY; y <= toY; y++) {
                     final int columnMaxZ = Math.min(minecraftWorld.getHighestNonAirBlock(x, y), maxZ);
-                    final int offset = ((y & 15) << 4) | (x & 15);
+                    final int columnBit = ((((y & 15) << 4) | (x & 15)) * columnWords) << 6;
                     // The block below the current one, when the rules have looked at it
                     boolean belowKnown = minZ <= worldMinZ;
                     Material materialBelow = AIR;
                     for (int z = minZ; z <= columnMaxZ; z++) {
-                        final boolean candidate = isSet(subjects, ((z - bottom) << 8) | offset)
+                        final boolean candidate = isSet(subjects, columnBit + z - bottom)
                                 || (belowKnown ? ((flags(materialBelow) & SUPPORT) != 0)
-                                    : isSet(supports, ((z - 1 - bottom) << 8) | offset));
+                                    : isSet(supports, columnBit + z - 1 - bottom));
                         if (! candidate) {
+                            // Until the rules look at a block again the block below is not known, so the next block
+                            // they look at is the next subject or the next block above a support
                             belowKnown = false;
+                            z = nextCandidate(subjects, supports, columnBit, columnWords, z + 1 - bottom) + bottom - 1;
                             continue;
                         }
                         final Material material = minecraftWorld.getMaterialAt(x, y, z);
@@ -251,18 +255,17 @@ public class Java1_15PostProcessor extends PostProcessor {
             if (top < bottom) {
                 return true;
             }
-            final long[] marked = new long[((top - bottom + 1) << 8) >> 6];
+            final int columnWords = MC118AnvilChunk.columnWords(bottom, top);
+            final long[] marked = new long[256 * columnWords];
             if (! chunk.markMaterials(bottom, top, material -> (flags(material) & fluids) != 0, marked)) {
                 return false;
             }
             for (int x = fromX; x <= toX; x++) {
                 for (int y = fromY; y <= toY; y++) {
                     final int columnMaxZ = Math.min(minecraftWorld.getHighestNonAirBlock(x, y), maxZ);
-                    final int offset = ((y & 15) << 4) | (x & 15);
-                    for (int z = bottom; z <= columnMaxZ; z++) {
-                        if (! isSet(marked, ((z - bottom) << 8) | offset)) {
-                            continue;
-                        }
+                    final int columnBit = ((((y & 15) << 4) | (x & 15)) * columnWords) << 6;
+                    for (int z = nextMarked(marked, columnBit, columnWords, 0) + bottom; z <= columnMaxZ;
+                         z = nextMarked(marked, columnBit, columnWords, z + 1 - bottom) + bottom) {
                         final int flags = flags(minecraftWorld.getMaterialAt(x, y, z)) & fluids;
                         // Water at the lowest level can always flow down into the void
                         final Material materialBelow = ((z == bottom) && (bottom <= worldMinZ)) ? AIR
@@ -290,6 +293,39 @@ public class Java1_15PostProcessor extends PostProcessor {
 
         private boolean isSet(long[] bits, int bit) {
             return (bits[bit >> 6] & (1L << bit)) != 0;
+        }
+
+        /**
+         * The first marked height at or above {@code from} in the column whose bits start at {@code columnBit}, or a
+         * height past the column if there is none.
+         */
+        private int nextMarked(long[] bits, int columnBit, int columnWords, int from) {
+            final int columnWord = columnBit >> 6, limit = columnWords << 6;
+            for (int index = from; index < limit; index = (index | 63) + 1) {
+                final long word = bits[columnWord + (index >> 6)] & (-1L << index);
+                if (word != 0) {
+                    return (index & ~63) + Long.numberOfTrailingZeros(word);
+                }
+            }
+            return limit;
+        }
+
+        /**
+         * The first height at or above {@code from} that is a subject or lies just above a support, in the column whose
+         * bits start at {@code columnBit}, or a height past the column if there is none.
+         */
+        private int nextCandidate(long[] subjects, long[] supports, int columnBit, int columnWords, int from) {
+            final int columnWord = columnBit >> 6, limit = columnWords << 6;
+            for (int index = from; index < limit; index = (index | 63) + 1) {
+                final int word = index >> 6;
+                final long belowSupports = (supports[columnWord + word] << 1)
+                        | ((word > 0) ? (supports[columnWord + word - 1] >>> 63) : 0L);
+                final long candidates = (subjects[columnWord + word] | belowSupports) & (-1L << index);
+                if (candidates != 0) {
+                    return (index & ~63) + Long.numberOfTrailingZeros(candidates);
+                }
+            }
+            return limit;
         }
 
         /** Schedule updates for the water and lava in one column that is not contained. */

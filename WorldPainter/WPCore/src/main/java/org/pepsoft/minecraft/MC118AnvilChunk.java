@@ -489,14 +489,17 @@ public final class MC118AnvilChunk extends MCNamedBlocksChunk implements Section
     }
 
     /**
-     * Mark every block from {@code fromY} to {@code toY} whose material satisfies {@code predicate}, by setting the bit
-     * {@code ((y - fromY) << 8) | (z << 4) | x} of {@code bits}. The predicate is evaluated once per distinct material
-     * of each section rather than once per block. Heights outside the chunk hold air.
+     * Mark every block from {@code fromY} to {@code toY} whose material satisfies {@code predicate}, column by column:
+     * the column {@code (z << 4) | x} has {@link #columnWords(int, int)} words of {@code bits} to itself, in which the
+     * bit {@code y - fromY} is set for a marked block, so that the marked blocks of a column can be found a word at a
+     * time. The predicate is evaluated once per distinct material of each section rather than once per block. Heights
+     * outside the chunk hold air.
      *
      * @return {@code false} if a section does not keep a small palette, in which case {@code bits} is incomplete and
      *     the blocks must be examined one by one.
      */
     public boolean markMaterials(int fromY, int toY, Predicate<Material> predicate, long[] bits) {
+        final int columnWords = columnWords(fromY, toY);
         for (int level = fromY >> 4; level <= (toY >> 4); level++) {
             final int index = level + undergroundSections;
             final Section section = ((index >= 0) && (index < sections.length)) ? sections[index] : null;
@@ -511,10 +514,11 @@ public final class MC118AnvilChunk extends MCNamedBlocksChunk implements Section
             }
             if (uniform != null) {
                 if (predicate.test(uniform)) {
-                    for (int y = bottom; y <= top; y++) {
-                        final int word = ((y - fromY) << 8) >> 6;
-                        for (int i = 0; i < 4; i++) {
-                            bits[word + i] = -1L;
+                    for (int column = 0; column < 256; column++) {
+                        final int columnBit = (column * columnWords) << 6;
+                        for (int y = bottom; y <= top; y++) {
+                            final int bit = columnBit + y - fromY;
+                            bits[bit >> 6] |= 1L << bit;
                         }
                     }
                 }
@@ -536,16 +540,21 @@ public final class MC118AnvilChunk extends MCNamedBlocksChunk implements Section
                 continue;
             }
             for (int y = bottom; y <= top; y++) {
-                final int layer = (y & 15) << 8, row = (y - fromY) << 8;
+                final int layer = (y & 15) << 8, row = y - fromY;
                 for (int offset = 0; offset < 256; offset++) {
                     if (marked[materials.getCompactIndex(layer | offset)]) {
-                        final int bit = row | offset;
+                        final int bit = ((offset * columnWords) << 6) + row;
                         bits[bit >> 6] |= 1L << bit;
                     }
                 }
             }
         }
         return true;
+    }
+
+    /** The number of words each column has to itself in the bits of {@link #markMaterials}. */
+    public static int columnWords(int fromY, int toY) {
+        return (toY - fromY + 64) >> 6;
     }
 
     @Override
