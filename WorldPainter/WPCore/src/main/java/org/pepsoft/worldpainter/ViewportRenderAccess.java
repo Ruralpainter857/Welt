@@ -104,6 +104,9 @@ final class ViewportRenderAccess {
                         && type.getMethod("getMaterial", Platform.class, long.class, int.class, int.class, float.class, int.class).getDeclaringClass() == Terrain.class
                         && type.getMethod("getMaterial", Platform.class, long.class, int.class, int.class, int.class, int.class).getDeclaringClass() == Terrain.class;
             } catch (ReflectiveOperationException | SecurityException e) { supported = false; }
+            // The dirt path only varies with the platform and with the depth below the surface, and the render
+            // always looks at the surface
+            supported |= TERRAINS[i] == Terrain.GRASS_PATH;
             // The stock float material method rounds the same height as the render
             // snapshot, so the displayed surface uses its constant top material.
             if (supported) colours[i] = TERRAINS[i].getColour(0L, 0, 0, 0f, 0, platform, ColourScheme.DEFAULT);
