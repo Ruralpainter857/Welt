@@ -403,11 +403,7 @@ public class PackedArrayCube<T> {
         if (paletteIndexStorage) {
             return packFromPaletteIndexes(paletteIndexes, indexedPalette, nullSubstitute);
         } else if (compactIndexes != null) {
-            final int[] indexes = new int[arraySize];
-            for (int i = 0; i < arraySize; i++) {
-                indexes[i] = compactIndexes[i] & 0xff;
-            }
-            return packFromPaletteIndexes(indexes, compactPalette, nullSubstitute);
+            return packFromCompactIndexes(nullSubstitute);
         }
         // Create the palette. We have to do this first, because otherwise we don't know how many bits the indices will
         // be and therefore how big to make the data array
@@ -516,71 +512,147 @@ public class PackedArrayCube<T> {
         return x | ((y | (z << bitsPerCoordinate)) << bitsPerCoordinate);
     }
 
-    @SuppressWarnings("unchecked") // The palette uses this cube's declared runtime component type.
     private PackedData packFromPaletteIndexes(int[] sourceIndexes, T[] sourcePalette, T nullSubstitute) {
-        final Map<T, Integer> reverse = new HashMap<>(sourcePalette.length * 2);
-        final List<T> palette = new ArrayList<>(sourcePalette.length);
-        final int[] remap = new int[sourcePalette.length];
-        Arrays.fill(remap, -1);
+        final PaletteRemap remap = new PaletteRemap(sourcePalette, nullSubstitute);
         final int[] packedIndexes = new int[arraySize];
         for (int i = 0; i < arraySize; i++) {
-            final int sourceIndex = sourceIndexes[i];
-            int packedIndex = remap[sourceIndex];
-            if (packedIndex < 0) {
-                T value = sourcePalette[sourceIndex];
-                if (value == null) {
-                    value = nullSubstitute;
-                }
-                Integer existing = reverse.get(value);
-                if (existing == null) {
-                    existing = palette.size();
-                    reverse.put(value, existing);
-                    palette.add(value);
-                }
-                packedIndex = existing;
-                remap[sourceIndex] = packedIndex;
-            }
-            packedIndexes[i] = packedIndex;
+            packedIndexes[i] = remap.indexOf(sourceIndexes[i]);
         }
-        final int bits = Math.max((int) Math.ceil(Math.log(palette.size()) / Math.log(2)), minimumWordSize);
+        return packIndexes(packedIndexes, remap);
+    }
+
+    @SuppressWarnings("unchecked") // The palette uses this cube's declared runtime component type.
+    private PackedData packFromCompactIndexes(T nullSubstitute) {
+        final PaletteRemap remap = new PaletteRemap(compactPalette, nullSubstitute);
+        final byte[] sourceIndexes = compactIndexes;
+        if (! straddleLongs) {
+            // The packed palette is at most as large as the compact one, and nearly always needs as many bits per
+            // index, so the indexes can be packed in the same pass that collects the palette
+            final int bits = bitsFor(compactPalette.length);
+            final long[] data;
+            if ((bits == 4) && ((arraySize % 16) == 0)) {
+                data = new long[arraySize >> 4];
+                for (int i = 0; i < arraySize; i += 16) {
+                    long word = 0;
+                    for (int j = 0; j < 16; j++) {
+                        word |= (long) remap.indexOf(sourceIndexes[i + j] & 0xff) << (j * 4);
+                    }
+                    data[i >> 4] = word;
+                }
+            } else {
+                final int perLong = 64 / bits;
+                data = new long[(arraySize + perLong - 1) / perLong];
+                for (int word = 0, i = 0; i < arraySize; word++) {
+                    long value = 0;
+                    for (int shift = 0; (shift < perLong * bits) && (i < arraySize); shift += bits, i++) {
+                        value |= (long) remap.indexOf(sourceIndexes[i] & 0xff) << shift;
+                    }
+                    data[word] = value;
+                }
+            }
+            if (bitsFor(remap.palette.size()) == bits) {
+                return new PackedData(data, remap.palette.toArray((T[]) Array.newInstance(type, remap.palette.size())));
+            }
+        }
+        final int[] packedIndexes = new int[arraySize];
+        for (int i = 0; i < arraySize; i++) {
+            packedIndexes[i] = remap.indexOf(sourceIndexes[i] & 0xff);
+        }
+        return packIndexes(packedIndexes, remap);
+    }
+
+    /** Pack indexes into the palette of {@code remap}, using as few bits per index as it allows. */
+    @SuppressWarnings("unchecked") // The palette uses this cube's declared runtime component type.
+    private PackedData packIndexes(int[] packedIndexes, PaletteRemap remap) {
+        final List<T> palette = remap.palette;
+        final int bits = bitsFor(palette.size());
         final T[] packedPalette = palette.toArray((T[]) Array.newInstance(type, palette.size()));
-        if (Native.isExportEnabled() && NativeLoader.areSlicesAvailable()) {
-            final long[] nativeData = NativeSlices.packArrayCube(packedIndexes, bits, straddleLongs);
-            if (nativeData != null) {
-                return new PackedData(nativeData, packedPalette);
-            }
-        }
-        final long[] data;
-        if ((bits == 4) && ((arraySize % 16) == 0)) {
-            data = new long[arraySize >> 4];
-            for (int i = 0; i < arraySize; i += 16) {
+        return new PackedData(packBits(packedIndexes, bits), packedPalette);
+    }
+
+    /** The number of bits per index for a palette of {@code size} entries. */
+    private int bitsFor(int size) {
+        return Math.max((int) Math.ceil(Math.log(size) / Math.log(2)), minimumWordSize);
+    }
+
+    /**
+     * Write {@code indexes} into longs, {@code bits} bits each, starting with the least significant bits. Unless
+     * indexes may straddle two longs, the bits of a long that are too few for another index stay zero.
+     */
+    private long[] packBits(int[] indexes, int bits) {
+        final int count = indexes.length;
+        if ((bits == 4) && ((count % 16) == 0)) {
+            final long[] data = new long[count >> 4];
+            for (int i = 0; i < count; i += 16) {
                 long word = 0;
                 for (int j = 0; j < 16; j++) {
-                    word |= (long) packedIndexes[i + j] << (j * 4);
+                    word |= (long) indexes[i + j] << (j * 4);
                 }
                 data[i >> 4] = word;
             }
-        } else {
-            final BitSet bitsOut = new BitSet(arraySize * bits);
-            for (int i = 0; i < arraySize; i++) {
-                final int offset = straddleLongs ? i * bits : (i / (64 / bits)) * 64 + (i % (64 / bits)) * bits;
-                for (int b = 0; b < bits; b++) {
-                    if ((packedIndexes[i] & (1 << b)) != 0) {
-                        bitsOut.set(offset + b);
-                    }
+            return data;
+        } else if (straddleLongs) {
+            final long[] data = new long[(int) (((long) count * bits + 63) >> 6)];
+            for (int i = 0; i < count; i++) {
+                final long offset = (long) i * bits;
+                final int word = (int) (offset >> 6), shift = (int) (offset & 63);
+                data[word] |= (long) indexes[i] << shift;
+                if (shift + bits > 64) {
+                    data[word + 1] |= (long) indexes[i] >>> (64 - shift);
                 }
             }
-            final long[] raw = bitsOut.toLongArray();
-            final int expected;
-            if (straddleLongs) {
-                expected = 64 * bits;
-            } else {
-                final int wordsPerLong = 64 / bits;
-                expected = arraySize / wordsPerLong + ((arraySize % wordsPerLong == 0) ? 0 : 1);
+            // The data of a complete section always spans 64 longs per bit
+            return Arrays.copyOf(data, 64 * bits);
+        } else {
+            final int perLong = 64 / bits;
+            final long[] data = new long[(count + perLong - 1) / perLong];
+            for (int word = 0, i = 0; i < count; word++) {
+                long value = 0;
+                for (int shift = 0; (shift < perLong * bits) && (i < count); shift += bits, i++) {
+                    value |= (long) indexes[i] << shift;
+                }
+                data[word] = value;
             }
-            data = Arrays.copyOf(raw, expected);
+            return data;
         }
-        return new PackedData(data, packedPalette);
+    }
+
+    /**
+     * Maps the indexes of a source palette onto a palette of the values in order of first use, in which equal values
+     * share one entry and {@code null} is replaced.
+     */
+    private final class PaletteRemap {
+        PaletteRemap(T[] source, T nullSubstitute) {
+            this.source = source;
+            this.nullSubstitute = nullSubstitute;
+            remap = new int[source.length];
+            Arrays.fill(remap, -1);
+            reverse = new HashMap<>(source.length * 2);
+            palette = new ArrayList<>(source.length);
+        }
+
+        int indexOf(int sourceIndex) {
+            final int index = remap[sourceIndex];
+            return (index >= 0) ? index : add(sourceIndex);
+        }
+
+        private int add(int sourceIndex) {
+            final T value = (source[sourceIndex] != null) ? source[sourceIndex] : nullSubstitute;
+            Integer index = reverse.get(value);
+            if (index == null) {
+                index = palette.size();
+                reverse.put(value, index);
+                palette.add(value);
+            }
+            remap[sourceIndex] = index;
+            return index;
+        }
+
+        private final T[] source;
+        private final T nullSubstitute;
+        private final int[] remap;
+        private final Map<T, Integer> reverse;
+        final List<T> palette;
     }
 
     private int[] unpackIndexes(long[] data, int bits, int paletteLength, boolean straddles) {

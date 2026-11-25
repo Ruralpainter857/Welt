@@ -15,6 +15,8 @@ import static org.junit.Assert.assertArrayEquals;
  * instance.
  */
 public final class PackedArrayCubePackingTest {
+    private static final String PALETTE_INDEX_STORAGE_KEY = "welt.packedArrayCube.compactPaletteStorage";
+
     private String previousExport;
 
     @Before
@@ -34,6 +36,25 @@ public final class PackedArrayCubePackingTest {
 
     @Test
     public void packingMatchesThePerValueReference() {
+        checkPackingAgainstReference();
+    }
+
+    @Test
+    public void packingFromPaletteIndexStorageMatchesThePerValueReference() {
+        final String previous = System.getProperty(PALETTE_INDEX_STORAGE_KEY);
+        System.setProperty(PALETTE_INDEX_STORAGE_KEY, "true");
+        try {
+            checkPackingAgainstReference();
+        } finally {
+            if (previous == null) {
+                System.clearProperty(PALETTE_INDEX_STORAGE_KEY);
+            } else {
+                System.setProperty(PALETTE_INDEX_STORAGE_KEY, previous);
+            }
+        }
+    }
+
+    private static void checkPackingAgainstReference() {
         final Random random = new Random(20261123);
         for (int paletteSize: new int[] {1, 2, 3, 15, 16, 17, 31, 33, 100, 300, 4096}) {
             for (int minimumWordSize: new int[] {1, 4}) {
