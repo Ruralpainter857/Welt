@@ -134,6 +134,8 @@ final class ViewportRenderAccess {
      * depend on the default colour scheme and the constants of the terrains.
      */
     private static final byte[][] NOISE_MODELS = new byte[TERRAINS.length][];
+    @SuppressWarnings("deprecation") // Still found in old worlds
+    private static final int SNOW_ON_ROCK = Terrain.SNOW.ordinal();
     static {
         final byte[] beach = model(4, 4, 0);
         ByteBuffer.wrap(beach).order(ByteOrder.LITTLE_ENDIAN)
@@ -146,6 +148,8 @@ final class ViewportRenderAccess {
         NOISE_MODELS[Terrain.ROCK.ordinal()] = cascade(false, new long[] {Terrain.ROCK_STONE_SEED_OFFSET},
                 new float[] {Constants.TINY_BLOBS}, new double[] {0},
                 new Material[] {Material.STONE, Material.COBBLESTONE}, null);
+        // The deprecated snow on rock shows the same stone and cobblestone at the surface, from the same noise
+        NOISE_MODELS[SNOW_ON_ROCK] = NOISE_MODELS[Terrain.ROCK.ordinal()];
         NOISE_MODELS[Terrain.STONE_MIX.ordinal()] = cascade(true,
                 new long[] {Terrain.STONE_MIX_GRANITE_SEED_OFFSET, Terrain.STONE_MIX_DIORITE_SEED_OFFSET, Terrain.STONE_MIX_ANDESITE_SEED_OFFSET},
                 new float[] {Constants.SMALL_BLOBS, Constants.SMALL_BLOBS, Constants.SMALL_BLOBS},

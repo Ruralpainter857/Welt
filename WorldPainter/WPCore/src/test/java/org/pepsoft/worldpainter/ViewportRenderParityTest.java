@@ -171,7 +171,6 @@ public class ViewportRenderParityTest {
         } finally { restore(Native.GEN_KEY, gen); restore(Native.RENDER_KEY, render); restore("welt.native.viewport", flag); }
     }
 
-    @SuppressWarnings("deprecation") // Terrain.SNOW
     static Dimension fixture(boolean masks, boolean unsupported) {
         Platform p = DefaultPlugin.JAVA_ANVIL_1_19;
         TileFactory factory = TileFactoryFactory.createFlatTileFactory(17L, Terrain.GRASS, p.minZ, p.standardMaxHeight, 62, 62, false, false);
@@ -196,8 +195,8 @@ public class ViewportRenderParityTest {
                 }
             }
             tile.setHeight(3, 3, p.minZ); tile.setWaterLevel(3, 3, p.minZ);
-            // The deprecated snow on rock is the one stock terrain the native renderer leaves to Java
-            if (unsupported) tile.setTerrain(64, 64, Terrain.SNOW);
+            // A custom terrain without a material is left to the Java renderer
+            if (unsupported) tile.setTerrain(64, 64, Terrain.CUSTOM_96);
             tile.releaseEvents(); d.addTile(tile);
         }
         return d;
