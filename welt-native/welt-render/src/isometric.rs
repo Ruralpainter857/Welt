@@ -164,6 +164,19 @@ fn mul(a: u32, b: u32) -> u32 {
     (a * b + 127) / 255
 }
 
+/// The 24-bit reciprocals of the alphas, as OpenJDK 17 AlphaMath.c computes them, including its rounding at
+/// ties; exact integer division rounds some channels differently.
+/// https://github.com/openjdk/jdk17u/blob/master/src/java.desktop/share/native/libawt/java2d/loops/AlphaMath.c
+const RECIPROCALS: [u64; 256] = {
+    let mut reciprocals = [0_u64; 256];
+    let mut alpha = 1;
+    while alpha < 256 {
+        reciprocals[alpha] = ((255_u64 << 24) + (alpha as u64 / 2)) / alpha as u64;
+        alpha += 1;
+    }
+    reciprocals
+};
+
 fn blend(destination: u32, colour: u32, alpha: u32, coverage: u32) -> u32 {
     if alpha == 255 && coverage == 255 {
         return 0xff000000 | (colour & 0xffffff);
@@ -177,13 +190,10 @@ fn blend(destination: u32, colour: u32, alpha: u32, coverage: u32) -> u32 {
         return 0;
     }
     let mut result = result_alpha << 24;
+    let reciprocal = RECIPROCALS[result_alpha as usize];
     for shift in [0, 8, 16] {
         let source = mul(mul((colour >> shift) & 255, alpha), coverage);
         let previous = mul((destination >> shift) & 255, destination_factor);
-        // Match the 24-bit reciprocal used by OpenJDK 17 AlphaMath.c, including
-        // its rounding at ties; exact integer division rounds some channels differently.
-        // https://github.com/openjdk/jdk17u/blob/master/src/java.desktop/share/native/libawt/java2d/loops/AlphaMath.c
-        let reciprocal = ((255_u64 << 24) + u64::from(result_alpha / 2)) / u64::from(result_alpha);
         let value = (((1_u64 << 23) + u64::from(source + previous) * reciprocal) >> 24) as u32;
         result |= value.min(255) << shift;
     }
