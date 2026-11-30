@@ -5,7 +5,9 @@
 //! and vertical order as the original exporter.
 
 use std::cell::RefCell;
-use welt_core::noise::perlin::{PerlinAxis3D, PerlinColumn3D, PerlinColumnBounds};
+use welt_core::noise::perlin::{
+    PerlinAxis3D, PerlinCellStarts, PerlinColumn3D, PerlinColumnBounds,
+};
 use welt_core::noise::PerlinNoise;
 
 thread_local! {
@@ -279,6 +281,9 @@ fn fill_resource_materials_into_impl<const PROFILE: bool>(
             dirt_z,
             ..
         } = &mut *workspace;
+        // The cells of the vertical axes are the same for every column and material
+        let tiny_starts = PerlinCellStarts::new(tiny_z);
+        let dirt_starts = PerlinCellStarts::new(dirt_z);
         let setup_nanos = setup_start
             .map(|start| start.elapsed().as_nanos().min(u64::MAX as u128) as u64)
             .unwrap_or(0);
@@ -320,20 +325,26 @@ fn fill_resource_materials_into_impl<const PROFILE: bool>(
                 // Scan from the top down, sampling only blocks no earlier material took
                 let first = (material_start_y - min_z) as usize;
                 let last = (material_end_y - min_z) as usize;
-                let axes = if is_dirt { &dirt_z[..] } else { &tiny_z[..] };
+                let (axes, starts) = if is_dirt {
+                    (&dirt_z[..], &dirt_starts)
+                } else {
+                    (&tiny_z[..], &tiny_starts)
+                };
                 let bounds = if is_dirt {
                     &mut dirt_bounds
                 } else {
                     &mut tiny_bounds
                 };
                 let bounds = bounds.get_or_insert_with(|| PerlinColumnBounds::new(x, y));
-                let samples = noises[material].mark_column_3d_descending_with(
+                let samples = noises[material].mark_column_3d_range_descending(
                     &mut slot.context,
                     bounds,
-                    &axes[first..=last],
+                    axes,
+                    starts,
+                    first..=last,
                     chance,
                     (material + 1) as i8,
-                    &mut output[column * height + first..=column * height + last],
+                    &mut output[column * height..(column + 1) * height],
                 );
                 if PROFILE {
                     noise_samples += samples;

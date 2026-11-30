@@ -41,6 +41,29 @@ impl PerlinColumnBounds {
     }
 }
 
+/// The first position of the lattice cell of every position of an ascending vertical
+/// axis, so that scans of parts of the axis find the cells without comparing the
+/// lattice of each position with the next.
+pub struct PerlinCellStarts(Vec<u32>);
+
+impl PerlinCellStarts {
+    /// # Panics
+    ///
+    /// When the lattices of `z` do not rise, or `z` has more than `u32::MAX` positions.
+    pub fn new(z: &[PerlinAxis3D]) -> Self {
+        let mut starts = Vec::with_capacity(z.len());
+        let mut start = 0;
+        for (index, axis) in z.iter().enumerate() {
+            if index > 0 && axis.lattice != z[index - 1].lattice {
+                assert!(axis.lattice > z[index - 1].lattice, "lattices must rise");
+                start = index;
+            }
+            starts.push(u32::try_from(start).expect("axis too long"));
+        }
+        Self(starts)
+    }
+}
+
 /// Precomputed lattice and interpolation data for one 3D Perlin coordinate.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PerlinAxis3D {
@@ -238,6 +261,42 @@ impl PerlinNoise {
         self.mark_column_3d(column, None, z, threshold, mark, marks)
     }
 
+    /// [`Self::mark_column_3d_descending_with`] over the positions `range` of an axis
+    /// whose cells are known (`starts`, made from the whole of `z`); `marks` holds
+    /// one entry per position of the whole axis.
+    ///
+    /// # Panics
+    ///
+    /// When `marks`, `z` and `starts` differ in length, or `range` lies outside them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn mark_column_3d_range_descending(
+        &self,
+        column: &mut PerlinColumn3D,
+        bounds: &PerlinColumnBounds,
+        z: &[PerlinAxis3D],
+        starts: &PerlinCellStarts,
+        range: std::ops::RangeInclusive<usize>,
+        threshold: f32,
+        mark: i8,
+        marks: &mut [i8],
+    ) -> u64 {
+        assert!(z.len() == marks.len() && z.len() == starts.0.len());
+        let (first, last) = (*range.start(), *range.end());
+        let window = Self::window(threshold);
+        self.fast.mark_column_3d_descending(
+            column,
+            Some(&bounds.0),
+            &z[first..=last],
+            &mut marks[first..=last],
+            mark,
+            |raw| (f64::from(raw) * FACTOR_3D) as f32 >= threshold,
+            window,
+            // The cell ending at a position starts where the whole axis says, or at the
+            // first position of the range
+            |end| (starts.0[first + end - 1] as usize).max(first) - first,
+        )
+    }
+
     /// [`Self::mark_column_3d_descending`] with the bound tables of the column's
     /// position prepared by the caller, who may share them between noises.
     ///
@@ -266,16 +325,6 @@ impl PerlinNoise {
         marks: &mut [i8],
     ) -> u64 {
         assert_eq!(z.len(), marks.len());
-        // The threshold for the raw value. The bound is exact in real arithmetic, and
-        // the margin is far wider than the rounding error of the few float operations
-        // in a sample or the bound. The same holds for a sample computed from the
-        // cell's linear form, so a value that clears the threshold by the margin either
-        // way decides alone. Rounding outwards keeps the margin whole in f32.
-        let raw_threshold = f64::from(threshold) / FACTOR_3D;
-        let window = DecisionWindow {
-            below: round_down(raw_threshold - CELL_BOUND_MARGIN),
-            above: round_up(raw_threshold + CELL_BOUND_MARGIN),
-        };
         self.fast.mark_column_3d_descending(
             column,
             bounds,
@@ -283,8 +332,31 @@ impl PerlinNoise {
             marks,
             mark,
             |raw| (f64::from(raw) * FACTOR_3D) as f32 >= threshold,
-            window,
+            Self::window(threshold),
+            // The positions of a cell are consecutive, since the vertical coordinates
+            // rise with the index
+            |end| {
+                let lattice = z[end - 1].lattice;
+                let mut start = end - 1;
+                while start > 0 && z[start - 1].lattice == lattice {
+                    start -= 1;
+                }
+                start
+            },
         )
+    }
+
+    /// The raw values that decide a threshold alone. The bound is exact in real
+    /// arithmetic, and the margin is far wider than the rounding error of the few
+    /// float operations in a sample or the bound. The same holds for a sample computed
+    /// from the cell's linear form, so a value that clears the threshold by the margin
+    /// either way decides alone. Rounding outwards keeps the margin whole in f32.
+    fn window(threshold: f32) -> DecisionWindow {
+        let raw_threshold = f64::from(threshold) / FACTOR_3D;
+        DecisionWindow {
+            below: round_down(raw_threshold - CELL_BOUND_MARGIN),
+            above: round_up(raw_threshold + CELL_BOUND_MARGIN),
+        }
     }
 
     /// Raw `FastPerlin.sampleResult` value, exposed for cross-language parity tests.
@@ -598,6 +670,7 @@ impl FastPerlin {
         mark: i8,
         accept: impl Fn(f32) -> bool,
         window: DecisionWindow,
+        cell_start: impl Fn(usize) -> usize,
     ) -> u64 {
         let bounds = match shared_bounds {
             Some(bounds) => bounds,
@@ -613,15 +686,11 @@ impl FastPerlin {
         // The upper corners of a cell are the lower corners of the cell above it, so
         // the sums of the cell scanned before are reused when it lies just above
         let mut above: Option<(i32, [f32; 2])> = None;
-        // One lattice cell at a time, from the top down: the positions in a cell are
-        // consecutive, since the vertical coordinates rise with the index
+        // One lattice cell at a time, from the top down
         let mut end = z.len();
         while end > 0 {
             let lattice = z[end - 1].lattice;
-            let mut start = end - 1;
-            while start > 0 && z[start - 1].lattice == lattice {
-                start -= 1;
-            }
+            let start = cell_start(end);
             let cell = start..end;
             end = start;
             let lower = bounds.corner_sums(self, hashes, lattice);
@@ -905,7 +974,8 @@ pub fn get_level_for_promillage(mut promillage: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        get_level_for_promillage, CellBounds, PerlinColumnBounds, PerlinNoise, CELL_BOUND_MARGIN,
+        get_level_for_promillage, CellBounds, PerlinCellStarts, PerlinColumnBounds, PerlinNoise,
+        CELL_BOUND_MARGIN,
     };
     use crate::noise::RandomField;
     use std::collections::HashMap;
@@ -998,6 +1068,51 @@ mod tests {
                         assert_eq!(marks, [0], "value above scalar result at step {step}");
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn range_marking_with_known_cells_matches_marking_the_part() {
+        let noise = PerlinNoise::new(-5);
+        let x = PerlinNoise::prepare_axis_3d(41.75 / 4.099);
+        let y = PerlinNoise::prepare_axis_3d(-7.5 / 4.099);
+        let bounds = PerlinColumnBounds::new(x, y);
+        let z: Vec<_> = (-64..320)
+            .map(|level| PerlinNoise::prepare_axis_3d(f64::from(level as f32 / 4.099_f32)))
+            .collect();
+        let starts = PerlinCellStarts::new(&z);
+        for (first, last) in [(0, z.len() - 1), (3, 200), (17, 18), (100, 100), (250, 383)] {
+            for threshold in [-0.2_f32, 0.05, 0.3] {
+                let initial: Vec<i8> = (0..z.len())
+                    .map(|index| if index % 11 == 0 { 4 } else { 0 })
+                    .collect();
+                let mut expected = initial.clone();
+                let mut reference = noise.prepare_column_3d(x, y);
+                noise.mark_column_3d_descending_with(
+                    &mut reference,
+                    &bounds,
+                    &z[first..=last],
+                    threshold,
+                    1,
+                    &mut expected[first..=last],
+                );
+                let mut actual = initial;
+                let mut column = noise.prepare_column_3d(x, y);
+                noise.mark_column_3d_range_descending(
+                    &mut column,
+                    &bounds,
+                    &z,
+                    &starts,
+                    first..=last,
+                    threshold,
+                    1,
+                    &mut actual,
+                );
+                assert_eq!(
+                    actual, expected,
+                    "range {first}..={last} threshold {threshold}"
+                );
             }
         }
     }
