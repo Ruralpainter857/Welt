@@ -308,11 +308,17 @@ public class ParallelGzipOutputStreamTest {
         return (int) Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals("Parallel gzip") && thread.isAlive()).count();
     }
 
+    /**
+     * Wait for the threads of a closed stream to end. The count taken before may include threads of an earlier test
+     * that were still ending, so fewer threads than that are fine too.
+     */
     static void waitForThreads(int expected) throws InterruptedException {
         for (int i = 0; (i < 100) && (gzipThreads() > expected); i++) {
             Thread.sleep(20);
         }
-        assertEquals("compression threads must be gone after close", expected, gzipThreads());
+        final int remaining = gzipThreads();
+        assertTrue("compression threads must be gone after close, " + remaining + " left of " + expected,
+                remaining <= expected);
     }
 
     static final class FailingStream extends OutputStream {
