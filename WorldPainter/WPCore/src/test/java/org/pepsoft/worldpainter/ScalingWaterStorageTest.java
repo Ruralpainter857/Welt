@@ -155,10 +155,10 @@ public class ScalingWaterStorageTest {
     private static void assertTile(Tile expected, Tile actual, String message) {
         expected.ensureAllReadable();
         actual.ensureAllReadable();
-        assertArrayEquals(message + " height", expected.heightMap, actual.heightMap);
+        assertArrayEquals(message + " height", (expected.lowHeights != null) ? expected.lowHeights.toArray() : null, (actual.lowHeights != null) ? actual.lowHeights.toArray() : null);
         assertArrayEquals(message + " tall height", (expected.tallHeights != null) ? expected.tallHeights.toArray() : null, (actual.tallHeights != null) ? actual.tallHeights.toArray() : null);
         assertArrayEquals(message + " terrain", (expected.terrainGrid != null) ? expected.terrainGrid.toArray() : null, (actual.terrainGrid != null) ? actual.terrainGrid.toArray() : null);
-        assertArrayEquals(message + " water", expected.waterLevel, actual.waterLevel);
+        assertArrayEquals(message + " water", (expected.lowWater != null) ? expected.lowWater.toArray() : null, (actual.lowWater != null) ? actual.lowWater.toArray() : null);
         assertArrayEquals(message + " tall water", (expected.tallWater != null) ? expected.tallWater.toArray() : null, (actual.tallWater != null) ? actual.tallWater.toArray() : null);
         assertEquals(message + " bit layers", expected.bitLayerData, actual.bitLayerData);
         assertEquals(message + " layer keys", expected.layerData.keySet(), actual.layerData.keySet());

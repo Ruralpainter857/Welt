@@ -40,7 +40,7 @@ public final class MountainAccess {
     }
     static Scratch edit(int tx, int ty, int minZ, int range, int x, int y, int width, int height,
                         float[] forces, int offset, int stride, float peak, float factor, boolean inverse,
-                        short[] shorts, IntGrid ints) {
+                        ShortGrid shorts, IntGrid ints) {
         Scratch scratch = BUFFERS.get(); ByteBuffer buffer = scratch.buffer;
         int strengthOffset = 80 + (ints == null ? 32768 : 65536);
         buffer.clear().limit(strengthOffset + width * height * 4);
@@ -50,7 +50,7 @@ public final class MountainAccess {
                 .putInt(56, strengthOffset).putInt(60, 0).putInt(64, tx << TILE_SIZE_BITS).putInt(68, ty << TILE_SIZE_BITS)
                 .putFloat(72, MEDIUM_BLOBS).putInt(76, 0);
         if (ints != null) { ints.copyTo(scratch.ints); }
-        else { scratch.shorts.clear(); scratch.shorts.put(shorts); }
+        else { shorts.copyTo(scratch.shorts); }
         scratch.forces.clear().position(strengthOffset / 4);
         for (int dx = 0; dx < width; dx++) scratch.forces.put(forces, offset + dx * stride, height);
         if (!NativeSlices.editHeightPlane(buffer)) return null;
@@ -69,7 +69,7 @@ public final class MountainAccess {
         final IntBuffer ints = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).position(80).asIntBuffer();
         final FloatBuffer forces = buffer.asFloatBuffer();
         final PerlinNoise noise = new PerlinNoise(67);
-        void copy(short[] values) { shorts.clear().limit(16384); shorts.get(values); }
+        void copy(ShortGrid values) { values.copyFrom(shorts); }
         void copy(IntGrid values) { values.copyFrom(ints); }
     }
 }

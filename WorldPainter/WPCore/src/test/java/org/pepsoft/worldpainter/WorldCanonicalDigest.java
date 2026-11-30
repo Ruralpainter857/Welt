@@ -119,6 +119,8 @@ final class WorldCanonicalDigest {
                     hash = mix(hash, digest((tile.tallHeights != null) ? tile.tallHeights.toArray() : null, path + ".tallHeights"));
                     hash = mix(hash, digest((tile.tallWater != null) ? tile.tallWater.toArray() : null, path + ".tallWater"));
                     hash = mix(hash, digest((tile.terrainGrid != null) ? tile.terrainGrid.toArray() : null, path + ".terrainGrid"));
+                    hash = mix(hash, digest((tile.lowHeights != null) ? tile.lowHeights.toArray() : null, path + ".lowHeights"));
+                    hash = mix(hash, digest((tile.lowWater != null) ? tile.lowWater.toArray() : null, path + ".lowWater"));
                 }
             } else {
                 hash = digestFields(object, type, path, hash);

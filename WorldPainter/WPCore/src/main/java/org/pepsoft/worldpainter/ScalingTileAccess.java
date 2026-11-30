@@ -112,7 +112,7 @@ final class ScalingTileAccess {
                         for (int at = y; at < endY; at++) {
                             final int index = x + at * 128, src = lx + (scratch.ny[at] & 127) * 128;
                             scratch.active[index] = 1;
-                            scratch.water[index] = (tall ? cached.tallWater.get(src) & 65535 : cached.waterLevel[src] & 255) + cached.getMinHeight();
+                            scratch.water[index] = (tall ? cached.tallWater.get(src) & 65535 : cached.lowWater.get(src) & 255) + cached.getMinHeight();
                             scratch.terrain[index] = cached.terrainGrid.get(src);
                         }
                     }
@@ -153,7 +153,7 @@ final class ScalingTileAccess {
                     final int start = buffer.getInt(TABLE + 16);
                     for (int y = y1; y <= y2; y++) for (int x = x1; x <= x2; x++) {
                         final int src = (x & 127) + (y & 127) * 128, dst = x - minX + (y - minY) * width;
-                        buffer.putFloat(start + dst * 4, (tall ? heights.tallHeights.get(src) : heights.heightMap[src] & 65535) / 256f + heights.getMinHeight());
+                        buffer.putFloat(start + dst * 4, (tall ? heights.tallHeights.get(src) : heights.lowHeights.get(src) & 65535) / 256f + heights.getMinHeight());
                     }
                 }
                 for (int p = 1; p < count; p++) {

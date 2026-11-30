@@ -35,6 +35,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 // ===== Raw JNI types (the subset in use) =====
 
+pub type jboolean = u8;
 pub type jint = i32;
 pub type jsize = i32;
 pub type jlong = i64;

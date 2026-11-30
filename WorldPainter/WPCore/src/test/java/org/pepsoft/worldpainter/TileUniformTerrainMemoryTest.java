@@ -28,8 +28,8 @@ public class TileUniformTerrainMemoryTest {
         final Tile first = new Tile(0, 0, 0, 256);
         final Tile second = new Tile(1, 0, 0, 256);
         assertSame(first.terrainGrid, second.terrainGrid);
-        assertSame(first.heightMap, second.heightMap);
-        assertSame(first.waterLevel, second.waterLevel);
+        assertSame(first.lowHeights, second.lowHeights);
+        assertSame(first.lowWater, second.lowWater);
         assertEquals(Terrain.GRASS, first.getTerrain(0, 0));
 
         final Terrain otherTerrain = Terrain.values()[1];
@@ -79,14 +79,14 @@ public class TileUniformTerrainMemoryTest {
     public void changingHeightAndWaterDetachesOnlyTheEditedTile() {
         final Tile first = new Tile(0, 0, 0, 256);
         final Tile second = new Tile(1, 0, 0, 256);
-        assertSame(first.heightMap, second.heightMap);
-        assertSame(first.waterLevel, second.waterLevel);
+        assertSame(first.lowHeights, second.lowHeights);
+        assertSame(first.lowWater, second.lowWater);
 
         first.setHeight(17, 29, 42.0f);
         first.setWaterLevel(17, 29, 48);
 
-        assertNotSame(first.heightMap, second.heightMap);
-        assertNotSame(first.waterLevel, second.waterLevel);
+        assertNotSame(first.lowHeights, second.lowHeights);
+        assertNotSame(first.lowWater, second.lowWater);
         assertEquals(42.0f, first.getHeight(17, 29), 0.0f);
         assertEquals(0.0f, second.getHeight(17, 29), 0.0f);
         assertEquals(48, first.getWaterLevel(17, 29));
@@ -105,11 +105,11 @@ public class TileUniformTerrainMemoryTest {
         initializeGeneratedTile(first, heights, integerHeights, 63);
         initializeGeneratedTile(second, heights, integerHeights, 63);
 
-        assertSame(first.waterLevel, second.waterLevel);
+        assertSame(first.lowWater, second.lowWater);
         assertEquals(63, first.getWaterLevel(20, 30));
         undoManager.armSavePoint();
         first.setWaterLevel(20, 30, 70);
-        assertNotSame(first.waterLevel, second.waterLevel);
+        assertNotSame(first.lowWater, second.lowWater);
         assertEquals(70, first.getWaterLevel(20, 30));
         assertEquals(63, second.getWaterLevel(20, 30));
         assertTrue(undoManager.undo());
@@ -130,7 +130,7 @@ public class TileUniformTerrainMemoryTest {
         initializeGeneratedTile(first, heights, integerHeights, 63);
         initializeGeneratedTile(second, heights, integerHeights, 63);
 
-        assertSame(first.heightMap, second.heightMap);
+        assertSame(first.lowHeights, second.lowHeights);
         assertEquals(64.25f, first.getHeight(20, 30), 0.0f);
         assertEquals(64.25f, second.getHeight(20, 30), 0.0f);
 
@@ -140,7 +140,7 @@ public class TileUniformTerrainMemoryTest {
         undoManager.armSavePoint();
         first.setHeight(20, 30, 71.5f);
 
-        assertNotSame(first.heightMap, second.heightMap);
+        assertNotSame(first.lowHeights, second.lowHeights);
         assertEquals(71.5f, first.getHeight(20, 30), 0.0f);
         assertEquals(64.25f, second.getHeight(20, 30), 0.0f);
         assertTrue(undoManager.undo());
@@ -279,7 +279,7 @@ public class TileUniformTerrainMemoryTest {
             loaded = (Tile[]) input.readObject();
         }
 
-        assertSame(loaded[0].heightMap, loaded[1].heightMap);
+        assertSame(loaded[0].lowHeights, loaded[1].lowHeights);
         assertSame(loaded[2].tallHeights, loaded[3].tallHeights);
         loaded[0].setHeight(4, 5, 37.0f);
         loaded[2].setHeight(4, 5, 37.0f);
@@ -403,8 +403,8 @@ public class TileUniformTerrainMemoryTest {
             loaded = (Tile[]) input.readObject();
         }
         assertSame(loaded[0].terrainGrid, loaded[1].terrainGrid);
-        assertSame(loaded[0].heightMap, loaded[1].heightMap);
-        assertSame(loaded[0].waterLevel, loaded[1].waterLevel);
+        assertSame(loaded[0].lowHeights, loaded[1].lowHeights);
+        assertSame(loaded[0].lowWater, loaded[1].lowWater);
         assertSame(loaded[0].layerData, loaded[1].layerData);
         assertSame(loaded[0].bitLayerData, loaded[1].bitLayerData);
         loaded[0].setTerrain(4, 5, Terrain.values()[1]);
@@ -454,7 +454,7 @@ public class TileUniformTerrainMemoryTest {
         try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
             loaded = (Tile[]) input.readObject();
         }
-        assertSame(loaded[0].waterLevel, loaded[1].waterLevel);
+        assertSame(loaded[0].lowWater, loaded[1].lowWater);
         loaded[0].setWaterLevel(4, 5, 51);
         assertEquals(51, loaded[0].getWaterLevel(4, 5));
         assertEquals(63, loaded[1].getWaterLevel(4, 5));
@@ -473,8 +473,8 @@ public class TileUniformTerrainMemoryTest {
             }
         });
         assertSame(tiles.get(0).terrainGrid, tiles.get(tileCount - 1).terrainGrid);
-        assertSame(tiles.get(0).heightMap, tiles.get(tileCount - 1).heightMap);
-        assertSame(tiles.get(0).waterLevel, tiles.get(tileCount - 1).waterLevel);
+        assertSame(tiles.get(0).lowHeights, tiles.get(tileCount - 1).lowHeights);
+        assertSame(tiles.get(0).lowWater, tiles.get(tileCount - 1).lowWater);
         final long bytesPerCell = Short.BYTES + 2L * Byte.BYTES;
         final long tilePayloadBytesSaved = (long) (tileCount - 1) * Constants.TILE_SIZE * Constants.TILE_SIZE * bytesPerCell;
         System.out.printf("Uniform terrain tiles=%d, shared terrain/height/water payload saved=%d bytes (%.1f MiB), "
@@ -498,7 +498,7 @@ public class TileUniformTerrainMemoryTest {
                 tiles.add(tile);
             }
         });
-        assertSame(tiles.get(0).waterLevel, tiles.get(tileCount - 1).waterLevel);
+        assertSame(tiles.get(0).lowWater, tiles.get(tileCount - 1).lowWater);
         final long waterBytesSaved = (long) (tileCount - 1) * Constants.TILE_SIZE * Constants.TILE_SIZE;
         System.out.printf("Generated uniform-water tiles=%d, shared water payload saved=%d bytes (%.1f MiB), "
                         + "memory=[%s]%n",
@@ -526,7 +526,7 @@ public class TileUniformTerrainMemoryTest {
             }
             elapsedNanos.set(System.nanoTime() - start);
         });
-        final boolean shared = tiles.get(0).heightMap == tiles.get(tileCount - 1).heightMap;
+        final boolean shared = tiles.get(0).lowHeights == tiles.get(tileCount - 1).lowHeights;
         final long payloadBytesSaved = shared
                 ? (long) (tileCount - 1) * heights.length * Short.BYTES : 0L;
         assertEquals(height, tiles.get(0).getHeight(0, 0), 0.0f);

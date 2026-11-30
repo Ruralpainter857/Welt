@@ -65,7 +65,8 @@ public final class TileViewSnapshotAdapter {
             tile.ensureReadable(Tile.TileBuffer.LAYER_DATA);
             tile.ensureReadable(Tile.TileBuffer.BIT_LAYER_DATA);
             return TileView.ofArrays(tile.getX(), tile.getY(), minHeight, maxHeight,
-                tile.heightMap, (tile.terrainGrid != null) ? tile.terrainGrid.toArray() : null, tile.waterLevel, tile.bitLayerData, tile.layerData);
+                (tile.lowHeights != null) ? tile.lowHeights.toArray() : null, (tile.terrainGrid != null) ? tile.terrainGrid.toArray() : null,
+                (tile.lowWater != null) ? tile.lowWater.toArray() : null, tile.bitLayerData, tile.layerData);
         }
     }
 }

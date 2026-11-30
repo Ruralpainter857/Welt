@@ -24,7 +24,7 @@ public class MountainAccessParityTest {
                     if (tall) ints[x + y * 128] = actual.getRawHeight(x, y); else shorts[x + y * 128] = (short) actual.getRawHeight(x, y);
                 }
                 assertNotNull("WHED v3 JNI must execute", MountainAccess.edit(-1, -2, -64, 383, 125, 125, 3, 3,
-                        forces, 0, 3, 180.25f, 1.25f, inverse, shorts, (ints != null) ? IntGrid.of(ints) : null));
+                        forces, 0, 3, 180.25f, 1.25f, inverse, (shorts != null) ? ShortGrid.of(shorts) : null, (ints != null) ? IntGrid.of(ints) : null));
                 actual.editMountainRegion(125, 125, 3, 3, forces, 0, 3, 180.25f, 1.25f, inverse, -64, 383);
                 System.setProperty(Native.GEN_KEY, "false");
                 fallback.editMountainRegion(125, 125, 3, 3, forces, 0, 3, 180.25f, 1.25f, inverse, -64, 383);

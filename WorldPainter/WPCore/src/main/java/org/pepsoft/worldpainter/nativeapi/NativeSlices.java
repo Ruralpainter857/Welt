@@ -377,18 +377,18 @@ public final class NativeSlices {
     private static native long nativeHeightStatistics(short[] heights, int[] tallHeights, int maxRaw, int mode);
 
     /**
-     * {@link #heightStatistics(short[], int[], int, int)} for the heights of a tall tile kept in native memory, read in
-     * place: the 16384 four byte cells at {@code address}. The caller keeps them allocated and unchanged for the
-     * duration of the call.
+     * {@link #heightStatistics(short[], int[], int, int)} for the heights of a tile kept in native memory, read in
+     * place: the 16384 cells at {@code address}, of four bytes for a tall tile and two for a low one. The caller keeps
+     * them allocated and unchanged for the duration of the call.
      */
-    public static long gridHeightStatistics(long address, int maxRaw, int mode) {
+    public static long gridHeightStatistics(long address, boolean tall, int maxRaw, int mode) {
         if (!Native.isGenEnabled() || !NativeLoader.areSlicesAvailable() || mode < 0 || mode > 2 || address == 0) {
             return Long.MIN_VALUE;
         }
-        try { return nativeGridHeightStatistics(address, maxRaw, mode); }
+        try { return nativeGridHeightStatistics(address, tall, maxRaw, mode); }
         catch (UnsatisfiedLinkError e) { return Long.MIN_VALUE; }
     }
-    private static native long nativeGridHeightStatistics(long address, int maxRaw, int mode);
+    private static native long nativeGridHeightStatistics(long address, boolean tall, int maxRaw, int mode);
 
     /** Rotates the complete v1 tile-plane buffer in place with no JNI array copies. */
     public static boolean rotateTilePlanes(ByteBuffer buffer) {

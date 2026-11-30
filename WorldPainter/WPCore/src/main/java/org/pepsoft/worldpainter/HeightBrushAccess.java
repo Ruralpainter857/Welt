@@ -58,7 +58,7 @@ public final class HeightBrushAccess {
     }
 
     static Scratch edit(int minZ, int x, int y, int width, int height, float[] strengths, int offset, int stride,
-                        int mode, float value, float minClamp, float maxClamp, short[] shorts, IntGrid ints) {
+                        int mode, float value, float minClamp, float maxClamp, ShortGrid shorts, IntGrid ints) {
         Scratch scratch = BUFFER.get(); ByteBuffer buffer = scratch.buffer;
         int forces = 64 + (ints == null ? 32768 : 65536);
         buffer.clear().limit(forces + width * height * 4);
@@ -66,7 +66,7 @@ public final class HeightBrushAccess {
                 .putInt(20, ints == null ? 16 : 32).putInt(24, mode).putFloat(28, value).putInt(32, 0).putInt(36, 0)
                 .putInt(40, x).putInt(44, y).putInt(48, width).putInt(52, height).putInt(56, forces).putInt(60, 0);
         if (ints != null) { ints.copyTo(scratch.ints); }
-        else { scratch.shorts.clear().limit(16384); scratch.shorts.put(shorts); }
+        else { shorts.copyTo(scratch.shorts); }
         scratch.forces.clear().position(forces / 4).limit(forces / 4 + width * height);
         for (int dx = 0; dx < width; dx++) scratch.forces.put(strengths, offset + dx * stride, height);
         return NativeSlices.editHeightPlane(buffer) ? scratch : null;
@@ -77,7 +77,7 @@ public final class HeightBrushAccess {
         final ShortBuffer shorts = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).position(64).asShortBuffer();
         final IntBuffer ints = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).position(64).asIntBuffer();
         final FloatBuffer forces = buffer.asFloatBuffer();
-        void copy(short[] output) { shorts.clear().limit(16384); shorts.get(output); }
+        void copy(ShortGrid output) { output.copyFrom(shorts); }
         void copy(IntGrid output) { output.copyFrom(ints); }
     }
 }

@@ -92,7 +92,7 @@ public final class FluidBrushAccess {
 
     // ABI WLFB v1: a 64 byte header, X-major strengths, row-major water, and the lava of the whole tile
     static Scratch edit(int x, int y, int width, int height, float[] strengths, int offset, int stride,
-                        int rawLevel, boolean reset, byte[] water, ShortGrid tallWater, BitSet lava) {
+                        int rawLevel, boolean reset, ByteGrid water, ShortGrid tallWater, BitSet lava) {
         Scratch scratch = BUFFER.get(); ByteBuffer buffer = scratch.buffer;
         int bits = tallWater != null ? 16 : 8, waterOffset = 64 + width * height * 4;
         int lavaOffset = waterOffset + width * height * bits / 8;
@@ -108,7 +108,7 @@ public final class FluidBrushAccess {
             tallWater.copyRegionTo(scratch.shorts, x, y, width, height);
         } else {
             buffer.position(waterOffset);
-            for (int dy = 0; dy < height; dy++) buffer.put(water, x + ((y + dy) << TILE_SIZE_BITS), width);
+            water.copyRegionTo(buffer, x, y, width, height);
         }
         if (reset) {
             for (int i = 0; i < 2048; i++) buffer.put(lavaOffset + i, (byte) 0);
@@ -130,14 +130,14 @@ public final class FluidBrushAccess {
         final ShortBuffer shorts = buffer.asShortBuffer();
         float[] sampledStrengths;
 
-        void copyWater(int x, int y, int width, int height, byte[] water, ShortGrid tallWater) {
+        void copyWater(int x, int y, int width, int height, ByteGrid water, ShortGrid tallWater) {
             int offset = buffer.getInt(44);
             if (tallWater != null) {
                 shorts.clear().position(offset / 2);
                 tallWater.copyRegionFrom(shorts, x, y, width, height);
             } else {
                 buffer.position(offset);
-                for (int dy = 0; dy < height; dy++) buffer.get(water, x + ((y + dy) << TILE_SIZE_BITS), width);
+                water.copyRegionFrom(buffer, x, y, width, height);
             }
         }
     }

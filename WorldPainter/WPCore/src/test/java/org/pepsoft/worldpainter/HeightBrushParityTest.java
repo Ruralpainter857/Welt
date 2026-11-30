@@ -28,7 +28,7 @@ public class HeightBrushParityTest {
                     }
                     actual.inhibitEvents();
                     HeightBrushAccess.Scratch result = HeightBrushAccess.edit(-64, 125, 125, 3, 3, forces, 0, 3, mode, value,
-                            min, max, tall ? null : shorts(actual), tall ? IntGrid.of(ints(actual)) : null);
+                            min, max, tall ? null : ShortGrid.of(shorts(actual)), tall ? IntGrid.of(ints(actual)) : null);
                     assertNotNull("WHED v2 must execute through JNI", result);
                     actual.editHeightBrushRegion(125, 125, 3, 3, forces, 0, 3, mode, value, min, max);
                     actual.releaseEvents();

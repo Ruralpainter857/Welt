@@ -213,7 +213,7 @@ use welt_core::erosion::erode_raw_height_region;
 use welt_core::error::WeltError;
 use welt_core::flood_fill::linear_flood_fill;
 use welt_core::height_edit::{apply_flatten_brush, apply_height_brush, FlattenMode};
-use welt_core::jni::{jclass, jint, jlong, jni_catch, jobject, JNIEnv};
+use welt_core::jni::{jboolean, jclass, jint, jlong, jni_catch, jobject, JNIEnv};
 use welt_core::line_raster::rasterize_line_centers;
 use welt_core::mountain::raise_mountain;
 use welt_core::nibble_paint::{apply_nibble_layer_brush, NibblePaintMode};
@@ -5361,17 +5361,19 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
     }
 }
 
-/// The statistics of the heights of a tall tile kept in native memory, read in
-/// place at `address`.
+/// The statistics of the heights of a tile kept in native memory, read in
+/// place at `address`: four byte cells for a tall tile, two byte cells for a
+/// low one.
 ///
 /// # Safety
-/// `address` points to the 16384 cells of a live grid, which its tile keeps
-/// reachable and unchanged for the duration of the call.
+/// `address` points to the 16384 cells of a live grid of that width, which its
+/// tile keeps reachable and unchanged for the duration of the call.
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeGridHeightStatistics(
     env: *mut JNIEnv,
     _class: jclass,
     address: jlong,
+    tall: jboolean,
     max_raw: jint,
     mode: jint,
 ) -> jlong {
@@ -5381,11 +5383,15 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
             if address == 0 || !(0..=2).contains(&mode) {
                 return WeltError::IllegalArgument as jint;
             }
-            let cells = slice::from_raw_parts(
-                address as *const i32,
-                welt_core::height_statistics::AREA,
-            );
-            match welt_core::height_statistics::tall_bounds(cells, max_raw, mode as u32) {
+            let area = welt_core::height_statistics::AREA;
+            let result = if tall != 0 {
+                let cells = slice::from_raw_parts(address as *const i32, area);
+                welt_core::height_statistics::tall_bounds(cells, max_raw, mode as u32)
+            } else {
+                let cells = slice::from_raw_parts(address as *const u16, area);
+                welt_core::height_statistics::short_bounds(cells, max_raw, mode as u32)
+            };
+            match result {
                 Some(value) => {
                     output = value;
                     WeltError::Ok as jint

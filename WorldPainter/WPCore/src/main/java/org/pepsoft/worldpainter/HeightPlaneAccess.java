@@ -8,7 +8,7 @@ final class HeightPlaneAccess {
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
     static Scratch edit(int minHeight, int minClamp, int maxClamp, TerrainHeightOperation operation,
-                        float value, short[] shortHeights, IntGrid tallHeights) {
+                        float value, ShortGrid shortHeights, IntGrid tallHeights) {
         Scratch scratch = SCRATCH.get();
         boolean tall = tallHeights != null;
         ByteBuffer buffer = scratch.buffer;
@@ -17,7 +17,7 @@ final class HeightPlaneAccess {
                 .putInt(16, maxClamp).putInt(20, tall ? 32 : 16).putInt(24, operation.wireCode)
                 .putFloat(28, value).putInt(32, 0).putInt(36, 0);
         if (tall) { tallHeights.copyTo(scratch.ints); }
-        else { scratch.shorts.clear().limit(16384); scratch.shorts.put(shortHeights); }
+        else { shortHeights.copyTo(scratch.shorts); }
         return NativeSlices.editHeightPlane(buffer) ? scratch : null;
     }
 
@@ -25,7 +25,7 @@ final class HeightPlaneAccess {
         final ByteBuffer buffer = ByteBuffer.allocateDirect(40 + 65536).order(ByteOrder.LITTLE_ENDIAN);
         final ShortBuffer shorts = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).position(40).asShortBuffer();
         final IntBuffer ints = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).position(40).asIntBuffer();
-        void copy(short[] destination) { shorts.clear().limit(16384); shorts.get(destination); }
+        void copy(ShortGrid destination) { destination.copyFrom(shorts); }
         void copy(IntGrid destination) { destination.copyFrom(ints); }
     }
 }

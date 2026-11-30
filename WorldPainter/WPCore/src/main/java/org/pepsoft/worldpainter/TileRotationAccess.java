@@ -74,7 +74,7 @@ final class TileRotationAccess {
         if (tall) {
             source.tallHeights.copyTo(buffer.asIntBuffer());
         } else {
-            buffer.asShortBuffer().put(source.heightMap);
+            source.lowHeights.copyTo(buffer.asShortBuffer());
         }
         offset += CELLS * (tall ? 4 : 2);
         descriptor(buffer, 1, 128, 8, offset);
@@ -85,7 +85,7 @@ final class TileRotationAccess {
         if (tall) {
             source.tallWater.copyTo(buffer.asShortBuffer());
         } else {
-            buffer.put(source.waterLevel);
+            source.lowWater.copyRegionTo(buffer, 0, 0, 128, 128);
         }
         offset += CELLS * (tall ? 2 : 1);
         for (int i = 0; i < layers.size(); i++) {
@@ -120,8 +120,8 @@ final class TileRotationAccess {
             target.tallHeights.copyFrom(buffer.asIntBuffer());
             buffer.position(buffer.position() + CELLS * 4);
         } else {
-            target.heightMap = new short[CELLS];
-            buffer.asShortBuffer().get(target.heightMap);
+            target.lowHeights = ShortGrid.zeroed();
+            target.lowHeights.copyFrom(buffer.asShortBuffer());
             buffer.position(buffer.position() + CELLS * 2);
         }
         target.terrainGrid = ByteGrid.zeroed();
@@ -131,8 +131,8 @@ final class TileRotationAccess {
             target.tallWater.copyFrom(buffer.asShortBuffer());
             buffer.position(buffer.position() + CELLS * 2);
         } else {
-            target.waterLevel = new byte[CELLS];
-            buffer.get(target.waterLevel);
+            target.lowWater = ByteGrid.zeroed();
+            target.lowWater.copyRegionFrom(buffer, 0, 0, 128, 128);
         }
         target.layerData = new HashMap<>();
         target.bitLayerData = new HashMap<>();

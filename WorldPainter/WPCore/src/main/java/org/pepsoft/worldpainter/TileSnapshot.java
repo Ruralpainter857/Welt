@@ -44,7 +44,7 @@ public final class TileSnapshot extends Tile {
         if (! readableBuffers.contains(buffer)) {
             switch (buffer) {
                 case HEIGHTMAP:
-                    heightMap = TileHistoryStorage.read(snapshot.getBuffer(HEIGHTMAP_BUFFER_KEY));
+                    lowHeights = TileHistoryStorage.read(snapshot.getBuffer(HEIGHTMAP_BUFFER_KEY));
                     break;
                 case TALL_HEIGHTMAP:
                     tallHeights = TileHistoryStorage.read(snapshot.getBuffer(TALL_HEIGHTMAP_BUFFER_KEY));
@@ -53,7 +53,7 @@ public final class TileSnapshot extends Tile {
                     terrainGrid = TileHistoryStorage.read(snapshot.getBuffer(TERRAIN_BUFFER_KEY));
                     break;
                 case WATERLEVEL:
-                    waterLevel = TileHistoryStorage.read(snapshot.getBuffer(WATERLEVEL_BUFFER_KEY));
+                    lowWater = TileHistoryStorage.read(snapshot.getBuffer(WATERLEVEL_BUFFER_KEY));
                     break;
                 case TALL_WATERLEVEL:
                     tallWater = TileHistoryStorage.read(snapshot.getBuffer(TALL_WATERLEVEL_BUFFER_KEY));
