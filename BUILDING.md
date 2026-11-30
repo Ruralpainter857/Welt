@@ -1125,6 +1125,17 @@ Regions are exported in parallel, so a world of fewer regions than threads used 
 
 The output does not depend on the number of threads. The random properties of plants (the age of kelp, the facing of pumpkins and so on) used to come from one shared, unseeded generator, as did how far the stone mix terrain reaches below zero, so they depended on the order in which chunks were created and changed from one export to the next. Each thread now has its own plant generator, seeded from the position by the chunk factory and the plant layer exporter, and the stone mix depth is drawn from the position. The same goes for the materials of custom terrains mixed at random, which are now drawn from a hash of the position (white noise as before, and no longer contended for by the export threads), and for the random variants of the blocks of BO3 objects, seeded from the position of each object placed. Exports of the generated test world are byte for byte identical from one run to the next and on one or eight threads. The noise generators of the terrains and custom materials are shared by all threads and seeded when first needed; they are now seeded through a guard that only lets a thread use them once every generator of the group is seeded, which used to let the first flowers of an export come out differently now and then when several threads started at once.
 
+### End-to-end comparison with the Java paths
+
+Every native path falls back to the original Java code when the native library is missing, so the two can be compared on complete exports: build without `-Pnative` (or remove the `natives` directory from the classpath) for the Java paths. Two single threaded 1.20.5 exports of the same 100 tiles, 6400 chunks each, gave identical chunks both ways:
+
+| Export | Java paths | Native paths | Faster |
+|---|---|---|---|
+| Pine forest on stone | 80.4 s | 29.1 s | 2.8 times |
+| Mixed blob sub surface, no forest | 104.1 s | 39.8 s | 2.6 times |
+
+Most of the difference comes from the resources (5.4 to 5.7 times faster), the light (2.4 to 3.5 times) and the terrain (2.7 times); writing to disk and post processing take the same time both ways.
+
 ### Compression level of exported chunks
 
 Chunks are compressed at zlib's default level, as before. Compressing takes about two thirds of the time spent writing an export to disk, so `-Dwelt.export.compressionLevel=<0..9>` trades file size for speed. On the 6400 chunks of an export of 100 forested tiles (236 MiB uncompressed), the default takes 4.35 s of compression for 21.7 MiB, level 4 takes 2.34 s for 23.1 MiB, level 3 1.84 s for 25.4 MiB and level 1 0.94 s for 27.4 MiB. With level 4 the whole single threaded export took 26.6 to 28.3 s instead of 29.8 to 32.1 s. The chunks read back the same at every level.
