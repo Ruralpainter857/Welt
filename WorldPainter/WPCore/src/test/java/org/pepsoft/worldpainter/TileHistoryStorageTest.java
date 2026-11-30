@@ -43,14 +43,14 @@ public class TileHistoryStorageTest {
         final UndoManager undoManager = new UndoManager(10);
         tile.register(undoManager);
         undoManager.armSavePoint();
-        final byte[] biomeBefore = tile.layerData.get(Biome.INSTANCE), forestBefore = tile.layerData.get(DeciduousForest.INSTANCE);
+        final ByteGrid biomeBefore = tile.layerGrids.get(Biome.INSTANCE), forestBefore = tile.layerGrids.get(DeciduousForest.INSTANCE);
         tile.setLayerValue(DeciduousForest.INSTANCE, 3, 4, 11);
-        assertSame("untouched layer must remain shared with history", biomeBefore, tile.layerData.get(Biome.INSTANCE));
-        assertNotSame(forestBefore, tile.layerData.get(DeciduousForest.INSTANCE));
+        assertSame("untouched layer must remain shared with history", biomeBefore, tile.layerGrids.get(Biome.INSTANCE));
+        assertNotSame(forestBefore, tile.layerGrids.get(DeciduousForest.INSTANCE));
         tile.setLayerValue(DeciduousForest.INSTANCE, 4, 4, 12);
-        final byte[] forestEdited = tile.layerData.get(DeciduousForest.INSTANCE);
+        final ByteGrid forestEdited = tile.layerGrids.get(DeciduousForest.INSTANCE);
         tile.setLayerValue(DeciduousForest.INSTANCE, 5, 4, 13);
-        assertSame("second write in the same frame must not copy again", forestEdited, tile.layerData.get(DeciduousForest.INSTANCE));
+        assertSame("second write in the same frame must not copy again", forestEdited, tile.layerGrids.get(DeciduousForest.INSTANCE));
         assertTrue(undoManager.undo());
         assertEquals(5, tile.getLayerValue(DeciduousForest.INSTANCE, 3, 4));
         assertEquals(9, tile.getLayerValue(Biome.INSTANCE, 3, 4));
@@ -156,7 +156,7 @@ public class TileHistoryStorageTest {
         fill(tile, PineForest.INSTANCE, 3);
         final UndoManager undoManager = new UndoManager(10);
         tile.register(undoManager);
-        final byte[] biome = tile.layerData.get(Biome.INSTANCE);
+        final ByteGrid biome = tile.layerGrids.get(Biome.INSTANCE);
         // Two frames in which only the pine forest changes: the biome array is shared by three versions
         for (int i = 0; i < 2; i++) {
             undoManager.armSavePoint();
@@ -164,7 +164,7 @@ public class TileHistoryStorageTest {
         }
         undoManager.armSavePoint();
         tile.setLayerValue(Biome.INSTANCE, 0, 0, 1);
-        assertNotSame(biome, tile.layerData.get(Biome.INSTANCE));
+        assertNotSame(biome, tile.layerGrids.get(Biome.INSTANCE));
         // Undo to the first frame: the biome layer reads back unchanged although its array is now paged
         assertTrue(undoManager.undo());
         assertTrue(undoManager.undo());

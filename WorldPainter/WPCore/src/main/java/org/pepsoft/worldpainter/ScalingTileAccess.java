@@ -164,15 +164,15 @@ final class ScalingTileAccess {
                             buffer.put(start + x - minX + (y - minY) * width, (byte) layer.getDefaultValue());
                     } else synchronized (actual) {
                         actual.ensureReadable(LAYER_DATA); actual.ensureReadable(BIT_LAYER_DATA);
-                        final byte[] values = actual.layerData.get(layer);
+                        final ByteGrid values = actual.layerGrids.get(layer);
                         final BitSet bits = actual.bitLayerData.get(layer);
                         for (int y = y1; y <= y2; y++) for (int x = x1; x <= x2; x++) {
                             final int lx = x & 127, ly = y & 127, src = lx + ly * 128;
                             final int value = switch (layer.dataSize) {
                                 case BIT -> bits != null && bits.get(src) ? 1 : 0;
                                 case BIT_PER_CHUNK -> bits != null && bits.get(lx / 16 + ly / 16 * 8) ? 1 : 0;
-                                case NIBBLE -> values == null ? layer.getDefaultValue() : (values[src / 2] >> ((src % 2) * 4)) & 15;
-                                case BYTE -> values == null ? layer.getDefaultValue() : values[src] & 255;
+                                case NIBBLE -> values == null ? layer.getDefaultValue() : values.nibble(src);
+                                case BYTE -> values == null ? layer.getDefaultValue() : values.get(src) & 255;
                                 default -> throw new AssertionError();
                             };
                             buffer.put(start + x - minX + (y - minY) * width, (byte) value);

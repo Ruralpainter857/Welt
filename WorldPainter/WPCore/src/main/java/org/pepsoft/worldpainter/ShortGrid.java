@@ -8,7 +8,7 @@ import java.util.Objects;
  * A {@link NativeGrid} of two byte cells, such as the water levels of a tall tile. Like a {@code short[]}, it holds
  * signed values; callers that store unsigned ones mask them as they would with the array.
  */
-final class ShortGrid extends NativeGrid {
+final class ShortGrid extends NativeGrid implements org.pepsoft.util.undo.Cloneable<ShortGrid> {
     private ShortGrid(boolean zero) {
         super(BYTES, zero);
     }
@@ -75,6 +75,12 @@ final class ShortGrid extends NativeGrid {
     /** A new grid with the same cells. */
     ShortGrid duplicate() {
         return new ShortGrid(this);
+    }
+
+    /** A copy, for the undo manager when it keeps whole buffers (see {@link TileHistoryStorage#ENABLED}). */
+    @Override
+    public ShortGrid clone() {
+        return duplicate();
     }
 
     /** Whether the cells of both grids are equal. */

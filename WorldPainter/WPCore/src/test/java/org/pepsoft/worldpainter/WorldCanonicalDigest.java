@@ -121,6 +121,11 @@ final class WorldCanonicalDigest {
                     hash = mix(hash, digest((tile.terrainGrid != null) ? tile.terrainGrid.toArray() : null, path + ".terrainGrid"));
                     hash = mix(hash, digest((tile.lowHeights != null) ? tile.lowHeights.toArray() : null, path + ".lowHeights"));
                     hash = mix(hash, digest((tile.lowWater != null) ? tile.lowWater.toArray() : null, path + ".lowWater"));
+                    if (tile.layerGrids != null) {
+                        final Map<org.pepsoft.worldpainter.layers.Layer, byte[]> layers = new java.util.HashMap<>();
+                        tile.layerGrids.forEach((layer, values) -> layers.put(layer, values.toArray()));
+                        hash = mix(hash, digest(layers, path + ".layerGrids"));
+                    }
                 }
             } else {
                 hash = digestFields(object, type, path, hash);

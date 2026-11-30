@@ -152,13 +152,13 @@ public final class MaskedPlaneAccess {
 
     // ABI WLBM v1: a 48 byte header, a compact plane and a row-major mask of the region
     static ByteBuffer edit(int x, int y, int width, int height, int bits, int side, int value,
-                            byte[] values, BitSet bitValues, int defaultValue, byte[] mask, int offset, int stride) {
+                            ByteGrid values, BitSet bitValues, int defaultValue, byte[] mask, int offset, int stride) {
         ByteBuffer buffer = BUFFER.get(); int bytes = side * side * bits / 8;
         buffer.clear().limit(48 + bytes + width * height);
         buffer.putInt(0, 0x4d424c57).putInt(4, 1).putInt(8, x).putInt(12, y).putInt(16, width).putInt(20, height)
                 .putInt(24, bits).putInt(28, side).putInt(32, value).putInt(36, 0).putInt(40, 0).putInt(44, 0);
         buffer.position(48);
-        if (values != null) buffer.put(values);
+        if (values != null) values.putInto(buffer);
         else {
             int packed = bits == 4 ? defaultValue | defaultValue << 4 : defaultValue;
             for (int i = 0; i < bytes; i++) buffer.put((byte) packed);

@@ -2,7 +2,11 @@ package org.pepsoft.worldpainter;
 
 import org.pepsoft.worldpainter.nativeapi.TileView;
 
+import org.pepsoft.worldpainter.layers.Layer;
+
 import java.awt.Point;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Builds a native read view from an immutable undo snapshot of a tile.
@@ -66,7 +70,17 @@ public final class TileViewSnapshotAdapter {
             tile.ensureReadable(Tile.TileBuffer.BIT_LAYER_DATA);
             return TileView.ofArrays(tile.getX(), tile.getY(), minHeight, maxHeight,
                 (tile.lowHeights != null) ? tile.lowHeights.toArray() : null, (tile.terrainGrid != null) ? tile.terrainGrid.toArray() : null,
-                (tile.lowWater != null) ? tile.lowWater.toArray() : null, tile.bitLayerData, tile.layerData);
+                (tile.lowWater != null) ? tile.lowWater.toArray() : null, tile.bitLayerData, layerArrays(tile.layerGrids));
         }
+    }
+
+    /** The values of the byte layers as arrays, in the order of the map. */
+    private static Map<Layer, byte[]> layerArrays(Map<Layer, ByteGrid> layers) {
+        if (layers == null) {
+            return null;
+        }
+        final Map<Layer, byte[]> arrays = new LinkedHashMap<>();
+        layers.forEach((layer, values) -> arrays.put(layer, values.toArray()));
+        return arrays;
     }
 }

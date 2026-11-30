@@ -17,7 +17,7 @@ public class CombinedBrushParityTest {
             float[] strengths = {1f, 0f, Float.NaN, 0.5f}; byte[] mask = {0, 1, 1, 0};
             for (int flags = 1; flags <= 3; flags++) {
                 ByteBuffer result = NibbleBrushAccess.editCombined(126, 126, 2, 2, strengths, mask, 0, 2, 0,
-                        null, 0, (flags & 1) != 0 ? new byte[16384] : null, null,
+                        null, 0, (flags & 1) != 0 ? ByteGrid.zeroed() : null, null,
                         (flags & 1) != 0 ? Terrain.CUSTOM_96.ordinal() : -1, (flags & 2) != 0 ? 42 : -1);
                 assertNotNull("The v2 JNI kernel must execute", result);
                 assertEquals(2, result.getInt(4)); assertEquals(3, result.getInt(28)); assertEquals(2, result.getInt(44));

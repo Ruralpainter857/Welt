@@ -5,7 +5,7 @@ import java.nio.IntBuffer;
 import java.util.Objects;
 
 /** A {@link NativeGrid} of four byte cells, such as the heights of a tall tile. */
-final class IntGrid extends NativeGrid {
+final class IntGrid extends NativeGrid implements org.pepsoft.util.undo.Cloneable<IntGrid> {
     private IntGrid(boolean zero) {
         super(BYTES, zero);
     }
@@ -72,6 +72,12 @@ final class IntGrid extends NativeGrid {
     /** A new grid with the same cells. */
     IntGrid duplicate() {
         return new IntGrid(this);
+    }
+
+    /** A copy, for the undo manager when it keeps whole buffers (see {@link TileHistoryStorage#ENABLED}). */
+    @Override
+    public IntGrid clone() {
+        return duplicate();
     }
 
     /** Whether the cells of both grids are equal. */

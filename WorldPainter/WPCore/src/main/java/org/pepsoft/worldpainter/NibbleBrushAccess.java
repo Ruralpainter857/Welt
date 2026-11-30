@@ -131,14 +131,14 @@ public final class NibbleBrushAccess {
 
     // ABI WLBP v1: a 48 byte header, an 8192 byte compact plane and row-major strengths
     static ByteBuffer edit(int x, int y, int width, int height, float[] strengths, int offset, int stride,
-                           int mode, byte[] values, int defaultValue) {
+                           int mode, ByteGrid values, int defaultValue) {
         Scratch scratch = BUFFER.get(); ByteBuffer buffer = scratch.buffer;
         buffer.clear().limit(8240 + width * height * 4);
         buffer.putInt(0, 0x50424c57).putInt(4, 1).putInt(8, width).putInt(12, height)
                 .putInt(16, x).putInt(20, y).putInt(24, mode).putInt(28, 0)
                 .putInt(32, 0).putInt(36, 0).putInt(40, 0).putInt(44, 0);
         buffer.position(48);
-        if (values != null) buffer.put(values);
+        if (values != null) values.putInto(buffer);
         else for (int i = 0; i < 8192; i++) buffer.put((byte) (defaultValue | defaultValue << 4));
         scratch.strengths.clear().position(8240 / 4).limit(8240 / 4 + width * height);
         for (int dy = 0; dy < height; dy++) scratch.strengths.put(strengths, offset + dy * stride, width);
@@ -148,7 +148,7 @@ public final class NibbleBrushAccess {
 
     // ABI WLBP v2: optional intensity, terrain and biome, with strengths and mask in the same buffer
     static ByteBuffer editCombined(int x, int y, int width, int height, float[] strengths, byte[] mask, int offset, int stride,
-                                   int mode, byte[] values, int defaultValue, byte[] terrain, byte[] biomes, int terrainValue, int biomeValue) {
+                                   int mode, ByteGrid values, int defaultValue, ByteGrid terrain, ByteGrid biomes, int terrainValue, int biomeValue) {
         Scratch scratch = BUFFER.get(); ByteBuffer buffer = scratch.buffer;
         int flags = (terrainValue >= 0 ? 1 : 0) | (biomeValue >= 0 ? 2 : 0);
         int strengthOffset = 8256 + Integer.bitCount(flags) * 16384, maskOffset = strengthOffset + width * height * 4;
@@ -158,11 +158,11 @@ public final class NibbleBrushAccess {
                 .putInt(36, Math.max(0, terrainValue)).putInt(40, Math.max(0, biomeValue)).putInt(44, 0)
                 .putInt(48, strengthOffset).putInt(52, maskOffset).putInt(56, 0).putInt(60, 0);
         buffer.position(64);
-        if (values != null) buffer.put(values);
+        if (values != null) values.putInto(buffer);
         else for (int i = 0; i < 8192; i++) buffer.put((byte) (defaultValue | defaultValue << 4));
-        if (terrainValue >= 0) buffer.put(terrain);
+        if (terrainValue >= 0) terrain.putInto(buffer);
         if (biomeValue >= 0) {
-            if (biomes != null) buffer.put(biomes);
+            if (biomes != null) biomes.putInto(buffer);
             else for (int i = 0; i < 16384; i++) buffer.put((byte) Biome.INSTANCE.getDefaultValue());
         }
         scratch.strengths.clear().position(strengthOffset / 4).limit(maskOffset / 4);

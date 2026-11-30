@@ -24,7 +24,7 @@ import java.util.*;
  *     a history version (undo, redo, snapshots) assembles the array once and caches it weakly.
  *     <li>{@link LayerDataVersion}: copying it copies the map only; the layer arrays are shared with the previous
  *     version until the tile writes one of them, at which point only that layer is copied (see
- *     {@link #detachLayer(Object, Layer, byte[], boolean)}). History versions that no longer share an array with the
+ *     {@link #detachLayer(Object, Layer, ByteGrid, boolean)}). History versions that no longer share an array with the
  *     editable version store it as pages or on top of a compact native base plane, like grids.
  *     <li>{@link BitLayerDataVersion}: the per block bit layers of a history version, and of the editable version
  *     while its tile is idle, are kept in compact native storage, one cell per block.
@@ -60,7 +60,7 @@ final class TileHistoryStorage {
      * Wrap a parked byte layer map, or the unmodified copy of it ({@code copy}, which may be {@code null}), for the
      * undo manager without restoring it. Only for use while compact history is {@link #ENABLED enabled}.
      */
-    static Object wrapParkedLayers(ParkedLayerMap layers, Map<Layer, byte[]> copy) {
+    static Object wrapParkedLayers(ParkedLayerMap layers, Map<Layer, ByteGrid> copy) {
         final LayerDataVersion version = new LayerDataVersion(copy, null);
         version.parkedLayers = layers;
         return version;
@@ -91,7 +91,7 @@ final class TileHistoryStorage {
     }
 
     /** Wrap the byte layer map of a tile for the undo manager. The map remains the tile's live map. */
-    static Object wrapLayers(Map<Layer, byte[]> layerData) {
+    static Object wrapLayers(Map<Layer, ByteGrid> layerData) {
         return ENABLED ? new LayerDataVersion(layerData, null) : layerData;
     }
 
@@ -157,11 +157,11 @@ final class TileHistoryStorage {
      * @return The map, which must not be modified, or {@code null} if it cannot be had that way.
      */
     @SuppressWarnings("unchecked") // Layer maps are the only maps in the history
-    static Map<Layer, byte[]> layerMap(Object buffer) {
+    static Map<Layer, ByteGrid> layerMap(Object buffer) {
         if (buffer instanceof LayerDataVersion version) {
             return version.structure();
         } else if (buffer instanceof Map<?, ?> map) {
-            return (Map<Layer, byte[]>) map;
+            return (Map<Layer, ByteGrid>) map;
         } else {
             return null;
         }
@@ -188,7 +188,7 @@ final class TileHistoryStorage {
     /**
      * The data of an undo buffer obtained from {@code getBufferForEditing()}, for writing. Grid arrays returned by this
      * method are private to the version; for layer maps, arrays may still be shared and must be passed through
-     * {@link #detachLayer(Object, Layer, byte[], boolean)} before being modified in place.
+     * {@link #detachLayer(Object, Layer, ByteGrid, boolean)} before being modified in place.
      */
     @SuppressWarnings("unchecked")
     static <T> T edit(Object buffer) {
@@ -207,7 +207,7 @@ final class TileHistoryStorage {
      * Get a layer array of the editable layer map that may be modified in place, copying it (and replacing it in the
      * map) if it is shared with a history version or is a globally shared uniform buffer.
      */
-    static byte[] detachLayer(Object version, Layer layer, byte[] values, boolean globallyShared) {
+    static ByteGrid detachLayer(Object version, Layer layer, ByteGrid values, boolean globallyShared) {
         return ((LayerDataVersion) version).detach(layer, values, globallyShared);
     }
 
@@ -476,7 +476,7 @@ final class TileHistoryStorage {
     }
 
     static final class LayerDataVersion implements org.pepsoft.util.undo.Cloneable<LayerDataVersion> {
-        LayerDataVersion(Map<Layer, byte[]> map, LayerDataVersion parent) {
+        LayerDataVersion(Map<Layer, ByteGrid> map, LayerDataVersion parent) {
             this.map = map;
             this.parent = (parent != null) ? new WeakReference<>(parent) : null;
         }
@@ -485,7 +485,7 @@ final class TileHistoryStorage {
          * The map of this version for its layers, their order and its class, if that is known without assembling the
          * history, otherwise {@code null}. The values of parked layers are placeholders.
          */
-        synchronized Map<Layer, byte[]> structure() {
+        synchronized Map<Layer, ByteGrid> structure() {
             if (map != null) {
                 return map;
             } else if (parkedLayers != null) {
@@ -504,35 +504,35 @@ final class TileHistoryStorage {
          *
          * @return The values, or {@code null} if the version does not hold the layer.
          */
-        synchronized byte[] peek(Layer layer) {
+        synchronized ByteGrid peek(Layer layer) {
             if (map != null) {
                 return map.get(layer);
             } else if (parkedLayers != null) {
                 return parkedLayers.peek(layer);
             }
-            final Map<Layer, byte[]> cached = (inflated != null) ? inflated.get() : null;
+            final Map<Layer, ByteGrid> cached = (inflated != null) ? inflated.get() : null;
             return (cached != null) ? cached.get(layer) : read().get(layer);
         }
 
-        synchronized Map<Layer, byte[]> read() {
+        synchronized Map<Layer, ByteGrid> read() {
             if ((parkedLayers != null) && (map == null)) {
                 map = parkedLayers.restoreCopy();
             }
             if (map != null) {
                 return map;
             }
-            Map<Layer, byte[]> result = (inflated != null) ? inflated.get() : null;
+            Map<Layer, ByteGrid> result = (inflated != null) ? inflated.get() : null;
             if (result == null) {
                 result = new HashMap<>(cold.size() * 2);
                 for (Map.Entry<Layer, Object> entry: cold.entrySet()) {
                     final Object value = entry.getValue();
-                    final byte[] values;
-                    if (value instanceof byte[] array) {
-                        values = array;
+                    final ByteGrid values;
+                    if (value instanceof ByteGrid grid) {
+                        values = grid;
                     } else if (value instanceof BasedPages based) {
-                        values = based.content();
+                        values = ByteGrid.of(based.content());
                     } else {
-                        values = (byte[]) Pages.assemble((Object[]) value, -1);
+                        values = ByteGrid.of((byte[]) Pages.assemble((Object[]) value, -1));
                     }
                     result.put(entry.getKey(), values);
                 }
@@ -541,18 +541,18 @@ final class TileHistoryStorage {
             return result;
         }
 
-        Map<Layer, byte[]> edit() {
-            final Map<Layer, byte[]> result;
-            final List<Map.Entry<Layer, byte[]>> released = new ArrayList<>();
+        Map<Layer, ByteGrid> edit() {
+            final Map<Layer, ByteGrid> result;
+            final List<Map.Entry<Layer, ByteGrid>> released = new ArrayList<>();
             synchronized (this) {
                 discardParked();
                 if (map == null) {
                     // A history version made editable again; arrays it still has directly may be shared with older
                     // versions, so treat them as borrowed
-                    final Map<Layer, byte[]> current = read();
+                    final Map<Layer, ByteGrid> current = read();
                     borrowed = new HashMap<>();
                     for (Map.Entry<Layer, Object> entry: cold.entrySet()) {
-                        if (entry.getValue() instanceof byte[] values) {
+                        if (entry.getValue() instanceof ByteGrid values) {
                             borrowed.put(entry.getKey(), values);
                         }
                     }
@@ -561,8 +561,8 @@ final class TileHistoryStorage {
                     inflated = null;
                 } else if (borrowed != null) {
                     // Forget arrays the tile replaced or removed since the last edit, so that they are not retained
-                    for (Iterator<Map.Entry<Layer, byte[]>> i = borrowed.entrySet().iterator(); i.hasNext(); ) {
-                        final Map.Entry<Layer, byte[]> entry = i.next();
+                    for (Iterator<Map.Entry<Layer, ByteGrid>> i = borrowed.entrySet().iterator(); i.hasNext(); ) {
+                        final Map.Entry<Layer, ByteGrid> entry = i.next();
                         if (map.get(entry.getKey()) != entry.getValue()) {
                             released.add(entry);
                             i.remove();
@@ -575,9 +575,9 @@ final class TileHistoryStorage {
             return result;
         }
 
-        byte[] detach(Layer layer, byte[] values, boolean globallyShared) {
+        ByteGrid detach(Layer layer, ByteGrid values, boolean globallyShared) {
             final boolean wasBorrowed;
-            final byte[] copy;
+            final ByteGrid copy;
             synchronized (this) {
                 discardParked();
                 wasBorrowed = (borrowed != null) && (borrowed.get(layer) == values);
@@ -587,7 +587,7 @@ final class TileHistoryStorage {
                 if (wasBorrowed) {
                     borrowed.remove(layer);
                 }
-                copy = values.clone();
+                copy = values.duplicate();
                 map.put(layer, copy);
             }
             if (wasBorrowed && ! globallyShared) {
@@ -602,7 +602,7 @@ final class TileHistoryStorage {
                 map.keySet().removeAll(layers);
             } else {
                 cold.keySet().removeAll(layers);
-                final Map<Layer, byte[]> current = (inflated != null) ? inflated.get() : null;
+                final Map<Layer, ByteGrid> current = (inflated != null) ? inflated.get() : null;
                 if (current != null) {
                     current.keySet().removeAll(layers);
                 }
@@ -612,7 +612,7 @@ final class TileHistoryStorage {
         @Override
         public synchronized LayerDataVersion clone() {
             discardParked();
-            final Map<Layer, byte[]> source = read();
+            final Map<Layer, ByteGrid> source = read();
             final LayerDataVersion copy = new LayerDataVersion(new HashMap<>(source), this);
             copy.borrowed = new HashMap<>(source);
             if (map != null) {
@@ -629,7 +629,7 @@ final class TileHistoryStorage {
          * The editable descendant of this version no longer uses {@code values} for {@code layer}: store it as pages in
          * every history version that still has it directly, sharing pages with the next older version.
          */
-        private void retire(Layer layer, byte[] values) {
+        private void retire(Layer layer, ByteGrid values) {
             final List<LayerDataVersion> holders = new ArrayList<>();
             Object older = null;
             for (LayerDataVersion version = (parent != null) ? parent.get() : null; version != null; version = version.parent()) {
@@ -645,10 +645,11 @@ final class TileHistoryStorage {
                     holders.add(version);
                 }
             }
-            if (holders.isEmpty() || ! Pages.pageable(values)) {
+            if (holders.isEmpty()) {
                 return;
             }
-            final Object history = history(values, older);
+            // The history is kept in arrays, whatever the tile keeps the editable values in
+            final Object history = history(values.toArray(), older);
             for (LayerDataVersion holder: holders) {
                 synchronized (holder) {
                     if ((holder.cold != null) && (holder.cold.get(layer) == values)) {
@@ -703,7 +704,7 @@ final class TileHistoryStorage {
                 map = null;
                 return true;
             }
-            final Map<Layer, byte[]> shared = borrowed;
+            final Map<Layer, ByteGrid> shared = borrowed;
             final ParkedLayerMap parked = ParkedLayerMap.park(map, values -> Tile.isSharedLayerDataBuffer(values)
                     || ((shared != null) && shared.containsValue(values)));
             if (parked == null) {
@@ -733,11 +734,11 @@ final class TileHistoryStorage {
             }
         }
 
-        private Map<Layer, byte[]> map;
+        private Map<Layer, ByteGrid> map;
         private ParkedLayerMap parkedLayers;
-        private Map<Layer, byte[]> borrowed;
+        private Map<Layer, ByteGrid> borrowed;
         private Map<Layer, Object> cold;
-        private WeakReference<Map<Layer, byte[]>> inflated;
+        private WeakReference<Map<Layer, ByteGrid>> inflated;
         private final WeakReference<LayerDataVersion> parent;
     }
 
@@ -1017,8 +1018,8 @@ final class TileHistoryStorage {
                 return IntGrid.CELLS * 4;
             } else if (array instanceof ShortGrid) {
                 return ShortGrid.CELLS * 2;
-            } else if (array instanceof ByteGrid) {
-                return ByteGrid.CELLS;
+            } else if (array instanceof ByteGrid grid) {
+                return grid.length();
             } else if (array instanceof short[] values) {
                 return values.length * 2;
             } else if (array instanceof int[] values) {
@@ -1029,7 +1030,9 @@ final class TileHistoryStorage {
         }
 
         static int length(Object array) {
-            if (array instanceof NativeGrid) {
+            if (array instanceof ByteGrid grid) {
+                return grid.length();
+            } else if (array instanceof NativeGrid) {
                 return NativeGrid.CELLS;
             } else if (array instanceof short[] values) {
                 return values.length;

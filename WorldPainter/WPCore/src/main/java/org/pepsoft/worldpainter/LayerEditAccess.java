@@ -48,20 +48,20 @@ final class LayerEditAccess {
         final ShortBuffer water = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).position(64).asShortBuffer();
     }
 
-    static ByteBuffer edit(Layer layer, boolean invert, int minimum, byte[] values, BitSet bits) {
+    static ByteBuffer edit(Layer layer, boolean invert, int minimum, ByteGrid values, BitSet bits) {
         int width = layer.dataSize == Layer.DataSize.BIT || layer.dataSize == Layer.DataSize.BIT_PER_CHUNK ? 1
                 : layer.dataSize == Layer.DataSize.NIBBLE ? 4 : layer.dataSize == Layer.DataSize.BYTE ? 8 : 0;
         int side = layer.dataSize == Layer.DataSize.BIT_PER_CHUNK ? 8 : 128;
         int bytes = side * side * width / 8;
         if (width == 0 || minimum < 0 || minimum >= (1 << width)
                 || (bits != null && bits.length() > side * side)
-                || (values != null && values.length != bytes)) return null;
+                || (values != null && values.length() != bytes)) return null;
         ByteBuffer buffer = BUFFER.get();
         buffer.clear().limit(40 + bytes);
         buffer.putInt(0, 0x44454c57).putInt(4, 1).putInt(8, 1).putInt(12, 0);
         buffer.putInt(16, side).putInt(20, width).putInt(24, invert ? 0 : 1)
                 .putInt(28, minimum).putInt(32, 40).putInt(36, 0);
-        if (values != null) { buffer.position(40); buffer.put(values); }
+        if (values != null) { buffer.position(40); values.putInto(buffer); }
         else {
             int defaultByte = width == 1 ? 0 : layer.getDefaultValue();
             if (width == 4) defaultByte |= defaultByte << 4;

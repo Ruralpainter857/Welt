@@ -47,9 +47,9 @@ final class TileRotationAccess {
             if (bytes == 0) {
                 return null;
             }
-            final byte[] values = source.layerData.get(layer);
+            final ByteGrid values = source.layerGrids.get(layer);
             if ((layer.getDataSize() == Layer.DataSize.NIBBLE || layer.getDataSize() == Layer.DataSize.BYTE)
-                    && (values == null || values.length != bytes)) {
+                    && (values == null || values.length() != bytes)) {
                 return null;
             }
             total += bytes;
@@ -102,7 +102,7 @@ final class TileRotationAccess {
                     buffer.put((byte) 0);
                 }
             } else {
-                buffer.put(source.layerData.get(layer));
+                source.layerGrids.get(layer).putInto(buffer);
             }
             offset += bytes;
         }
@@ -134,7 +134,7 @@ final class TileRotationAccess {
             target.lowWater = ByteGrid.zeroed();
             target.lowWater.copyRegionFrom(buffer, 0, 0, 128, 128);
         }
-        target.layerData = new HashMap<>();
+        target.layerGrids = new HashMap<>();
         target.bitLayerData = new HashMap<>();
         for (Layer layer : layers) {
             final byte[] values = new byte[planeLength(layer)];
@@ -150,7 +150,7 @@ final class TileRotationAccess {
                         ? (byte) (defaultValue | (defaultValue << 4)) : (byte) defaultValue;
                 for (byte value : values) {
                     if (value != defaultByte) {
-                        target.layerData.put(layer, values);
+                        target.layerGrids.put(layer, ByteGrid.of(values));
                         break;
                     }
                 }

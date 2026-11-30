@@ -8,33 +8,33 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /**
- * A byte layer map of a tile with some of its arrays held in compact native storage.
+ * A byte layer map of a tile with some of its grids held in compact native storage.
  *
- * <p>The map instance itself is kept, with the parked arrays replaced by an empty placeholder, and the arrays are put
+ * <p>The map instance itself is kept, with the parked grids replaced by a placeholder, and the grids are put
  * back into the same instance on restore. That keeps its iteration order (which determines the order in which layers
  * are reported and processed) and its serialized form exactly as they were. Nobody may read the map while it is
  * parked.
  *
- * <p>As long as the restored arrays are only read, the parked copies can be kept (see {@link #restoreCopy()}) and the
+ * <p>As long as the restored grids are only read, the parked copies can be kept (see {@link #restoreCopy()}) and the
  * map parked again for free with {@link #repark()}.
  *
  * <p>Instances are not thread safe; their owners guard them with their own lock.
  */
 final class ParkedLayerMap {
-    private ParkedLayerMap(Map<Layer, byte[]> map, Map<Layer, ParkedPlane> planes) {
+    private ParkedLayerMap(Map<Layer, ByteGrid> map, Map<Layer, ParkedPlane> planes) {
         this.map = map;
         this.planes = planes;
     }
 
     /**
-     * Park the arrays of {@code map} for which {@code keep} is {@code false}.
+     * Park the grids of {@code map} for which {@code keep} is {@code false}.
      *
      * @return The parked map, or {@code null} if nothing could be parked, in which case the map is unchanged.
      */
-    static ParkedLayerMap park(Map<Layer, byte[]> map, Predicate<byte[]> keep) {
+    static ParkedLayerMap park(Map<Layer, ByteGrid> map, Predicate<ByteGrid> keep) {
         Map<Layer, ParkedPlane> planes = null;
-        for (Map.Entry<Layer, byte[]> entry: map.entrySet()) {
-            final byte[] values = entry.getValue();
+        for (Map.Entry<Layer, ByteGrid> entry: map.entrySet()) {
+            final ByteGrid values = entry.getValue();
             if (keep.test(values)) {
                 continue;
             }
@@ -56,23 +56,23 @@ final class ParkedLayerMap {
         return new ParkedLayerMap(map, planes);
     }
 
-    /** Put the parked arrays back, release the native storage and return the original map instance. */
-    Map<Layer, byte[]> restore() {
+    /** Put the parked grids back, release the native storage and return the original map instance. */
+    Map<Layer, ByteGrid> restore() {
         restoreCopy();
         release();
         return map;
     }
 
-    /** Put copies of the parked arrays back and return the original map instance, keeping the native storage. */
-    Map<Layer, byte[]> restoreCopy() {
+    /** Put copies of the parked grids back and return the original map instance, keeping the native storage. */
+    Map<Layer, ByteGrid> restoreCopy() {
         for (Map.Entry<Layer, ParkedPlane> entry: planes.entrySet()) {
-            map.put(entry.getKey(), (byte[]) entry.getValue().copy());
+            map.put(entry.getKey(), (ByteGrid) entry.getValue().copy());
         }
         return map;
     }
 
     /**
-     * Drop the restored arrays again; only allowed while they have not been modified since {@link #restoreCopy()}.
+     * Drop the restored grids again; only allowed while they have not been modified since {@link #restoreCopy()}.
      * Layers removed from the map in the meantime (as {@link Tile#prepareForSaving()} does with layers holding only
      * default values) stay removed.
      */
@@ -94,10 +94,10 @@ final class ParkedLayerMap {
      *
      * @return The values, or {@code null} if the map does not hold the layer.
      */
-    byte[] peek(Layer layer) {
-        final byte[] values = map.get(layer);
+    ByteGrid peek(Layer layer) {
+        final ByteGrid values = map.get(layer);
         if (values == PLACEHOLDER) {
-            return (byte[]) planes.get(layer).peek();
+            return (ByteGrid) planes.get(layer).peek();
         }
         return values;
     }
@@ -106,7 +106,7 @@ final class ParkedLayerMap {
      * The map instance, with a placeholder instead of the values of each parked layer, for its layers, their order and
      * its class. It must not be modified.
      */
-    Map<Layer, byte[]> map() {
+    Map<Layer, ByteGrid> map() {
         return map;
     }
 
@@ -117,8 +117,9 @@ final class ParkedLayerMap {
         }
     }
 
-    private final Map<Layer, byte[]> map;
+    private final Map<Layer, ByteGrid> map;
     private final Map<Layer, ParkedPlane> planes;
 
-    private static final byte[] PLACEHOLDER = new byte[0];
+    /** Stands for the values of a parked layer; never read. */
+    private static final ByteGrid PLACEHOLDER = ByteGrid.zeroed(ByteGrid.PACKED);
 }

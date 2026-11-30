@@ -44,14 +44,14 @@ public class TileUniformTerrainMemoryTest {
     public void emptyLayerMapsAreSharedUntilARealEditAndSupportUndo() {
         final Tile first = new Tile(0, 0, 0, 256);
         final Tile second = new Tile(1, 0, 0, 256);
-        assertSame(first.layerData, second.layerData);
+        assertSame(first.layerGrids, second.layerGrids);
         assertSame(first.bitLayerData, second.bitLayerData);
 
         first.setBitLayerValue(Frost.INSTANCE, 3, 5, false);
         first.setLayerValue(Biome.INSTANCE, 3, 5, Biome.INSTANCE.getDefaultValue());
         first.clearLayerData(3, 5, null);
         assertSame("writing defaults should keep the shared bit map", first.bitLayerData, second.bitLayerData);
-        assertSame("writing defaults should keep the shared value map", first.layerData, second.layerData);
+        assertSame("writing defaults should keep the shared value map", first.layerGrids, second.layerGrids);
 
         final UndoManager undoManager = new UndoManager();
         first.register(undoManager);
@@ -61,7 +61,7 @@ public class TileUniformTerrainMemoryTest {
         first.setLayerValue(Biome.INSTANCE, 3, 5, 1);
 
         assertNotSame(first.bitLayerData, second.bitLayerData);
-        assertNotSame(first.layerData, second.layerData);
+        assertNotSame(first.layerGrids, second.layerGrids);
         assertTrue(first.getBitLayerValue(Frost.INSTANCE, 3, 5));
         assertFalse(second.getBitLayerValue(Frost.INSTANCE, 3, 5));
         assertEquals(1, first.getLayerValue(Biome.INSTANCE, 3, 5));
@@ -159,7 +159,7 @@ public class TileUniformTerrainMemoryTest {
         initializeLayer(first, Biome.INSTANCE, values);
         initializeLayer(second, Biome.INSTANCE, values);
 
-        assertSame(first.layerData.get(Biome.INSTANCE), second.layerData.get(Biome.INSTANCE));
+        assertSame(first.layerGrids.get(Biome.INSTANCE), second.layerGrids.get(Biome.INSTANCE));
         assertEquals(7, first.getLayerValue(Biome.INSTANCE, 0, 0));
         assertEquals(7, second.getLayerValue(Biome.INSTANCE, 0, 0));
 
@@ -169,7 +169,7 @@ public class TileUniformTerrainMemoryTest {
         undoManager.armSavePoint();
         first.setLayerValue(Biome.INSTANCE, 17, 29, 9);
 
-        assertNotSame(first.layerData.get(Biome.INSTANCE), second.layerData.get(Biome.INSTANCE));
+        assertNotSame(first.layerGrids.get(Biome.INSTANCE), second.layerGrids.get(Biome.INSTANCE));
         assertEquals(9, first.getLayerValue(Biome.INSTANCE, 17, 29));
         assertEquals(7, second.getLayerValue(Biome.INSTANCE, 17, 29));
         assertTrue(undoManager.undo());
@@ -189,10 +189,10 @@ public class TileUniformTerrainMemoryTest {
         initializeLayer(first, Jungle.INSTANCE, values);
         initializeLayer(second, Jungle.INSTANCE, values);
 
-        assertSame(first.layerData.get(Jungle.INSTANCE), second.layerData.get(Jungle.INSTANCE));
+        assertSame(first.layerGrids.get(Jungle.INSTANCE), second.layerGrids.get(Jungle.INSTANCE));
         assertEquals(5, first.getLayerValue(Jungle.INSTANCE, 0, 0));
         first.setLayerValue(Jungle.INSTANCE, 17, 29, 9);
-        assertNotSame(first.layerData.get(Jungle.INSTANCE), second.layerData.get(Jungle.INSTANCE));
+        assertNotSame(first.layerGrids.get(Jungle.INSTANCE), second.layerGrids.get(Jungle.INSTANCE));
         assertEquals(9, first.getLayerValue(Jungle.INSTANCE, 17, 29));
         assertEquals(5, second.getLayerValue(Jungle.INSTANCE, 17, 29));
     }
@@ -205,11 +205,11 @@ public class TileUniformTerrainMemoryTest {
         Arrays.fill(values, (byte) 7);
         initializeLayer(first, Biome.INSTANCE, values);
         initializeLayer(second, Biome.INSTANCE, values);
-        assertSame(first.layerData.get(Biome.INSTANCE), second.layerData.get(Biome.INSTANCE));
+        assertSame(first.layerGrids.get(Biome.INSTANCE), second.layerGrids.get(Biome.INSTANCE));
 
         first.clearLayerData(17, 29, null);
 
-        assertNotSame(first.layerData.get(Biome.INSTANCE), second.layerData.get(Biome.INSTANCE));
+        assertNotSame(first.layerGrids.get(Biome.INSTANCE), second.layerGrids.get(Biome.INSTANCE));
         assertEquals(Biome.INSTANCE.getDefaultValue(), first.getLayerValue(Biome.INSTANCE, 17, 29));
         assertEquals(7, second.getLayerValue(Biome.INSTANCE, 17, 29));
     }
@@ -227,13 +227,13 @@ public class TileUniformTerrainMemoryTest {
         try (ObjectOutputStream output = new ObjectOutputStream(bytes)) {
             output.writeObject(new Tile[] {first, second});
         }
-        assertSame(first.layerData.get(Biome.INSTANCE), second.layerData.get(Biome.INSTANCE));
+        assertSame(first.layerGrids.get(Biome.INSTANCE), second.layerGrids.get(Biome.INSTANCE));
 
         final Tile[] loaded;
         try (ObjectInputStream input = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
             loaded = (Tile[]) input.readObject();
         }
-        assertSame(loaded[0].layerData.get(Biome.INSTANCE), loaded[1].layerData.get(Biome.INSTANCE));
+        assertSame(loaded[0].layerGrids.get(Biome.INSTANCE), loaded[1].layerGrids.get(Biome.INSTANCE));
         loaded[0].setLayerValue(Biome.INSTANCE, 4, 5, 9);
         assertEquals(9, loaded[0].getLayerValue(Biome.INSTANCE, 4, 5));
         assertEquals(7, loaded[1].getLayerValue(Biome.INSTANCE, 4, 5));
@@ -405,7 +405,7 @@ public class TileUniformTerrainMemoryTest {
         assertSame(loaded[0].terrainGrid, loaded[1].terrainGrid);
         assertSame(loaded[0].lowHeights, loaded[1].lowHeights);
         assertSame(loaded[0].lowWater, loaded[1].lowWater);
-        assertSame(loaded[0].layerData, loaded[1].layerData);
+        assertSame(loaded[0].layerGrids, loaded[1].layerGrids);
         assertSame(loaded[0].bitLayerData, loaded[1].bitLayerData);
         loaded[0].setTerrain(4, 5, Terrain.values()[1]);
         loaded[0].setHeight(4, 5, 37.0f);

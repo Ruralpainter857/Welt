@@ -235,7 +235,7 @@ public final class TileHistoryBenchmark {
             final Map<Object, Boolean> seen = new IdentityHashMap<>();
             long total = 0;
             for (Tile tile: tiles) {
-                for (Object buffer: new Object[] {tile.lowHeights, tile.tallHeights, tile.terrainGrid, tile.lowWater, tile.tallWater, tile.layerData, tile.bitLayerData}) {
+                for (Object buffer: new Object[] {tile.lowHeights, tile.tallHeights, tile.terrainGrid, tile.lowWater, tile.tallWater, tile.layerGrids, tile.bitLayerData}) {
                     total += TileStorageInfo.retainedBytes(buffer, seen);
                 }
             }
