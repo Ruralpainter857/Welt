@@ -1136,6 +1136,8 @@ Every native path falls back to the original Java code when the native library i
 
 Most of the difference comes from the resources (5.4 to 5.7 times faster), the light (2.4 to 3.5 times) and the terrain (2.7 times); writing to disk and post processing take the same time both ways.
 
+Drawing the 1600 tiles of the tall test world at full resolution takes 275 µs per tile with the native paths instead of 587 µs with the Java ones (2.1 times faster), and 58 instead of 79 µs at 1:4 (best of several redraws each).
+
 ### Compression level of exported chunks
 
 Chunks are compressed at zlib's default level, as before. Compressing takes about two thirds of the time spent writing an export to disk, so `-Dwelt.export.compressionLevel=<0..9>` trades file size for speed. On the 6400 chunks of an export of 100 forested tiles (236 MiB uncompressed), the default takes 4.35 s of compression for 21.7 MiB, level 4 takes 2.34 s for 23.1 MiB, level 3 1.84 s for 25.4 MiB and level 1 0.94 s for 27.4 MiB. With level 4 the whole single threaded export took 26.6 to 28.3 s instead of 29.8 to 32.1 s. The chunks read back the same at every level.
