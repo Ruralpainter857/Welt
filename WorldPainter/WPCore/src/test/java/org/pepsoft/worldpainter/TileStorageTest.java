@@ -472,7 +472,7 @@ public class TileStorageTest {
 
     /** The resident bit layer map of a tile, which is {@code null} while its bit layers are parked. */
     private static Object bitLayerMap(Tile tile) throws ReflectiveOperationException {
-        final java.lang.reflect.Field field = Tile.class.getDeclaredField("bitLayerData");
+        final java.lang.reflect.Field field = Tile.class.getDeclaredField("bitLayerGrids");
         field.setAccessible(true);
         synchronized (tile) {
             return field.get(tile);
@@ -782,7 +782,7 @@ public class TileStorageTest {
         assertArrayEquals((expected.terrainGrid != null) ? expected.terrainGrid.toArray() : null, (actual.terrainGrid != null) ? actual.terrainGrid.toArray() : null);
         assertArrayEquals((expected.lowWater != null) ? expected.lowWater.toArray() : null, (actual.lowWater != null) ? actual.lowWater.toArray() : null);
         assertArrayEquals((expected.tallWater != null) ? expected.tallWater.toArray() : null, (actual.tallWater != null) ? actual.tallWater.toArray() : null);
-        assertEquals(expected.bitLayerData, actual.bitLayerData);
+        assertEquals(BitLayerContent.of(expected), BitLayerContent.of(actual));
         assertEquals(expected.layerGrids.keySet(), actual.layerGrids.keySet());
         for (Map.Entry<org.pepsoft.worldpainter.layers.Layer, ByteGrid> entry: expected.layerGrids.entrySet()) {
             assertArrayEquals(entry.getValue().toArray(), actual.layerGrids.get(entry.getKey()).toArray());

@@ -4,7 +4,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
-import java.util.BitSet;
 import java.util.concurrent.atomic.LongAdder;
 import org.pepsoft.worldpainter.layers.FloodWithLava;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
@@ -92,7 +91,7 @@ public final class FluidBrushAccess {
 
     // ABI WLFB v1: a 64 byte header, X-major strengths, row-major water, and the lava of the whole tile
     static Scratch edit(int x, int y, int width, int height, float[] strengths, int offset, int stride,
-                        int rawLevel, boolean reset, ByteGrid water, ShortGrid tallWater, BitSet lava) {
+                        int rawLevel, boolean reset, ByteGrid water, ShortGrid tallWater, BitGrid lava) {
         Scratch scratch = BUFFER.get(); ByteBuffer buffer = scratch.buffer;
         int bits = tallWater != null ? 16 : 8, waterOffset = 64 + width * height * 4;
         int lavaOffset = waterOffset + width * height * bits / 8;

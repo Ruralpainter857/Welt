@@ -6,7 +6,6 @@ import java.awt.*;
 import java.awt.geom.*;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.BitSet;
 
 /** Shape preparation and a single native edit of both packed selection levels. */
 final class SelectionTileAccess {
@@ -16,7 +15,7 @@ final class SelectionTileAccess {
     private SelectionTileAccess() { }
 
     /** WSEL v3 is a read-only bounds query over the same two packed selection planes. */
-    static long bounds(BitSet chunks, BitSet blocks) {
+    static long bounds(BitGrid chunks, BitGrid blocks) {
         if ((chunks == null || chunks.isEmpty()) && (blocks == null || blocks.isEmpty())) return 0L;
         ByteBuffer buffer = BUFFERS.get(); buffer.clear();
         for (int i = 0; i < buffer.capacity(); i += 8) buffer.putLong(i, 0L);
@@ -27,7 +26,7 @@ final class SelectionTileAccess {
         return NativeSlices.selectionBounds(buffer);
     }
 
-    private static void putBoundedBits(ByteBuffer buffer, int offset, int count, BitSet values) {
+    private static void putBoundedBits(ByteBuffer buffer, int offset, int count, BitGrid values) {
         if (values == null) return;
         for (int bit = values.nextSetBit(0); bit >= 0 && bit < count; bit = values.nextSetBit(bit + 1)) {
             int index = offset + bit / 8;
@@ -35,7 +34,7 @@ final class SelectionTileAccess {
         }
     }
 
-    static ByteBuffer edit(Tile tile, Shape shape, boolean add, BitSet chunks, BitSet blocks) {
+    static ByteBuffer edit(Tile tile, Shape shape, boolean add, BitGrid chunks, BitGrid blocks) {
         // Custom Shape implementations may have stateful predicates. Keep their
         // exact predicate order and callbacks in the existing Java implementation.
         final Class<?> type = shape.getClass();
@@ -88,7 +87,7 @@ final class SelectionTileAccess {
         return NativeSlices.editSelection(buffer) ? buffer : null;
     }
 
-    private static void putBits(ByteBuffer buffer, int offset, BitSet values) {
+    private static void putBits(ByteBuffer buffer, int offset, BitGrid values) {
         if (values == null) return;
         for (int bit = values.nextSetBit(0); bit >= 0; bit = values.nextSetBit(bit + 1)) {
             final int index = offset + bit / 8;
@@ -97,7 +96,7 @@ final class SelectionTileAccess {
     }
 
     // WSEL v2: the mask marks the draws that were kept; Rust classifies and changes both planes together
-    static ByteBuffer editMask(boolean add, BitSet chunks, BitSet blocks, byte[] mask) {
+    static ByteBuffer editMask(boolean add, BitGrid chunks, BitGrid blocks, byte[] mask) {
         ByteBuffer buffer = BUFFERS.get(); buffer.clear();
         for (int i = 0; i < buffer.capacity(); i += 8) buffer.putLong(i, 0);
         buffer.putInt(0, 0x4c455357).putInt(4, 2).putInt(8, add ? 1 : 0)
@@ -108,8 +107,8 @@ final class SelectionTileAccess {
     }
 
     /** The caller already acquired the undo-aware writable bit-layer map. */
-    static BitSet applyBits(ByteBuffer buffer, int offset, int length, BitSet destination) {
-        if (destination == null) destination = new BitSet(length * 8);
+    static BitGrid applyBits(ByteBuffer buffer, int offset, int length, BitGrid destination) {
+        if (destination == null) destination = BitGrid.zeroed(length * 8);
         destination.clear();
         long first = buffer.getLong(offset);
         if (first == 0 || first == -1L) {

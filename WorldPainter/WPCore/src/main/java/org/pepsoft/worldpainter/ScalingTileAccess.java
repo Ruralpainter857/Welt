@@ -165,7 +165,7 @@ final class ScalingTileAccess {
                     } else synchronized (actual) {
                         actual.ensureReadable(LAYER_DATA); actual.ensureReadable(BIT_LAYER_DATA);
                         final ByteGrid values = actual.layerGrids.get(layer);
-                        final BitSet bits = actual.bitLayerData.get(layer);
+                        final BitGrid bits = actual.bitLayerGrids.get(layer);
                         for (int y = y1; y <= y2; y++) for (int x = x1; x <= x2; x++) {
                             final int lx = x & 127, ly = y & 127, src = lx + ly * 128;
                             final int value = switch (layer.dataSize) {

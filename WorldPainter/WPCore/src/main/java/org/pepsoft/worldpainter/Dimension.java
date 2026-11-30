@@ -1234,7 +1234,7 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
                 }
                 synchronized (tile) {
                     tile.ensureReadable(Tile.TileBuffer.BIT_LAYER_DATA);
-                    final BitSet values = tile.bitLayerData.get(layer);
+                    final BitGrid values = tile.bitLayerGrids.get(layer);
                     if (values == null) {
                         continue;
                     }
@@ -1421,7 +1421,7 @@ public class Dimension extends InstanceKeeper implements TileProvider, Serializa
                 }
                 synchronized (tile) {
                     tile.ensureReadable(Tile.TileBuffer.BIT_LAYER_DATA);
-                    final BitSet values = tile.bitLayerData.get(layer);
+                    final BitGrid values = tile.bitLayerGrids.get(layer);
                     if (values == null) {
                         continue;
                     }

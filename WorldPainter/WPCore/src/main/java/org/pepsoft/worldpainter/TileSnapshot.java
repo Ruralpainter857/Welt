@@ -62,7 +62,7 @@ public final class TileSnapshot extends Tile {
                     layerGrids = TileHistoryStorage.read(snapshot.getBuffer(LAYER_DATA_BUFFER_KEY));
                     break;
                 case BIT_LAYER_DATA:
-                    bitLayerData = TileHistoryStorage.read(snapshot.getBuffer(BIT_LAYER_DATA_BUFFER_KEY));
+                    bitLayerGrids = TileHistoryStorage.read(snapshot.getBuffer(BIT_LAYER_DATA_BUFFER_KEY));
                     break;
             }
             readableBuffers.add(buffer);

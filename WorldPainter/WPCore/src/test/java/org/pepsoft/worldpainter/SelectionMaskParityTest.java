@@ -22,9 +22,9 @@ public class SelectionMaskParityTest {
                     System.setProperty(Native.GEN_KEY, "false"); assertTrue(java.editSelectionMask(mask, add));
                     System.setProperty(Native.GEN_KEY, "true");
                     assertNotNull("The WSEL v2 JNI must execute", SelectionTileAccess.editMask(add,
-                            rust.bitLayerData.get(SelectionChunk.INSTANCE), rust.bitLayerData.get(SelectionBlock.INSTANCE), mask));
+                            rust.bitLayerGrids.get(SelectionChunk.INSTANCE), rust.bitLayerGrids.get(SelectionBlock.INSTANCE), mask));
                     assertTrue(rust.editSelectionMask(mask, add));
-                    assertEquals(java.bitLayerData, rust.bitLayerData); assertEquals(java.getLayers(), rust.getLayers());
+                    assertEquals(BitLayerContent.of(java), BitLayerContent.of(rust)); assertEquals(java.getLayers(), rust.getLayers());
                 }
                 java.releaseEvents(); rust.releaseEvents();
             }

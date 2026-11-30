@@ -47,7 +47,7 @@ public class ScalingParityTest {
         assertArrayEquals(message + " terrain", (expected.terrainGrid != null) ? expected.terrainGrid.toArray() : null, (actual.terrainGrid != null) ? actual.terrainGrid.toArray() : null);
         assertArrayEquals(message + " water", (expected.lowWater != null) ? expected.lowWater.toArray() : null, (actual.lowWater != null) ? actual.lowWater.toArray() : null);
         assertArrayEquals(message + " tall water", (expected.tallWater != null) ? expected.tallWater.toArray() : null, (actual.tallWater != null) ? actual.tallWater.toArray() : null);
-        assertEquals(message + " bit layers", expected.bitLayerData, actual.bitLayerData);
+        assertEquals(message + " bit layers", BitLayerContent.of(expected), BitLayerContent.of(actual));
         assertEquals(message + " layer keys", expected.layerGrids.keySet(), actual.layerGrids.keySet());
         for (Layer layer : expected.layerGrids.keySet()) assertArrayEquals(message + " " + layer,
                 expected.layerGrids.get(layer).toArray(), actual.layerGrids.get(layer).toArray());

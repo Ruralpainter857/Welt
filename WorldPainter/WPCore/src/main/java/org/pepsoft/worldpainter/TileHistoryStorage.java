@@ -96,7 +96,7 @@ final class TileHistoryStorage {
     }
 
     /** Wrap the bit layer map of a tile for the undo manager. The map remains the tile's live map. */
-    static Object wrapBitLayers(Map<Layer, BitSet> bitLayerData) {
+    static Object wrapBitLayers(Map<Layer, BitGrid> bitLayerData) {
         return ENABLED ? new BitLayerDataVersion(bitLayerData) : bitLayerData;
     }
 
@@ -137,8 +137,8 @@ final class TileHistoryStorage {
      * @return The map, which must not be modified.
      */
     @SuppressWarnings("unchecked") // Bit layer maps are the only maps under bit layer keys
-    static Map<Layer, BitSet> bitLayerMap(Object buffer) {
-        return (buffer instanceof BitLayerDataVersion version) ? version.structure() : (Map<Layer, BitSet>) buffer;
+    static Map<Layer, BitGrid> bitLayerMap(Object buffer) {
+        return (buffer instanceof BitLayerDataVersion version) ? version.structure() : (Map<Layer, BitGrid>) buffer;
     }
 
     /**
@@ -146,7 +146,7 @@ final class TileHistoryStorage {
      *
      * @return The values, or {@code null} if the buffer does not hold the layer.
      */
-    static BitSet peekBitLayer(Object buffer, Layer layer) {
+    static BitGrid peekBitLayer(Object buffer, Layer layer) {
         return (buffer instanceof BitLayerDataVersion version) ? version.peek(layer) : bitLayerMap(buffer).get(layer);
     }
 
@@ -749,16 +749,16 @@ final class TileHistoryStorage {
      * handed out are never changed in place by parking, so snapshots may go on reading them.
      */
     static final class BitLayerDataVersion implements org.pepsoft.util.undo.Cloneable<BitLayerDataVersion> {
-        BitLayerDataVersion(Map<Layer, BitSet> map) {
+        BitLayerDataVersion(Map<Layer, BitGrid> map) {
             this.map = map;
         }
 
         /** The map of this version for its layers; the values of parked layers are placeholders. */
-        synchronized Map<Layer, BitSet> structure() {
+        synchronized Map<Layer, BitGrid> structure() {
             if (map != null) {
                 return map;
             }
-            final Map<Layer, BitSet> cached = (inflated != null) ? inflated.get() : null;
+            final Map<Layer, BitGrid> cached = (inflated != null) ? inflated.get() : null;
             return (cached != null) ? cached : parked.map();
         }
 
@@ -767,19 +767,19 @@ final class TileHistoryStorage {
          *
          * @return The values, or {@code null} if the version does not hold the layer.
          */
-        synchronized BitSet peek(Layer layer) {
+        synchronized BitGrid peek(Layer layer) {
             if (map != null) {
                 return map.get(layer);
             }
-            final Map<Layer, BitSet> cached = (inflated != null) ? inflated.get() : null;
+            final Map<Layer, BitGrid> cached = (inflated != null) ? inflated.get() : null;
             return (cached != null) ? cached.get(layer) : parked.peek(layer);
         }
 
-        synchronized Map<Layer, BitSet> read() {
+        synchronized Map<Layer, BitGrid> read() {
             if (map != null) {
                 return map;
             }
-            Map<Layer, BitSet> result = (inflated != null) ? inflated.get() : null;
+            Map<Layer, BitGrid> result = (inflated != null) ? inflated.get() : null;
             if (result == null) {
                 result = parked.restoreDetached();
                 inflated = new WeakReference<>(result);
@@ -787,7 +787,7 @@ final class TileHistoryStorage {
             return result;
         }
 
-        synchronized Map<Layer, BitSet> edit() {
+        synchronized Map<Layer, BitGrid> edit() {
             if (map == null) {
                 // The editable version after its tile was idle, or a history version made editable again (an edit
                 // after an undo without a new save point), whose readers see the edits, as before
@@ -803,7 +803,7 @@ final class TileHistoryStorage {
 
         @Override
         public synchronized BitLayerDataVersion clone() {
-            final Map<Layer, BitSet> content = read();
+            final Map<Layer, BitGrid> content = read();
             final BitLayerDataVersion copy = new BitLayerDataVersion(ObjectUtils.copyObject(content));
             // This version becomes history
             if (parked == null) {
@@ -839,10 +839,10 @@ final class TileHistoryStorage {
         }
 
         /** The live map of the editable version; {@code null} while the version is parked or is history. */
-        private Map<Layer, BitSet> map;
+        private Map<Layer, BitGrid> map;
         /** The per block bit layers in native storage, kept for as long as they are unmodified. */
         private ParkedBitLayers parked;
-        private WeakReference<Map<Layer, BitSet>> inflated;
+        private WeakReference<Map<Layer, BitGrid>> inflated;
     }
 
     /**

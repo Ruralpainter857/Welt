@@ -126,6 +126,10 @@ final class WorldCanonicalDigest {
                         tile.layerGrids.forEach((layer, values) -> layers.put(layer, values.toArray()));
                         hash = mix(hash, digest(layers, path + ".layerGrids"));
                     }
+                    final Map<org.pepsoft.worldpainter.layers.Layer, java.util.BitSet> bitLayers = BitLayerContent.of(tile);
+                    if (bitLayers != null) {
+                        hash = mix(hash, digest(bitLayers, path + ".bitLayerGrids"));
+                    }
                 }
             } else {
                 hash = digestFields(object, type, path, hash);

@@ -5,6 +5,7 @@ import org.pepsoft.worldpainter.nativeapi.TileView;
 import org.pepsoft.worldpainter.layers.Layer;
 
 import java.awt.Point;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -70,8 +71,18 @@ public final class TileViewSnapshotAdapter {
             tile.ensureReadable(Tile.TileBuffer.BIT_LAYER_DATA);
             return TileView.ofArrays(tile.getX(), tile.getY(), minHeight, maxHeight,
                 (tile.lowHeights != null) ? tile.lowHeights.toArray() : null, (tile.terrainGrid != null) ? tile.terrainGrid.toArray() : null,
-                (tile.lowWater != null) ? tile.lowWater.toArray() : null, tile.bitLayerData, layerArrays(tile.layerGrids));
+                (tile.lowWater != null) ? tile.lowWater.toArray() : null, bitSets(tile.bitLayerGrids), layerArrays(tile.layerGrids));
         }
+    }
+
+    /** The values of the bit layers as bit sets, in the order of the map. */
+    private static Map<Layer, BitSet> bitSets(Map<Layer, BitGrid> layers) {
+        if (layers == null) {
+            return null;
+        }
+        final Map<Layer, BitSet> bitSets = new LinkedHashMap<>();
+        layers.forEach((layer, bits) -> bitSets.put(layer, bits.toBitSet()));
+        return bitSets;
     }
 
     /** The values of the byte layers as arrays, in the order of the map. */

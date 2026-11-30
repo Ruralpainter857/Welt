@@ -45,12 +45,12 @@ public class TileUniformTerrainMemoryTest {
         final Tile first = new Tile(0, 0, 0, 256);
         final Tile second = new Tile(1, 0, 0, 256);
         assertSame(first.layerGrids, second.layerGrids);
-        assertSame(first.bitLayerData, second.bitLayerData);
+        assertSame(first.bitLayerGrids, second.bitLayerGrids);
 
         first.setBitLayerValue(Frost.INSTANCE, 3, 5, false);
         first.setLayerValue(Biome.INSTANCE, 3, 5, Biome.INSTANCE.getDefaultValue());
         first.clearLayerData(3, 5, null);
-        assertSame("writing defaults should keep the shared bit map", first.bitLayerData, second.bitLayerData);
+        assertSame("writing defaults should keep the shared bit map", first.bitLayerGrids, second.bitLayerGrids);
         assertSame("writing defaults should keep the shared value map", first.layerGrids, second.layerGrids);
 
         final UndoManager undoManager = new UndoManager();
@@ -60,7 +60,7 @@ public class TileUniformTerrainMemoryTest {
         first.setBitLayerValue(Frost.INSTANCE, 3, 5, true);
         first.setLayerValue(Biome.INSTANCE, 3, 5, 1);
 
-        assertNotSame(first.bitLayerData, second.bitLayerData);
+        assertNotSame(first.bitLayerGrids, second.bitLayerGrids);
         assertNotSame(first.layerGrids, second.layerGrids);
         assertTrue(first.getBitLayerValue(Frost.INSTANCE, 3, 5));
         assertFalse(second.getBitLayerValue(Frost.INSTANCE, 3, 5));
@@ -406,7 +406,7 @@ public class TileUniformTerrainMemoryTest {
         assertSame(loaded[0].lowHeights, loaded[1].lowHeights);
         assertSame(loaded[0].lowWater, loaded[1].lowWater);
         assertSame(loaded[0].layerGrids, loaded[1].layerGrids);
-        assertSame(loaded[0].bitLayerData, loaded[1].bitLayerData);
+        assertSame(loaded[0].bitLayerGrids, loaded[1].bitLayerGrids);
         loaded[0].setTerrain(4, 5, Terrain.values()[1]);
         loaded[0].setHeight(4, 5, 37.0f);
         loaded[0].setWaterLevel(4, 5, 51);

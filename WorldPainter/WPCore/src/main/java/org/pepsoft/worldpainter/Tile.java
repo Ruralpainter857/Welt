@@ -67,7 +67,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
             terrainGrid = DEFAULT_TERRAIN_BUFFER;
             layerGrids = DEFAULT_LAYER_DATA_BUFFER;
-            bitLayerData = DEFAULT_BIT_LAYER_DATA_BUFFER;
+            bitLayerGrids = DEFAULT_BIT_LAYER_DATA_BUFFER;
             init();
         }
     }
@@ -278,7 +278,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             Layer layer = layers[l]; DataSize size = layer.getDataSize(); byte[] plane = data == null ? values[l] : null;
             boolean bit = size == DataSize.BIT || size == DataSize.BIT_PER_CHUNK;
             ensureReadable(bit ? BIT_LAYER_DATA : LAYER_DATA);
-            BitSet bits = bit ? bitLayerData.get(layer) : null;
+            BitGrid bits = bit ? bitLayerGrids.get(layer) : null;
             ByteGrid layerBytes = bit ? null : layerGrids.get(layer);
             changed = false;
             // The X/Y order preserves successive changes to bit per chunk layers
@@ -294,8 +294,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 if (!changed) {
                     ensureWriteable(bit ? BIT_LAYER_DATA : LAYER_DATA);
                     if (bit) {
-                        bits = bitLayerData.get(layer);
-                        if (bits == null) { bits = new BitSet(size == DataSize.BIT ? area : 64); bitLayerData.put(layer, bits); cachedLayers = null; }
+                        bits = bitLayerGrids.get(layer);
+                        if (bits == null) { bits = BitGrid.zeroed(size == DataSize.BIT ? area : 64); bitLayerGrids.put(layer, bits); cachedLayers = null; }
                     } else {
                         layerBytes = layerGrids.get(layer);
                         if (layerBytes == null) {
@@ -408,9 +408,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         final ByteGrid pine = layerGrids.get(org.pepsoft.worldpainter.layers.PineForest.INSTANCE);
         final ByteGrid swamp = layerGrids.get(org.pepsoft.worldpainter.layers.SwampLand.INSTANCE);
         final ByteGrid jungle = layerGrids.get(org.pepsoft.worldpainter.layers.Jungle.INSTANCE);
-        BitSet frost = bitLayerData.get(org.pepsoft.worldpainter.layers.Frost.INSTANCE);
-        BitSet river = bitLayerData.get(org.pepsoft.worldpainter.layers.River.INSTANCE);
-        BitSet lava = bitLayerData.get(FloodWithLava.INSTANCE);
+        BitGrid frost = bitLayerGrids.get(org.pepsoft.worldpainter.layers.Frost.INSTANCE);
+        BitGrid river = bitLayerGrids.get(org.pepsoft.worldpainter.layers.River.INSTANCE);
+        BitGrid lava = bitLayerGrids.get(FloodWithLava.INSTANCE);
         for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
             int ordinal = terrainGrid.get(i) & 0xff;
             if (ordinal >= scratch.biomes.length || scratch.biomes[ordinal] < 0 || scratch.biomes[ordinal] > 255) return false;
@@ -566,7 +566,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private void copyFloodPaintPlanes(ByteBuffer buffer, int offset, int stride, int valueBase, int flagsBase, Layer layer) {
         boolean bit = layer != null && layer.dataSize == DataSize.BIT;
         if (bit) ensureReadable(BIT_LAYER_DATA);
-        BitSet bits = bit ? bitLayerData.get(layer) : null;
+        BitGrid bits = bit ? bitLayerGrids.get(layer) : null;
         ByteGrid values = layer == null ? (ByteGrid) readGrid(TERRAIN) : bit ? null : readLayer(layer);
         int defaults = layer == null || bit ? 0 : layer.getDefaultValue();
         boolean nibble = layer != null && layer.dataSize == NIBBLE;
@@ -587,7 +587,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (eventInhibitionCounter == 0) throw new IllegalStateException("Flood paint requires inhibited events");
         boolean bit = layer != null && layer.dataSize == DataSize.BIT;
         boolean nibble = layer != null && layer.dataSize == NIBBLE;
-        boolean changed = false; BitSet bits = null; ByteGrid values = null;
+        boolean changed = false; BitGrid bits = null; ByteGrid values = null;
         if (skipMissingDefaults && layer != null && !bit) ensureReadable(LAYER_DATA);
         boolean absent = skipMissingDefaults && layer != null && !bit && layerGrids.get(layer) == null;
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
@@ -597,8 +597,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             if (!changed) {
                 ensureWriteable(layer == null ? TERRAIN : bit ? BIT_LAYER_DATA : LAYER_DATA);
                 if (bit) {
-                    bits = bitLayerData.get(layer);
-                    if (bits == null) { bits = new BitSet(16384); bitLayerData.put(layer, bits); cachedLayers = null; }
+                    bits = bitLayerGrids.get(layer);
+                    if (bits == null) { bits = BitGrid.zeroed(16384); bitLayerGrids.put(layer, bits); cachedLayers = null; }
                 } else {
                     values = layer == null ? terrainGrid : layerGrids.get(layer);
                     if (values == null) {
@@ -661,7 +661,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         final ShortGrid tallWater = tall ? (ShortGrid) readGrid(TALL_WATERLEVEL) : null;
         final ByteGrid lowWater = tall ? null : (ByteGrid) readGrid(WATERLEVEL);
         ensureReadable(BIT_LAYER_DATA);
-        BitSet lava = bitLayerData.get(FloodWithLava.INSTANCE);
+        BitGrid lava = bitLayerGrids.get(FloodWithLava.INSTANCE);
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
             int cell = x | y << 7, i = offset + x + y * stride;
             data.putInt(64 + i * 4, Math.round((tall ? tallHeights.get(cell) : lowHeights.get(cell) & 65535) / 256f + minHeight))
@@ -674,7 +674,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     synchronized void applyFluidFlood(ByteBuffer data, int offset, int stride, int area, int mode) {
         if (eventInhibitionCounter == 0) throw new IllegalStateException("Fluid flood requires inhibited events");
         ensureReadable(BIT_LAYER_DATA);
-        BitSet lava = bitLayerData.get(FloodWithLava.INSTANCE);
+        BitGrid lava = bitLayerGrids.get(FloodWithLava.INSTANCE);
         boolean waters = false, bits = false;
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
             int cell = x | y << 7, i = offset + x + y * stride;
@@ -687,8 +687,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             boolean value = data.get(64 + area * 8 + i) != 0;
             if (lava != null || value) {
                 if (!bits) {
-                    ensureWriteable(BIT_LAYER_DATA); lava = bitLayerData.get(FloodWithLava.INSTANCE);
-                    if (lava == null) { lava = new BitSet(16384); bitLayerData.put(FloodWithLava.INSTANCE, lava); cachedLayers = null; }
+                    ensureWriteable(BIT_LAYER_DATA); lava = bitLayerGrids.get(FloodWithLava.INSTANCE);
+                    if (lava == null) { lava = BitGrid.zeroed(16384); bitLayerGrids.put(FloodWithLava.INSTANCE, lava); cachedLayers = null; }
                     bits = true;
                 }
                 lava.set(cell, value);
@@ -714,7 +714,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (eventInhibitionCounter == 0) throw new IllegalStateException("River editing requires inhibited events");
         boolean heights = false, waters = false, terrains = false, lavaChanged = false;
         ensureReadable(BIT_LAYER_DATA);
-        BitSet bits = bitLayerData.get(FloodWithLava.INSTANCE);
+        BitGrid bits = bitLayerGrids.get(FloodWithLava.INSTANCE);
         for (int dx = 0; dx < width; dx++) for (int dy = 0; dy < height; dy++) {
             int input = offset + dx * stride + dy, flags = data.get(flagsBase + input);
             int cell = (x + dx) | ((y + dy) << TILE_SIZE_BITS);
@@ -728,8 +728,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 if (tall) tallWater.set(cell, (short) (level - minHeight)); else lowWater.set(cell, (byte) (level - minHeight));
                 if (lava || bits != null) {
                     if (!lavaChanged) {
-                        ensureWriteable(BIT_LAYER_DATA); bits = bitLayerData.get(FloodWithLava.INSTANCE);
-                        if (bits == null) { bits = new BitSet(16384); bitLayerData.put(FloodWithLava.INSTANCE, bits); cachedLayers = null; }
+                        ensureWriteable(BIT_LAYER_DATA); bits = bitLayerGrids.get(FloodWithLava.INSTANCE);
+                        if (bits == null) { bits = BitGrid.zeroed(16384); bitLayerGrids.put(FloodWithLava.INSTANCE, bits); cachedLayers = null; }
                         lavaChanged = true;
                     }
                     bits.set(cell, lava);
@@ -926,7 +926,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             final Layer layer = layers.get(p);
             final int start = buffer.getInt(ScalingTileAccess.TABLE + (p + 1) * 32 + 20);
             final boolean bit = layer.dataSize == DataSize.BIT || layer.dataSize == DataSize.BIT_PER_CHUNK;
-            ByteGrid values = null; BitSet bits = null; boolean touched = false;
+            ByteGrid values = null; BitGrid bits = null; boolean touched = false;
             for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++) {
                 if (active[i] == 0) continue;
                 final int value = buffer.get(start + i) & 255;
@@ -934,8 +934,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 if (!touched) {
                     ensureWriteable(bit ? BIT_LAYER_DATA : LAYER_DATA);
                     if (bit) {
-                        bits = bitLayerData.get(layer);
-                        if (bits == null) { bits = new BitSet(layer.dataSize == DataSize.BIT ? 16384 : 64); bitLayerData.put(layer, bits); }
+                        bits = bitLayerGrids.get(layer);
+                        if (bits == null) { bits = BitGrid.zeroed(layer.dataSize == DataSize.BIT ? 16384 : 64); bitLayerGrids.put(layer, bits); }
                     } else {
                         values = layerGrids.get(layer);
                         if (values == null) {
@@ -1118,7 +1118,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
             if ((dataSize == Layer.DataSize.BIT) || (dataSize == Layer.DataSize.BIT_PER_CHUNK)) {
                 ensureReadable(BIT_LAYER_DATA);
-                if (bitLayerData.containsKey(layer)) {
+                if (bitLayerGrids.containsKey(layer)) {
                     throw new IllegalStateException("Layer is already initialized on this tile: " + layer);
                 }
                 if (!hasNonDefaultValue) {
@@ -1126,7 +1126,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 }
                 ensureWriteable(BIT_LAYER_DATA);
                 final int bitCount = (dataSize == Layer.DataSize.BIT) ? area : area / 256;
-                final BitSet bitSet = new BitSet(bitCount);
+                final BitGrid bitSet = BitGrid.zeroed(bitCount);
                 if (dataSize == Layer.DataSize.BIT) {
                     for (int index = 0; index < area; index++) {
                         if (values[offset + index] != 0) {
@@ -1142,7 +1142,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                         }
                     }
                 }
-                bitLayerData.put(layer, bitSet);
+                bitLayerGrids.put(layer, bitSet);
             } else {
                 ensureReadable(LAYER_DATA);
                 if (layerGrids.containsKey(layer)) {
@@ -1435,8 +1435,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     public synchronized List<Layer> getActiveLayers(int x, int y) {
         ensureReadable(BIT_LAYER_DATA);
         ensureReadable(LAYER_DATA);
-        List<Layer> activeLayers = new ArrayList<>(bitLayerData.size() + layerGrids.size());
-        for (Map.Entry<Layer, BitSet> entry: bitLayerData.entrySet()) {
+        List<Layer> activeLayers = new ArrayList<>(bitLayerGrids.size() + layerGrids.size());
+        for (Map.Entry<Layer, BitGrid> entry: bitLayerGrids.entrySet()) {
             final Layer layer = entry.getKey();
             final DataSize dataSize = layer.getDataSize();
             if (((dataSize == DataSize.BIT) && getBitPerBlockLayerValue(entry.getValue(), x, y))
@@ -1482,7 +1482,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             throw new IllegalArgumentException("Layer is not bit sized");
         }
         ensureReadable(BIT_LAYER_DATA);
-        BitSet bitSet = bitLayerData.get(layer);
+        BitGrid bitSet = bitLayerGrids.get(layer);
         if (bitSet == null) {
             return false;
         } else {
@@ -1508,7 +1508,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         final int area = checkedLayerCopyArea(x, y, width, height, destination.length, offset);
         ensureReadable(BIT_LAYER_DATA);
-        final BitSet bitSet = bitLayerData.get(layer);
+        final BitGrid bitSet = bitLayerGrids.get(layer);
         for (int dx = 0; dx < width; dx++) {
             Arrays.fill(destination, offset + dx * height, offset + (dx + 1) * height, (byte) 0);
         }
@@ -1641,7 +1641,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             throw new IllegalArgumentException("Requested area not contained entirely on tile");
         }
         ensureReadable(BIT_LAYER_DATA);
-        BitSet bitSet = bitLayerData.get(layer);
+        BitGrid bitSet = bitLayerGrids.get(layer);
         if (bitSet == null) {
             return 0;
         } else {
@@ -1692,9 +1692,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
         }
         ensureReadable(BIT_LAYER_DATA);
-        for (Map.Entry<Layer, BitSet> entry: bitLayerData.entrySet()) {
+        for (Map.Entry<Layer, BitGrid> entry: bitLayerGrids.entrySet()) {
             Layer layer = entry.getKey();
-            BitSet layerValues = entry.getValue();
+            BitGrid layerValues = entry.getValue();
             int value;
             if (layer.getDataSize() == Layer.DataSize.BIT) {
                 value = layerValues.get(x | (y << TILE_SIZE_BITS)) ? 1 : 0;
@@ -1732,7 +1732,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             final IntGrid tallHeights = (IntGrid) readGrid(TALL_HEIGHTMAP);
             final ShortGrid tallWater = (ShortGrid) readGrid(TALL_WATERLEVEL);
             ensureReadable(BIT_LAYER_DATA);
-            final BitSet floodWithLava = bitLayerData.get(FloodWithLava.INSTANCE);
+            final BitGrid floodWithLava = bitLayerGrids.get(FloodWithLava.INSTANCE);
             int count = 0;
             for (int dx = -r; dx <= r; dx++) {
                 for (int dy = -r; dy <= r; dy++) {
@@ -1749,7 +1749,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             final ShortGrid lowHeights = (ShortGrid) readGrid(HEIGHTMAP);
             final ByteGrid lowWater = (ByteGrid) readGrid(WATERLEVEL);
             ensureReadable(BIT_LAYER_DATA);
-            final BitSet floodWithLava = bitLayerData.get(FloodWithLava.INSTANCE);
+            final BitGrid floodWithLava = bitLayerGrids.get(FloodWithLava.INSTANCE);
             int count = 0;
             for (int dx = -r; dx <= r; dx++) {
                 for (int dy = -r; dy <= r; dy++) {
@@ -1774,7 +1774,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             throw new IllegalArgumentException("Requested area not contained entirely on tile");
         }
         ensureReadable(BIT_LAYER_DATA);
-        BitSet bitSet = bitLayerData.get(layer);
+        BitGrid bitSet = bitLayerGrids.get(layer);
         if (bitSet == null) {
             return 0;
         } else {
@@ -1856,21 +1856,21 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         synchronized (this) {
             ensureReadable(BIT_LAYER_DATA);
-            BitSet bitSet = bitLayerData.get(layer);
+            BitGrid bitSet = bitLayerGrids.get(layer);
             if ((bitSet == null) && !value) {
                 return;
             }
             ensureWriteable(BIT_LAYER_DATA);
-            bitSet = bitLayerData.get(layer);
+            bitSet = bitLayerGrids.get(layer);
             if (bitSet == null) {
                 if (value) {
                     cachedLayers = null;
                     if (layer.getDataSize() == Layer.DataSize.BIT) {
-                        bitSet = new BitSet(TILE_SIZE * TILE_SIZE);
+                        bitSet = BitGrid.zeroed(TILE_SIZE * TILE_SIZE);
                     } else {
-                        bitSet = new BitSet(TILE_SIZE * TILE_SIZE / 256);
+                        bitSet = BitGrid.zeroed(TILE_SIZE * TILE_SIZE / 256);
                     }
-                    bitLayerData.put(layer, bitSet);
+                    bitLayerGrids.put(layer, bitSet);
                 } else {
                     // If there is no bitset the default value is false, so if we're
                     // setting to false anyway there's no point in creating the
@@ -1905,16 +1905,16 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             final var chunkLayer = SelectionChunk.INSTANCE;
             final var blockLayer = SelectionBlock.INSTANCE;
             final ByteBuffer result = SelectionTileAccess.edit(this, shape, add,
-                    bitLayerData.get(chunkLayer), bitLayerData.get(blockLayer));
+                    bitLayerGrids.get(chunkLayer), bitLayerGrids.get(blockLayer));
             if (result == null) return false;
             flags = result.getInt(12);
             if (flags == 0) return true;
             ensureWriteable(BIT_LAYER_DATA);
             if ((flags & 1) != 0) {
-                bitLayerData.put(chunkLayer, SelectionTileAccess.applyBits(result, 88, 8, bitLayerData.get(chunkLayer)));
+                bitLayerGrids.put(chunkLayer, SelectionTileAccess.applyBits(result, 88, 8, bitLayerGrids.get(chunkLayer)));
             }
             if ((flags & 2) != 0) {
-                bitLayerData.put(blockLayer, SelectionTileAccess.applyBits(result, 96, 2048, bitLayerData.get(blockLayer)));
+                bitLayerGrids.put(blockLayer, SelectionTileAccess.applyBits(result, 96, 2048, bitLayerGrids.get(blockLayer)));
             }
             cachedLayers = null;
         }
@@ -1930,7 +1930,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private boolean selectionMaskCompatible() {
         if (getClass() != Tile.class || eventInhibitionCounter == 0) return false;
         ensureReadable(BIT_LAYER_DATA);
-        BitSet chunks = bitLayerData.get(SelectionChunk.INSTANCE), blocks = bitLayerData.get(SelectionBlock.INSTANCE);
+        BitGrid chunks = bitLayerGrids.get(SelectionChunk.INSTANCE), blocks = bitLayerGrids.get(SelectionBlock.INSTANCE);
         return (chunks == null || chunks.length() <= 64) && (blocks == null || blocks.length() <= 16384);
     }
 
@@ -1939,15 +1939,15 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         final int flags;
         synchronized (this) {
             if (mask.length != 2048 || !selectionMaskCompatible()) return false;
-            ByteBuffer result = SelectionTileAccess.editMask(add, bitLayerData.get(SelectionChunk.INSTANCE), bitLayerData.get(SelectionBlock.INSTANCE), mask);
+            ByteBuffer result = SelectionTileAccess.editMask(add, bitLayerGrids.get(SelectionChunk.INSTANCE), bitLayerGrids.get(SelectionBlock.INSTANCE), mask);
             if (result == null) { editSelectionMaskJava(mask, add); return true; }
             flags = result.getInt(12);
             if (flags == 0) return true;
             ensureWriteable(BIT_LAYER_DATA);
-            if ((flags & 1) != 0) bitLayerData.put(SelectionChunk.INSTANCE,
-                    SelectionTileAccess.applyBits(result, 88, 8, bitLayerData.get(SelectionChunk.INSTANCE)));
-            if ((flags & 2) != 0) bitLayerData.put(SelectionBlock.INSTANCE,
-                    SelectionTileAccess.applyBits(result, 96, 2048, bitLayerData.get(SelectionBlock.INSTANCE)));
+            if ((flags & 1) != 0) bitLayerGrids.put(SelectionChunk.INSTANCE,
+                    SelectionTileAccess.applyBits(result, 88, 8, bitLayerGrids.get(SelectionChunk.INSTANCE)));
+            if ((flags & 2) != 0) bitLayerGrids.put(SelectionBlock.INSTANCE,
+                    SelectionTileAccess.applyBits(result, 96, 2048, bitLayerGrids.get(SelectionBlock.INSTANCE)));
             cachedLayers = null;
         }
         if ((flags & 1) != 0) layerDataChanged(SelectionChunk.INSTANCE);
@@ -1992,17 +1992,17 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         synchronized (this) {
             ensureWriteable(BIT_LAYER_DATA);
-            BitSet bitSet = bitLayerData.get(layer);
+            BitGrid bitSet = bitLayerGrids.get(layer);
             if (bitSet == null) {
                 cachedLayers = null;
                 if (layer.getDataSize() == Layer.DataSize.BIT) {
-                    bitSet = new BitSet(TILE_SIZE * TILE_SIZE);
+                    bitSet = BitGrid.zeroed(TILE_SIZE * TILE_SIZE);
                     bitSet.set(0, TILE_SIZE * TILE_SIZE);
                 } else {
-                    bitSet = new BitSet(TILE_SIZE * TILE_SIZE / 256);
+                    bitSet = BitGrid.zeroed(TILE_SIZE * TILE_SIZE / 256);
                     bitSet.set(0, TILE_SIZE * TILE_SIZE / 256);
                 }
-                bitLayerData.put(layer, bitSet);
+                bitLayerGrids.put(layer, bitSet);
             }
             if (layer.getDataSize() == Layer.DataSize.BIT) {
                 bitSet.set(0, TILE_SIZE * TILE_SIZE);
@@ -2091,9 +2091,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         synchronized (this) {
             if ((layer.getDataSize() == Layer.DataSize.BIT) || (layer.getDataSize() == Layer.DataSize.BIT_PER_CHUNK)) {
                 ensureReadable(BIT_LAYER_DATA);
-                if (bitLayerData.containsKey(layer)) {
+                if (bitLayerGrids.containsKey(layer)) {
                     ensureWriteable(BIT_LAYER_DATA);
-                    bitLayerData.remove(layer);
+                    bitLayerGrids.remove(layer);
                     changedLayers.add(layer);
                     cachedLayers = null;
                 }
@@ -2125,9 +2125,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         final Set<Layer> changedLayers = new HashSet<>();
         synchronized (this) {
             ensureReadable(BIT_LAYER_DATA);
-            if (!bitLayerData.isEmpty()) {
+            if (!bitLayerGrids.isEmpty()) {
                 ensureWriteable(BIT_LAYER_DATA);
-                for (Map.Entry<Layer, BitSet> entry: bitLayerData.entrySet()) {
+                for (Map.Entry<Layer, BitGrid> entry: bitLayerGrids.entrySet()) {
                     Layer layer = entry.getKey();
                     if ((excludedLayers != null) && excludedLayers.contains(layer)) {
                         continue;
@@ -2368,7 +2368,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 switch (layer.getDataSize()) {
                     case BIT -> {
                         ensureReadable(BIT_LAYER_DATA);
-                        final BitSet bitSet = bitLayerData.get(layer);
+                        final BitGrid bitSet = bitLayerGrids.get(layer);
                         if (bitSet != null) {
                             for (int x = 0; x < TILE_SIZE; x++) {
                                 for (int y = 0; y < TILE_SIZE; y++) {
@@ -2386,7 +2386,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     }
                     case BIT_PER_CHUNK -> {
                         ensureReadable(BIT_LAYER_DATA);
-                        final BitSet bitSet = bitLayerData.get(layer);
+                        final BitGrid bitSet = bitLayerGrids.get(layer);
                         if (bitSet != null) {
                             for (int x = 0; x < TILE_SIZE; x += 16) {
                                 for (int y = 0; y < TILE_SIZE; y += 16) {
@@ -2453,7 +2453,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             transformedTile.lowWater = (isSharedUniformWaterLevelBuffer(lowWater) || (lowWater == null)) ? lowWater : lowWater.duplicate();
             transformedTile.tallWater = (isSharedUniformTallWaterLevelBuffer(tallWater) || (tallWater == null)) ? tallWater : tallWater.duplicate();
             transformedTile.layerGrids = layerGrids.isEmpty() ? DEFAULT_LAYER_DATA_BUFFER : copyObject(layerGrids);
-            transformedTile.bitLayerData = bitLayerData.isEmpty() ? DEFAULT_BIT_LAYER_DATA_BUFFER : copyObject(bitLayerData);
+            transformedTile.bitLayerGrids = bitLayerGrids.isEmpty() ? DEFAULT_BIT_LAYER_DATA_BUFFER : copyObject(bitLayerGrids);
             transformedTile.init();
         }
         if (seeds != null) {
@@ -2506,16 +2506,16 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             out.println("Non-bit valued layer data for tile " + x + "," + y + " lost");
             layerGrids = DEFAULT_LAYER_DATA_BUFFER;
         }
-        if (bitLayerData == null) {
+        if (bitLayerGrids == null) {
             out.println("Bit valued layer data for tile " + x + "," + y + " lost");
-            bitLayerData = DEFAULT_BIT_LAYER_DATA_BUFFER;
+            bitLayerGrids = DEFAULT_BIT_LAYER_DATA_BUFFER;
         }
         init();
         return true;
     }
 
     public synchronized boolean containsOneOf(Layer... layers) {
-        Map<Layer, BitSet> bitLayers = null;
+        Map<Layer, BitGrid> bitLayers = null;
         Set<Layer> numericLayers = null;
         for (Layer layer: layers) {
             switch (layer.getDataSize()) {
@@ -2708,8 +2708,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         // Take the opportunity to save memory and disk space by throwing away "empty" layer buffers. Since this is
         // functionally a null operation there is no need to notify listeners, make the buffer writable or otherwise
         // notify the undo manager
-        for (Iterator<Map.Entry<Layer, BitSet>> i = bitLayerData.entrySet().iterator(); i.hasNext(); ) {
-            final Map.Entry<Layer, BitSet> entry = i.next();
+        for (Iterator<Map.Entry<Layer, BitGrid>> i = bitLayerGrids.entrySet().iterator(); i.hasNext(); ) {
+            final Map.Entry<Layer, BitGrid> entry = i.next();
             if (entry.getValue().isEmpty()) {
                 i.remove();
                 cachedLayers = null;
@@ -2744,11 +2744,11 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
     }
 
-    private boolean getBitPerBlockLayerValue(BitSet bitSet, int x, int y) {
+    private boolean getBitPerBlockLayerValue(BitGrid bitSet, int x, int y) {
         return bitSet.get(x | (y << TILE_SIZE_BITS));
     }
 
-    private boolean getBitPerChunkLayerValue(BitSet bitSet, int x, int y) {
+    private boolean getBitPerChunkLayerValue(BitGrid bitSet, int x, int y) {
         return bitSet.get((x >> 4) + (y >> 4) * (TILE_SIZE >> 4));
     }
 
@@ -2791,9 +2791,9 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         if ((parkedBitLayerData != null) && TileHistoryStorage.ENABLED) {
             // Hand the parked bit layers to the history as they are; a restored copy of them is simply dropped
-            if (bitLayerData != null) {
+            if (bitLayerGrids != null) {
                 parkedBitLayerData.repark();
-                bitLayerData = null;
+                bitLayerGrids = null;
             }
             undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, TileHistoryStorage.wrapParkedBitLayers(parkedBitLayerData), this);
             parkedBitLayerData = null;
@@ -2801,7 +2801,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             writeableBuffers.remove(BIT_LAYER_DATA);
         } else {
             discardParkedBitLayers();
-            undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, TileHistoryStorage.wrapBitLayers(bitLayerData), this);
+            undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, TileHistoryStorage.wrapBitLayers(bitLayerGrids), this);
         }
         if (seeds != null) {
             undoManager.addBuffer(SEEDS_BUFFER_KEY, seeds, this);
@@ -2954,7 +2954,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
      * plane, and come back on their own, without the rest of the tile, when they are next used.
      */
     private int parkBitLayerData() {
-        if ((bitLayerData == null) || isSharedBuffer(BIT_LAYER_DATA)) {
+        if ((bitLayerGrids == null) || isSharedBuffer(BIT_LAYER_DATA)) {
             return 0;
         }
         if (undoManager != null) {
@@ -2968,19 +2968,19 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             // The resident values are an unmodified copy of the parked ones
             parkedBitLayerData.repark();
         } else {
-            parkedBitLayerData = ParkedBitLayers.park(bitLayerData);
+            parkedBitLayerData = ParkedBitLayers.park(bitLayerGrids);
             if (parkedBitLayerData == null) {
                 return 0;
             }
         }
-        bitLayerData = null;
+        bitLayerGrids = null;
         return 1;
     }
 
     /** Bring parked bit layers back, keeping their parked copies for as long as they are only read. */
     private void restoreBitLayers() {
-        if ((bitLayerData == null) && (parkedBitLayerData != null)) {
-            bitLayerData = parkedBitLayerData.restoreCopy();
+        if ((bitLayerGrids == null) && (parkedBitLayerData != null)) {
+            bitLayerGrids = parkedBitLayerData.restoreCopy();
         }
     }
 
@@ -2997,14 +2997,14 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
      * The bit layer map of this tile for its layers only, without bringing parked bit layers back: where layers are
      * parked, the map holds placeholders instead of their values. It must not be modified.
      */
-    private Map<Layer, BitSet> readBitLayerStructure() {
-        if ((bitLayerData == null) && (parkedBitLayerData != null)) {
+    private Map<Layer, BitGrid> readBitLayerStructure() {
+        if ((bitLayerGrids == null) && (parkedBitLayerData != null)) {
             return parkedBitLayerData.map();
         } else if ((undoManager != null) && (getClass() == Tile.class) && (! readableBuffers.contains(BIT_LAYER_DATA))) {
             return TileHistoryStorage.bitLayerMap(undoManager.getBuffer(BIT_LAYER_DATA_BUFFER_KEY));
         }
         ensureReadable(BIT_LAYER_DATA);
-        return bitLayerData;
+        return bitLayerGrids;
     }
 
     /**
@@ -3012,14 +3012,14 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
      *
      * @return The values, or {@code null} if the tile does not hold the layer.
      */
-    private BitSet readBitLayer(Layer layer) {
-        if ((bitLayerData == null) && (parkedBitLayerData != null)) {
+    private BitGrid readBitLayer(Layer layer) {
+        if ((bitLayerGrids == null) && (parkedBitLayerData != null)) {
             return parkedBitLayerData.peek(layer);
         } else if ((undoManager != null) && (getClass() == Tile.class) && (! readableBuffers.contains(BIT_LAYER_DATA))) {
             return TileHistoryStorage.peekBitLayer(undoManager.getBuffer(BIT_LAYER_DATA_BUFFER_KEY), layer);
         }
         ensureReadable(BIT_LAYER_DATA);
-        return bitLayerData.get(layer);
+        return bitLayerGrids.get(layer);
     }
 
     /** Park the byte layers of this tile that are not shared with other tiles. The map counts as one plane. */
@@ -3099,8 +3099,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             }
         }
         return ((layerGrids == null) || isSharedBuffer(LAYER_DATA) || layerGrids.isEmpty() || isCleanCopy(LAYER_DATA))
-                && ((bitLayerData == null) || isSharedBuffer(BIT_LAYER_DATA) || isCleanCopy(BIT_LAYER_DATA)
-                    || bitLayerData.keySet().stream().noneMatch(layer -> layer.getDataSize() == DataSize.BIT));
+                && ((bitLayerGrids == null) || isSharedBuffer(BIT_LAYER_DATA) || isCleanCopy(BIT_LAYER_DATA)
+                    || bitLayerGrids.keySet().stream().noneMatch(layer -> layer.getDataSize() == DataSize.BIT));
     }
 
     private boolean isCleanCopy(TileBuffer buffer) {
@@ -3121,7 +3121,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (buffer == LAYER_DATA) {
             return layerGrids == null;
         } else if (buffer == BIT_LAYER_DATA) {
-            return bitLayerData == null;
+            return bitLayerGrids == null;
         }
         return isGridBuffer(buffer) && (gridArray(buffer) == null);
     }
@@ -3366,7 +3366,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     layerGrids = readUndoBuffer(LAYER_DATA_BUFFER_KEY);
                     break;
                 case BIT_LAYER_DATA:
-                    bitLayerData = readUndoBuffer(BIT_LAYER_DATA_BUFFER_KEY);
+                    bitLayerGrids = readUndoBuffer(BIT_LAYER_DATA_BUFFER_KEY);
                     break;
                 case SEEDS:
                     seeds = undoManager.getBuffer(SEEDS_BUFFER_KEY);
@@ -3441,10 +3441,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                         }
                         break;
                     case BIT_LAYER_DATA:
-                        bitLayerData = editUndoBuffer(BIT_LAYER_DATA_BUFFER_KEY);
-                        if (bitLayerData == DEFAULT_BIT_LAYER_DATA_BUFFER) {
-                            bitLayerData = new HashMap<>();
-                            undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, TileHistoryStorage.wrapBitLayers(bitLayerData), this);
+                        bitLayerGrids = editUndoBuffer(BIT_LAYER_DATA_BUFFER_KEY);
+                        if (bitLayerGrids == DEFAULT_BIT_LAYER_DATA_BUFFER) {
+                            bitLayerGrids = new HashMap<>();
+                            undoManager.addBuffer(BIT_LAYER_DATA_BUFFER_KEY, TileHistoryStorage.wrapBitLayers(bitLayerGrids), this);
                         }
                         break;
                     default:
@@ -3476,7 +3476,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                     layerGrids = editUndoBuffer(LAYER_DATA_BUFFER_KEY);
                     break;
                 case BIT_LAYER_DATA:
-                    bitLayerData = editUndoBuffer(BIT_LAYER_DATA_BUFFER_KEY);
+                    bitLayerGrids = editUndoBuffer(BIT_LAYER_DATA_BUFFER_KEY);
                     break;
                 case SEEDS:
                     seeds = undoManager.getBufferForEditing(SEEDS_BUFFER_KEY);
@@ -3493,7 +3493,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     synchronized long getNativeSelectionBounds() {
         if (getClass() != Tile.class || !Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()) return Long.MIN_VALUE;
         ensureReadable(BIT_LAYER_DATA);
-        return SelectionTileAccess.bounds(bitLayerData.get(SelectionChunk.INSTANCE), bitLayerData.get(SelectionBlock.INSTANCE));
+        return SelectionTileAccess.bounds(bitLayerGrids.get(SelectionChunk.INSTANCE), bitLayerGrids.get(SelectionBlock.INSTANCE));
     }
 
     public void fillTerrain(Terrain value) {
@@ -3555,12 +3555,12 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (bits == 0 || layer != null && (value < 0 || value > layer.dataSize.maxValue
                 || !bit && (layer.getDefaultValue() < 0 || layer.getDefaultValue() > layer.dataSize.maxValue))) return false;
         ensureReadable(layer == null ? TERRAIN : bit ? BIT_LAYER_DATA : LAYER_DATA);
-        if (layer != null && (bit ? !bitLayerData.containsKey(layer) && value == 0
+        if (layer != null && (bit ? !bitLayerGrids.containsKey(layer) && value == 0
                 : !layerGrids.containsKey(layer) && value == layer.getDefaultValue())) return true;
         int side = layer != null && layer.dataSize == DataSize.BIT_PER_CHUNK ? 8 : 128;
         ByteBuffer buffer = MaskedPlaneAccess.edit(x, y, width, height, bits, side,
                 layer == null ? terrainValue.ordinal() : value,
-                layer == null ? terrainGrid : bit ? null : layerGrids.get(layer), bit ? bitLayerData.get(layer) : null,
+                layer == null ? terrainGrid : bit ? null : layerGrids.get(layer), bit ? bitLayerGrids.get(layer) : null,
                 layer == null || bit ? 0 : layer.getDefaultValue(), mask, offset, stride);
         if (buffer == null) return false;
         if (buffer.getInt(36) == 0) return true;
@@ -3568,7 +3568,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (layer == null) {
             buffer.position(48); terrainGrid.copyRegionFrom(buffer, 0, 0, TILE_SIZE, TILE_SIZE); terrainChanged();
         } else {
-            if (bit) bitLayerData.put(layer, SelectionTileAccess.applyBits(buffer, 48, side * side / 8, bitLayerData.get(layer)));
+            if (bit) bitLayerGrids.put(layer, SelectionTileAccess.applyBits(buffer, 48, side * side / 8, bitLayerGrids.get(layer)));
             else applyNumericLayerPlane(layer, buffer, 48, 16384 * bits / 8);
             cachedLayers = null; layerDataChanged(layer);
         }
@@ -3583,7 +3583,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if ((!bit && size != NIBBLE && size != BYTE) || value < 0 || value > size.maxValue) return false;
         ensureReadable(bit ? BIT_LAYER_DATA : LAYER_DATA);
         // The setters do not create an absent layer when the value is the default
-        if (bit ? !bitLayerData.containsKey(layer) && value == 0
+        if (bit ? !bitLayerGrids.containsKey(layer) && value == 0
                 : !layerGrids.containsKey(layer) && value == layer.getDefaultValue()) return true;
         ByteBuffer buffer = LayerEditAccess.constant(size == DataSize.BIT_PER_CHUNK ? 8 : 128,
                 bit ? 1 : size == NIBBLE ? 4 : 8, value);
@@ -3683,10 +3683,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         checkHeightRegion(x, y, width, height, strengths.length, offset, stride);
         ensureReadable(tall ? TALL_WATERLEVEL : WATERLEVEL);
         if (reset) ensureReadable(BIT_LAYER_DATA);
-        boolean hasLava = reset && bitLayerData.containsKey(FloodWithLava.INSTANCE);
+        boolean hasLava = reset && bitLayerGrids.containsKey(FloodWithLava.INSTANCE);
         FluidBrushAccess.Scratch result = FluidBrushAccess.edit(x, y, width, height, strengths, offset, stride,
                 level - minHeight, reset, tall ? null : lowWater, tall ? tallWater : null,
-                hasLava ? bitLayerData.get(FloodWithLava.INSTANCE) : null);
+                hasLava ? bitLayerGrids.get(FloodWithLava.INSTANCE) : null);
         if (result == null) return false;
         if (result.buffer.getInt(36) == 0) return true;
         ensureWriteable(tall ? TALL_WATERLEVEL : WATERLEVEL);
@@ -3694,8 +3694,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         waterLevelChanged();
         if (hasLava) {
             ensureWriteable(BIT_LAYER_DATA);
-            bitLayerData.put(FloodWithLava.INSTANCE, SelectionTileAccess.applyBits(result.buffer,
-                    result.buffer.getInt(48), 2048, bitLayerData.get(FloodWithLava.INSTANCE)));
+            bitLayerGrids.put(FloodWithLava.INSTANCE, SelectionTileAccess.applyBits(result.buffer,
+                    result.buffer.getInt(48), 2048, bitLayerGrids.get(FloodWithLava.INSTANCE)));
             layerDataChanged(FloodWithLava.INSTANCE);
         }
         return true;
@@ -3747,8 +3747,8 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         else lowWater.copyRegionFrom(buffer, 0, 0, TILE_SIZE, TILE_SIZE);
         if (lava) {
             ensureWriteable(BIT_LAYER_DATA);
-            bitLayerData.put(FloodWithLava.INSTANCE, SelectionTileAccess.applyBits(buffer,
-                    64 + (tall ? 32768 : 16384), 2048, bitLayerData.get(FloodWithLava.INSTANCE)));
+            bitLayerGrids.put(FloodWithLava.INSTANCE, SelectionTileAccess.applyBits(buffer,
+                    64 + (tall ? 32768 : 16384), 2048, bitLayerGrids.get(FloodWithLava.INSTANCE)));
             cachedLayers = null;
             layerDataChanged(FloodWithLava.INSTANCE);
         }
@@ -3784,7 +3784,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         if (!bit && (layer.getDefaultValue() < 0 || layer.getDefaultValue() > layer.dataSize.maxValue)) return false;
         ensureReadable(bit ? BIT_LAYER_DATA : LAYER_DATA);
         ByteBuffer buffer = LayerEditAccess.edit(layer, invert, minimum,
-                bit ? null : layerGrids.get(layer), bit ? bitLayerData.get(layer) : null);
+                bit ? null : layerGrids.get(layer), bit ? bitLayerGrids.get(layer) : null);
         if (buffer == null) return false;
         if (buffer.getInt(36) == 0) return true;
         applyLayerEdit(layer, bit, buffer);
@@ -3795,7 +3795,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         ensureWriteable(bit ? BIT_LAYER_DATA : LAYER_DATA);
         int bytes = buffer.limit() - 40;
         if (bit) {
-            bitLayerData.put(layer, SelectionTileAccess.applyBits(buffer, 40, bytes, bitLayerData.get(layer)));
+            bitLayerGrids.put(layer, SelectionTileAccess.applyBits(buffer, 40, bytes, bitLayerGrids.get(layer)));
         } else {
             applyNumericLayerPlane(layer, buffer, 40, bytes);
         }
@@ -3821,7 +3821,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             } else if (role == 2) {
                 data.position(base); ((ByteGrid) readGrid(TERRAIN)).copyRegionTo(data, 0, 0, TILE_SIZE, TILE_SIZE);
             } else if (kind >= 3) {
-                ensureReadable(BIT_LAYER_DATA); BitSet bits = bitLayerData.get(layer); exists = bits != null;
+                ensureReadable(BIT_LAYER_DATA); BitGrid bits = bitLayerGrids.get(layer); exists = bits != null;
                 for (int i = 0; i < length; i += 8) data.putLong(base+i, 0);
                 if (bits != null) for (int b = bits.nextSetBit(0); b >= 0 && b < length*8; b = bits.nextSetBit(b+1))
                     data.put(base+b/8, (byte) (data.get(base+b/8) | (1 << (b%8))));
@@ -3856,15 +3856,15 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             data.put(extension+256+p, (byte) role);
         }
         if ((!layerGrids.isEmpty() && layerGrids.getClass() != HashMap.class)
-                || (!bitLayerData.isEmpty() && bitLayerData.getClass() != HashMap.class)) return false;
+                || (!bitLayerGrids.isEmpty() && bitLayerGrids.getClass() != HashMap.class)) return false;
         boolean numericCow = undoManager != null && !writeableBuffers.contains(LAYER_DATA);
         boolean bitCow = undoManager != null && !writeableBuffers.contains(BIT_LAYER_DATA);
         int rank = 0;
         for (Layer l : layerGrids.keySet()) { int p = selectionCopyPlane(l, layers); if (p >= 0) data.put(extension+320+p, (byte) rank++); else if (copyLayers) return false; }
-        for (Layer l : bitLayerData.keySet()) { int p = selectionCopyPlane(l, layers); if (p >= 0) data.put(extension+320+p, (byte) rank++); else if (copyLayers) return false; }
+        for (Layer l : bitLayerGrids.keySet()) { int p = selectionCopyPlane(l, layers); if (p >= 0) data.put(extension+320+p, (byte) rank++); else if (copyLayers) return false; }
         rank = 0;
         Map<Layer, ByteGrid> numeric = numericCow ? new HashMap<>(layerGrids) : layerGrids;
-        Map<Layer, BitSet> bits = bitCow ? new HashMap<>(bitLayerData) : bitLayerData;
+        Map<Layer, BitGrid> bits = bitCow ? new HashMap<>(bitLayerGrids) : bitLayerGrids;
         for (Layer l : numeric.keySet()) { int p = selectionCopyPlane(l, layers); if (p >= 0) data.put(extension+384+p, (byte) rank++); }
         for (Layer l : bits.keySet()) { int p = selectionCopyPlane(l, layers); if (p >= 0) data.put(extension+384+p, (byte) rank++); }
         data.putInt(extension+448, (numericCow ? 1 : 0) | (bitCow ? 2 : 0)).putInt(extension+452, 0);
@@ -3877,7 +3877,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     /** Copy only the intersecting strip of a neighbour into the 16-block selection halo. */
     synchronized void copySelectionHalo(ByteBuffer data, int offset, int tileDx, int tileDy) {
         ensureReadable(BIT_LAYER_DATA);
-        BitSet chunks = bitLayerData.get(SelectionChunk.INSTANCE), blocks = bitLayerData.get(SelectionBlock.INSTANCE);
+        BitGrid chunks = bitLayerGrids.get(SelectionChunk.INSTANCE), blocks = bitLayerGrids.get(SelectionBlock.INSTANCE);
         int x1 = Math.max(0, -16-tileDx*128), x2 = Math.min(128, 144-tileDx*128);
         int y1 = Math.max(0, -16-tileDy*128), y2 = Math.min(128, 144-tileDy*128);
         for (int y = y1; y < y2; y++) for (int x = x1; x < x2; x++) {
@@ -3917,7 +3917,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 ensureWriteable(TERRAIN); data.position(base); terrainGrid.copyRegionFrom(data, 0, 0, TILE_SIZE, TILE_SIZE); terrainChanged();
             } else {
                 ensureWriteable(kind >= 3 ? BIT_LAYER_DATA : LAYER_DATA);
-                if (kind >= 3) bitLayerData.put(layer, SelectionTileAccess.applyBits(data, base, SelectionCopyAccess.length(kind), bitLayerData.get(layer)));
+                if (kind >= 3) bitLayerGrids.put(layer, SelectionTileAccess.applyBits(data, base, SelectionCopyAccess.length(kind), bitLayerGrids.get(layer)));
                 else applyNumericLayerPlane(layer, data, base, SelectionCopyAccess.length(kind));
                 cachedLayers = null; layerDataChanged(layer);
             }
@@ -4068,7 +4068,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         int width = 128 >> shift, area = width * width, bytes = (area * bits + 7) / 8;
         if (offset < 0 || offset + (long) bytes > output.limit()) throw new IndexOutOfBoundsException("Invalid sampled layer bounds");
         for (int i = 0; i < bytes; i++) output.put(offset + i, (byte) 0);
-        BitSet bitValues = null; ByteGrid numericValues = null; int fallback = 0;
+        BitGrid bitValues = null; ByteGrid numericValues = null; int fallback = 0;
         if (bits == 1) { bitValues = readBitLayer(layer); }
         else { numericValues = readLayer(layer); fallback = layer.getDefaultValue(); }
         for (int row = 0; row < width; row++) for (int col = 0; col < width; col++) {
@@ -4089,7 +4089,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         }
         int bytes = bits == 0 ? 8 : 16384 * bits / 8;
         if (bits <= 1) {
-            BitSet values = readBitLayer(layer);
+            BitGrid values = readBitLayer(layer);
             for (int i = 0; i < bytes; i++) buffer.put(offset + i, (byte) 0);
             if (values != null) for (int bit = values.nextSetBit(0); bit >= 0 && bit < bytes * 8; bit = values.nextSetBit(bit + 1)) {
                 int p = offset + bit / 8;
@@ -4119,7 +4119,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         int bytes = bits == 0 ? 8 : 16384 * bits / 8;
         if (bits <= 1) {
             ensureWriteable(BIT_LAYER_DATA);
-            bitLayerData.put(layer, SelectionTileAccess.applyBits(buffer, offset, bytes, bitLayerData.get(layer)));
+            bitLayerGrids.put(layer, SelectionTileAccess.applyBits(buffer, offset, bytes, bitLayerGrids.get(layer)));
         } else {
             ensureWriteable(LAYER_DATA);
             applyNumericLayerPlane(layer, buffer, offset, bytes);
@@ -4160,7 +4160,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             case LAYER_DATA:
                 return layerGrids == DEFAULT_LAYER_DATA_BUFFER;
             case BIT_LAYER_DATA:
-                return bitLayerData == DEFAULT_BIT_LAYER_DATA_BUFFER;
+                return bitLayerGrids == DEFAULT_BIT_LAYER_DATA_BUFFER;
             default:
                 return false;
         }
@@ -4187,7 +4187,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 layerGrids = new HashMap<>();
                 break;
             case BIT_LAYER_DATA:
-                bitLayerData = new HashMap<>();
+                bitLayerGrids = new HashMap<>();
                 break;
             default:
                 throw new IllegalArgumentException("Not a shareable tile buffer: " + buffer);
@@ -4556,6 +4556,10 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 layerData = new HashMap<>();
                 layerGrids.forEach((layer, values) -> layerData.put(layer, values.toArray()));
             }
+            if (bitLayerGrids != null) {
+                bitLayerData = new HashMap<>();
+                bitLayerGrids.forEach((layer, bits) -> bitLayerData.put(layer, bitSet(bits)));
+            }
             out.defaultWriteObject();
         } finally {
             heightMap = null;
@@ -4564,7 +4568,15 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
             waterLevel = null;
             tallWaterLevel = null;
             layerData = null;
+            bitLayerData = null;
         }
+    }
+
+    /** The bits of a grid as a {@link BitSet} sized to its capacity, as the bit sets of tiles used to be made. */
+    private static BitSet bitSet(BitGrid bits) {
+        final BitSet bitSet = new BitSet(bits.capacity());
+        bitSet.or(bits.toBitSet());
+        return bitSet;
     }
 
     private void init() {
@@ -4654,8 +4666,24 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
                 layerGrids = sharedLayerData;
             }
         }
-        if ((bitLayerData == null) || bitLayerData.isEmpty()) {
-            bitLayerData = DEFAULT_BIT_LAYER_DATA_BUFFER;
+        if (bitLayerData != null) {
+            // Read from a saved tile
+            final Map<Layer, BitGrid> grids = new HashMap<>();
+            for (Map.Entry<Layer, BitSet> entry: bitLayerData.entrySet()) {
+                final int capacity = (entry.getKey().getDataSize() == DataSize.BIT_PER_CHUNK) ? BitGrid.CHUNKS : BitGrid.CELLS;
+                final BitSet bits = entry.getValue();
+                if (bits.length() <= capacity) {
+                    grids.put(entry.getKey(), BitGrid.of(bits, capacity));
+                } else {
+                    logger.warn("Bit layer {} of tile {},{} has bit {} set beyond its {} bits; dropped", entry.getKey(), x, y,
+                            bits.length() - 1, capacity);
+                }
+            }
+            bitLayerGrids = grids;
+            bitLayerData = null;
+        }
+        if ((bitLayerGrids == null) || bitLayerGrids.isEmpty()) {
+            bitLayerGrids = DEFAULT_BIT_LAYER_DATA_BUFFER;
         }
         if ((seeds != null) && seeds.isEmpty()) {
             seeds = null;
@@ -4707,7 +4735,13 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
      * map of {@code byte[]}s under this name.
      */
     private Map<Layer, byte[]> layerData;
-    protected Map<Layer, BitSet> bitLayerData;
+    /** The values of the bit layers of the tile, in native memory. */
+    protected transient Map<Layer, BitGrid> bitLayerGrids;
+    /**
+     * The same values as bit sets, only while the tile is being written or read: the serialised form of a tile keeps a
+     * map of {@link BitSet}s under this name.
+     */
+    private Map<Layer, BitSet> bitLayerData;
     private HashSet<Seed> seeds;
     private transient List<Listener> listeners;
     private transient volatile boolean heightMapDirty, terrainDirty, waterLevelDirty, seedsDirty, bitLayersDirty, nonBitLayersDirty;
@@ -4747,7 +4781,7 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
     private static final IntGrid DEFAULT_TALL_HEIGHTMAP_BUFFER = IntGrid.zeroed();
     private static final ByteGrid DEFAULT_TERRAIN_BUFFER = ByteGrid.zeroed();
     private static final Map<Layer, ByteGrid> DEFAULT_LAYER_DATA_BUFFER = Collections.emptyMap();
-    private static final Map<Layer, BitSet> DEFAULT_BIT_LAYER_DATA_BUFFER = Collections.emptyMap();
+    private static final Map<Layer, BitGrid> DEFAULT_BIT_LAYER_DATA_BUFFER = Collections.emptyMap();
     private static final ByteGrid DEFAULT_WATERLEVEL_BUFFER = ByteGrid.zeroed();
     private static final ShortGrid DEFAULT_TALL_WATERLEVEL_BUFFER = ShortGrid.zeroed();
     private static final UniformShortPlaneCache UNIFORM_TALL_WATERLEVEL_BUFFERS = new UniformShortPlaneCache(DEFAULT_TALL_WATERLEVEL_BUFFER, 64);

@@ -95,12 +95,9 @@ final class TileRotationAccess {
             descriptor(buffer, i + 3, side, bits, offset);
             buffer.position(offset);
             if (bits == 1) {
-                final byte[] values = source.bitLayerData.get(layer).toByteArray();
-                final int used = Math.min(values.length, bytes);
-                buffer.put(values, 0, used);
-                for (int remaining = used; remaining < bytes; remaining++) {
-                    buffer.put((byte) 0);
-                }
+                // A plane of one bit per cell or per chunk is exactly the bytes of its grid
+                source.bitLayerGrids.get(layer).copyTo(buffer, offset);
+                buffer.position(offset + bytes);
             } else {
                 source.layerGrids.get(layer).putInto(buffer);
             }
@@ -135,14 +132,14 @@ final class TileRotationAccess {
             target.lowWater.copyRegionFrom(buffer, 0, 0, 128, 128);
         }
         target.layerGrids = new HashMap<>();
-        target.bitLayerData = new HashMap<>();
+        target.bitLayerGrids = new HashMap<>();
         for (Layer layer : layers) {
             final byte[] values = new byte[planeLength(layer)];
             buffer.get(values);
             if (bits(layer) == 1) {
-                final BitSet bitSet = BitSet.valueOf(values);
+                final BitGrid bitSet = BitGrid.of(BitSet.valueOf(values), (layer.getDataSize() == Layer.DataSize.BIT_PER_CHUNK) ? BitGrid.CHUNKS : BitGrid.CELLS);
                 if (!bitSet.isEmpty()) {
-                    target.bitLayerData.put(layer, bitSet);
+                    target.bitLayerGrids.put(layer, bitSet);
                 }
             } else {
                 final int defaultValue = layer.getDefaultValue();

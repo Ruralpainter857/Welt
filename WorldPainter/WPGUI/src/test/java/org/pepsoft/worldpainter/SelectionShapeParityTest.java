@@ -107,7 +107,7 @@ public class SelectionShapeParityTest {
     private static void assertPlanesEqual(Dimension expected, Dimension actual) {
         for (Tile tile : expected.getTiles()) {
             final Tile other = actual.getTile(tile.getX(), tile.getY());
-            assertEquals(tile.bitLayerData, other.bitLayerData);
+            assertEquals(BitLayerContent.of(tile), BitLayerContent.of(other));
             assertEquals(tile.getLayers(), other.getLayers());
         }
     }

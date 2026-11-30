@@ -3,7 +3,6 @@ package org.pepsoft.worldpainter;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
-import java.util.BitSet;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 
@@ -48,7 +47,7 @@ final class LayerEditAccess {
         final ShortBuffer water = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).position(64).asShortBuffer();
     }
 
-    static ByteBuffer edit(Layer layer, boolean invert, int minimum, ByteGrid values, BitSet bits) {
+    static ByteBuffer edit(Layer layer, boolean invert, int minimum, ByteGrid values, BitGrid bits) {
         int width = layer.dataSize == Layer.DataSize.BIT || layer.dataSize == Layer.DataSize.BIT_PER_CHUNK ? 1
                 : layer.dataSize == Layer.DataSize.NIBBLE ? 4 : layer.dataSize == Layer.DataSize.BYTE ? 8 : 0;
         int side = layer.dataSize == Layer.DataSize.BIT_PER_CHUNK ? 8 : 128;
