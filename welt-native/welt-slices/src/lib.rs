@@ -5361,6 +5361,92 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
     }
 }
 
+/// The points a zoomed out view samples from a tile (see
+/// `welt_render::render_points`), read in place from the planes the tile keeps
+/// in native memory and written into a direct buffer frame at the given byte
+/// offsets: one terrain byte per point, then five heights and five water levels
+/// per point as native order `int`s.
+///
+/// # Safety
+/// `terrain`, `heights` and `water` point to the 16384 cells of live grids (one
+/// byte terrain cells; four or two byte heights and two or one byte water
+/// levels, for a tall or a low tile), and `frame` to the `frame_length` bytes of
+/// a direct buffer; the caller keeps all of them allocated and the grids
+/// unchanged for the duration of the call.
+#[no_mangle]
+pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeSampleRenderPoints(
+    env: *mut JNIEnv,
+    _class: jclass,
+    terrain: jlong,
+    heights: jlong,
+    water: jlong,
+    tall: jboolean,
+    min_height: jint,
+    shift: jint,
+    frame: jlong,
+    frame_length: jint,
+    terrain_offset: jint,
+    heights_offset: jint,
+    wet_offset: jint,
+) -> jboolean {
+    let status = unsafe {
+        jni_catch(env, || {
+            use welt_render::render_points::{sample, Heights, Water, AREA};
+            if terrain == 0 || heights == 0 || water == 0 || frame == 0 || !(1..=7).contains(&shift)
+            {
+                return WeltError::IllegalArgument as jint;
+            }
+            let width = 128usize >> shift;
+            let area = width * width;
+            let fits = |offset: jint, bytes: usize, align: usize| {
+                offset >= 0
+                    && (offset as usize) + bytes <= frame_length.max(0) as usize
+                    && (frame as usize + offset as usize) % align == 0
+            };
+            if !fits(terrain_offset, area, 1)
+                || !fits(heights_offset, area * 20, 4)
+                || !fits(wet_offset, area * 20, 4)
+            {
+                return WeltError::IllegalArgument as jint;
+            }
+            let base = frame as usize;
+            let terrains =
+                slice::from_raw_parts_mut((base + terrain_offset as usize) as *mut u8, area);
+            let heights_out =
+                slice::from_raw_parts_mut((base + heights_offset as usize) as *mut i32, area * 5);
+            let wets =
+                slice::from_raw_parts_mut((base + wet_offset as usize) as *mut i32, area * 5);
+            let terrain = slice::from_raw_parts(terrain as *const u8, AREA);
+            let (heights, water) = if tall != 0 {
+                (
+                    Heights::Tall(slice::from_raw_parts(heights as *const i32, AREA)),
+                    Water::Tall(slice::from_raw_parts(water as *const u16, AREA)),
+                )
+            } else {
+                (
+                    Heights::Low(slice::from_raw_parts(heights as *const u16, AREA)),
+                    Water::Low(slice::from_raw_parts(water as *const u8, AREA)),
+                )
+            };
+            if sample(
+                terrain,
+                heights,
+                water,
+                min_height,
+                shift as u32,
+                terrains,
+                heights_out,
+                wets,
+            ) {
+                WeltError::Ok as jint
+            } else {
+                WeltError::IllegalArgument as jint
+            }
+        })
+    };
+    (status == WeltError::Ok as jint) as jboolean
+}
+
 /// The statistics of the heights of a tile kept in native memory, read in
 /// place at `address`: four byte cells for a tall tile, two byte cells for a
 /// low one.

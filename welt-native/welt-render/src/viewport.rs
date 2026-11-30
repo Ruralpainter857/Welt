@@ -179,7 +179,8 @@ fn frost(colour: i32) -> i32 {
     result
 }
 
-fn java_round(value: f32) -> i32 {
+/// Java's `Math.round(float)`, exactly.
+pub(crate) fn java_round(value: f32) -> i32 {
     let bits = value.to_bits();
     let shift = 149 - ((bits >> 23) & 255) as i32;
     if (0..32).contains(&shift) {

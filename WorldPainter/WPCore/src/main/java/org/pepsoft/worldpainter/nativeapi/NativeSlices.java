@@ -390,6 +390,31 @@ public final class NativeSlices {
     }
     private static native long nativeGridHeightStatistics(long address, boolean tall, int maxRaw, int mode);
 
+    /**
+     * Sample the points of a zoomed out view of a tile from the planes it keeps in native memory, as
+     * {@code Tile.copySampledRenderPoints} does: one terrain byte per point at {@code terrainOffset}, and five heights
+     * and five water levels per point as native order {@code int}s at {@code heightsOffset} and {@code wetOffset} of
+     * the direct buffer at {@code frame}. The caller keeps the grids allocated and unchanged, and the buffer
+     * allocated, for the duration of the call.
+     *
+     * @return {@code false} if the native library cannot do it, in which case nothing was written.
+     */
+    public static boolean sampleRenderPoints(long terrain, long heights, long water, boolean tall, int minHeight, int shift,
+                                             long frame, int frameLength, int terrainOffset, int heightsOffset, int wetOffset) {
+        if (!Native.isGenEnabled() || !NativeLoader.areSlicesAvailable() || terrain == 0 || heights == 0 || water == 0
+                || frame == 0) {
+            return false;
+        }
+        try {
+            return nativeSampleRenderPoints(terrain, heights, water, tall, minHeight, shift, frame, frameLength,
+                    terrainOffset, heightsOffset, wetOffset);
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+    private static native boolean nativeSampleRenderPoints(long terrain, long heights, long water, boolean tall,
+            int minHeight, int shift, long frame, int frameLength, int terrainOffset, int heightsOffset, int wetOffset);
+
     /** Rotates the complete v1 tile-plane buffer in place with no JNI array copies. */
     public static boolean rotateTilePlanes(ByteBuffer buffer) {
         if (!Native.isGenEnabled() || !NativeLoader.areSlicesAvailable()

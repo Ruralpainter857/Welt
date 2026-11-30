@@ -23,8 +23,10 @@ import org.pepsoft.worldpainter.selection.SelectionChunk;
 
 import java.awt.*;
 import java.io.*;
+import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.*;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -3965,6 +3967,22 @@ public class Tile extends InstanceKeeper implements Serializable, UndoListener, 
         final ShortGrid lowHeights = tall ? null : (ShortGrid) readGrid(HEIGHTMAP);
         final ShortGrid tallWater = tall ? (ShortGrid) readGrid(TALL_WATERLEVEL) : null;
         final ByteGrid lowWater = tall ? null : (ByteGrid) readGrid(WATERLEVEL);
+        // Rust reads the planes where they are and writes straight into a direct frame in native order
+        final long frame = (output.order() == ByteOrder.nativeOrder()) ? NativeGrid.directAddress(output, 1, output.limit()) : 0;
+        if ((frame != 0) && NativeSlices.sampleRenderPoints(terrain.address(), tall ? tallHeights.address() : lowHeights.address(),
+                tall ? tallWater.address() : lowWater.address(), tall, minHeight, shift, frame, output.limit(),
+                terrainOffset, heightsOffset, wetOffset)) {
+            terrain.keepAlive();
+            if (tall) {
+                tallHeights.keepAlive();
+                tallWater.keepAlive();
+            } else {
+                lowHeights.keepAlive();
+                lowWater.keepAlive();
+            }
+            Reference.reachabilityFence(output);
+            return;
+        }
         // Assembled in plain arrays and copied into the frame at once
         final RenderScratch scratch = RENDER_SCRATCH.get();
         final byte[] terrains = scratch.bytes(area);

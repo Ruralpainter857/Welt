@@ -6,3 +6,5 @@ pub mod viewport;
 pub mod heightmap_image;
 
 pub mod isometric;
+
+pub mod render_points;
