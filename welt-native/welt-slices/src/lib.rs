@@ -4675,6 +4675,164 @@ pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlic
     }
 }
 
+/// Keep the noises of a first match column (see `nativeNoiseColumn`) in native
+/// memory, so that the columns decided with them need only their position.
+///
+/// # Returns
+/// A handle for `nativeNoiseProgramColumn`, to be released once with
+/// `nativeReleaseNoiseProgram`, or 0 if the noises are not valid.
+///
+/// # Safety
+/// `env` and the arrays must be valid references supplied by the current JVM frame.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeNoiseProgram(
+    env: *mut JNIEnv,
+    _class: jclass,
+    seeds: jobject,
+    thresholds: jobject,
+    blob_sizes: jobject,
+    scales: jobject,
+    tops: jobject,
+    rises: jobject,
+) -> jlong {
+    let mut handle = 0;
+    unsafe {
+        jni_catch(env, || {
+            let arrays = [seeds, thresholds, blob_sizes, scales, tops, rises];
+            if arrays.iter().any(|array| array.is_null()) {
+                return WeltError::IllegalArgument as jint;
+            }
+            type GetArrayLength = unsafe extern "system" fn(*mut JNIEnv, jobject) -> jint;
+            type GetLongArrayRegion =
+                unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *mut i64);
+            type GetIntArrayRegion =
+                unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *mut i32);
+            type GetFloatArrayRegion =
+                unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *mut f32);
+            type GetDoubleArrayRegion =
+                unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *mut f64);
+            let get_array_length: GetArrayLength =
+                std::mem::transmute(function(env, GET_ARRAY_LENGTH));
+            let count = get_array_length(env, seeds);
+            if !(1..=MAX_NOISES as jint).contains(&count)
+                || arrays
+                    .iter()
+                    .any(|&array| get_array_length(env, array) != count)
+            {
+                return WeltError::IllegalArgument as jint;
+            }
+            let count = count as usize;
+            let (mut seed_values, mut top_values) = (vec![0_i64; count], vec![0_i32; count]);
+            let (mut threshold_values, mut blob_size_values, mut rise_values) =
+                (vec![0_f32; count], vec![0_f32; count], vec![0_f32; count]);
+            let mut scale_values = vec![0_f64; count];
+            let get_long: GetLongArrayRegion =
+                std::mem::transmute(function(env, GET_LONG_ARRAY_REGION));
+            let get_int: GetIntArrayRegion =
+                std::mem::transmute(function(env, GET_INT_ARRAY_REGION));
+            let get_float: GetFloatArrayRegion =
+                std::mem::transmute(function(env, GET_FLOAT_ARRAY_REGION));
+            let get_double: GetDoubleArrayRegion =
+                std::mem::transmute(function(env, GET_DOUBLE_ARRAY_REGION));
+            get_long(env, seeds, 0, count as jint, seed_values.as_mut_ptr());
+            get_float(
+                env,
+                thresholds,
+                0,
+                count as jint,
+                threshold_values.as_mut_ptr(),
+            );
+            get_float(
+                env,
+                blob_sizes,
+                0,
+                count as jint,
+                blob_size_values.as_mut_ptr(),
+            );
+            get_double(env, scales, 0, count as jint, scale_values.as_mut_ptr());
+            get_int(env, tops, 0, count as jint, top_values.as_mut_ptr());
+            get_float(env, rises, 0, count as jint, rise_values.as_mut_ptr());
+            let noises: Box<[Noise]> = (0..count)
+                .map(|index| Noise {
+                    seed: seed_values[index],
+                    threshold: threshold_values[index],
+                    blob_size: blob_size_values[index],
+                    scale: scale_values[index],
+                    top: top_values[index],
+                    rise: rise_values[index],
+                })
+                .collect();
+            // Each column checks the noises again, as nativeNoiseColumn does
+            handle = Box::into_raw(Box::new(noises)) as jlong;
+            WeltError::Ok as jint
+        });
+    }
+    handle
+}
+
+/// Decide a first match column with the noises kept behind `program` (see
+/// `nativeNoiseProgram` and `nativeNoiseColumn`).
+///
+/// # Safety
+/// `program` was returned by `nativeNoiseProgram` and is not released during the
+/// call; `output` is a `byte[]` supplied by the current JVM frame.
+#[no_mangle]
+pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeNoiseProgramColumn(
+    env: *mut JNIEnv,
+    _class: jclass,
+    program: jlong,
+    x: jint,
+    y: jint,
+    z_from: jint,
+    z_to: jint,
+    output: jobject,
+) -> jint {
+    unsafe {
+        jni_catch(env, || {
+            let length = i64::from(z_to) - i64::from(z_from) + 1;
+            if program == 0 || output.is_null() || length <= 0 || length > MAX_COLUMN as i64 {
+                return WeltError::IllegalArgument as jint;
+            }
+            type GetArrayLength = unsafe extern "system" fn(*mut JNIEnv, jobject) -> jint;
+            type SetByteArrayRegion =
+                unsafe extern "system" fn(*mut JNIEnv, jobject, jint, jint, *const i8);
+            let get_array_length: GetArrayLength =
+                std::mem::transmute(function(env, GET_ARRAY_LENGTH));
+            if i64::from(get_array_length(env, output)) < length {
+                return WeltError::IllegalArgument as jint;
+            }
+            let noises = &*(program as *const Box<[Noise]>);
+            NOISE_COLUMN.with(|column| {
+                let mut column = column.borrow_mut();
+                column.resize(length as usize, 0);
+                if fill_first_match_column(noises, x, y, z_from, z_to, &mut column).is_err() {
+                    return WeltError::IllegalArgument as jint;
+                }
+                let set_byte: SetByteArrayRegion =
+                    std::mem::transmute(function(env, SET_BYTE_ARRAY_REGION));
+                set_byte(env, output, 0, length as jint, column.as_ptr().cast());
+                WeltError::Ok as jint
+            })
+        })
+    }
+}
+
+/// Release the noises kept behind `program`.
+///
+/// # Safety
+/// `program` was returned by `nativeNoiseProgram` (or is 0) and is not used again.
+#[no_mangle]
+pub unsafe extern "system" fn Java_org_pepsoft_worldpainter_nativeapi_NativeSlices_nativeReleaseNoiseProgram(
+    _env: *mut JNIEnv,
+    _class: jclass,
+    program: jlong,
+) {
+    if program != 0 {
+        drop(unsafe { Box::from_raw(program as *mut Box<[Noise]>) });
+    }
+}
+
 /// Decide, for `length` blocks of a column from `z_from` up, whether
 /// `(value + offset) - bias > level`, or `(value - bias) + offset > level` if
 /// `bias_first` is not zero, with the bias of each block from

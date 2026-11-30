@@ -1597,6 +1597,52 @@ public final class NativeSlices {
     }
 
     /**
+     * Keep the noises of {@link #noiseColumn} in native memory, so that the columns decided with them need only their
+     * position (see {@link #noiseProgramColumn}).
+     *
+     * @return A handle to release once with {@link #releaseNoiseProgram(long)}, or 0 if the native library cannot keep
+     *     them, in which case {@link #noiseColumn} still can decide the columns.
+     */
+    public static long noiseProgram(long[] seeds, float[] thresholds, float[] blobSizes, double[] scales, int[] tops,
+                                    float[] rises) {
+        if ((! NativeLoader.areSlicesAvailable()) || noiseProgramsUnavailable) {
+            return 0;
+        }
+        try {
+            return nativeNoiseProgram(seeds, thresholds, blobSizes, scales, tops, rises);
+        } catch (final UnsatisfiedLinkError e) {
+            noiseProgramsUnavailable = true;
+            return 0;
+        }
+    }
+
+    /**
+     * {@link #noiseColumn} with the noises kept behind {@code program}, which the caller keeps from being released
+     * during the call.
+     */
+    public static boolean noiseProgramColumn(long program, int x, int y, int zFrom, int zTo, byte[] output) {
+        final long length = (long) zTo - zFrom + 1;
+        if ((program == 0) || (output == null) || (length <= 0) || (length > 4096) || (output.length < length)) {
+            return false;
+        }
+        return nativeNoiseProgramColumn(program, x, y, zFrom, zTo, output) == 0;
+    }
+
+    /** Release the noises kept behind {@code program}. */
+    public static void releaseNoiseProgram(long program) {
+        if (program != 0) {
+            nativeReleaseNoiseProgram(program);
+        }
+    }
+
+    private static native long nativeNoiseProgram(long[] seeds, float[] thresholds, float[] blobSizes, double[] scales,
+                                                  int[] tops, float[] rises);
+    private static native int nativeNoiseProgramColumn(long program, int x, int y, int zFrom, int zTo, byte[] output);
+    private static native void nativeReleaseNoiseProgram(long program);
+    /** Set when the loaded library predates {@link #noiseProgram}. */
+    private static volatile boolean noiseProgramsUnavailable;
+
+    /**
      * Decide, for {@code length} blocks of a column from {@code zFrom} up, whether {@code (value + offset) - bias > level}
      * in single precision, or {@code (value - bias) + offset > level} if {@code biasFirst}, where {@code value} is the 3D Perlin noise seeded with {@code seed} at the horizontal position
      * divided by {@code horizontalBlobSize} and the height divided by {@code verticalBlobSize}, and {@code bias} the entry

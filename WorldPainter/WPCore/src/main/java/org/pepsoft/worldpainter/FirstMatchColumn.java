@@ -58,8 +58,13 @@ final class FirstMatchColumn {
             for (int i = 0; i < noiseSeeds.length; i++) {
                 noiseSeeds[i] = seed + seedOffsets[i];
             }
-            seeds = new Seeds(seed, noiseSeeds);
+            seeds = new Seeds(seed, noiseSeeds, NoiseProgram.of(noiseSeeds, thresholds, blobSizes, scales, tops, rises));
             this.seeds = seeds;
+        }
+        if (seeds.program != null) {
+            final boolean decided = NativeSlices.noiseProgramColumn(seeds.program.handle, x, y, zFrom, zTo, indices);
+            java.lang.ref.Reference.reachabilityFence(seeds.program);
+            return decided ? materials : null;
         }
         return NativeSlices.noiseColumn(seeds.noiseSeeds, thresholds, blobSizes, scales, tops, rises, x, y, zFrom, zTo,
                 indices) ? materials : null;
@@ -95,6 +100,27 @@ final class FirstMatchColumn {
     private final List<Material> materials;
     private volatile Seeds seeds;
 
-    /** The seeds of the noises for one world seed. */
-    private record Seeds(long seed, long[] noiseSeeds) {}
+    /**
+     * The seeds of the noises for one world seed, and the noises kept natively with them, so that a column is decided
+     * from its position alone, or {@code null} if the native library cannot keep them.
+     */
+    private record Seeds(long seed, long[] noiseSeeds, NoiseProgram program) {}
+
+    /** Noises kept in native memory, released once unreachable. */
+    private static final class NoiseProgram {
+        private NoiseProgram(long handle) {
+            this.handle = handle;
+            CLEANER.register(this, () -> NativeSlices.releaseNoiseProgram(handle));
+        }
+
+        static NoiseProgram of(long[] seeds, float[] thresholds, float[] blobSizes, double[] scales, int[] tops,
+                               float[] rises) {
+            final long handle = NativeSlices.noiseProgram(seeds, thresholds, blobSizes, scales, tops, rises);
+            return (handle != 0) ? new NoiseProgram(handle) : null;
+        }
+
+        final long handle;
+    }
+
+    private static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();
 }
