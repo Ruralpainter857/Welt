@@ -221,7 +221,8 @@ impl PerlinNoise {
     /// first, setting every position whose entry in `marks` is still zero to `mark`
     /// when its value, as [`Self::get_perlin_noise_3d_column_prepared`] returns it,
     /// is at least `threshold`. Lattice cells whose noise cannot reach the threshold
-    /// are skipped without sampling. Returns the number of samples taken.
+    /// are skipped without sampling. Returns the number of positions in the cells
+    /// that were not skipped, marked or not.
     ///
     /// # Panics
     ///
@@ -638,17 +639,17 @@ impl FastPerlin {
             if lines.upper_bound() < window.below {
                 continue;
             }
+            samples += cell.len() as u64;
             for index in cell.rev() {
-                if marks[index] != 0 {
+                let axis = z[index];
+                let estimate = lines.estimate(axis);
+                // Most samples miss the threshold by far, so whether an earlier material
+                // already took the block is only looked at for the others
+                if estimate < window.below || marks[index] != 0 {
                     continue;
                 }
-                let axis = z[index];
-                samples += 1;
-                let estimate = lines.estimate(axis);
                 let accepted = if estimate >= window.above {
                     true
-                } else if estimate < window.below {
-                    false
                 } else {
                     if !column.has_z || column.z_lattice != lattice {
                         column.gradients =
@@ -1013,11 +1014,9 @@ mod tests {
             .map(|index| if index % 7 == 0 { 9 } else { 0 })
             .collect();
         let mut expected = marks.clone();
-        let mut expected_samples = 0;
         let mut reference = noise.prepare_column_3d(x, y);
         for index in (0..z.len()).rev() {
             if expected[index] == 0 {
-                expected_samples += 1;
                 if noise.get_perlin_noise_3d_column_prepared(&mut reference, z[index]) >= 0.05 {
                     expected[index] = 2;
                 }
@@ -1025,8 +1024,7 @@ mod tests {
         }
         let mut column = noise.prepare_column_3d(x, y);
         assert!(
-            noise.mark_column_3d_descending(&mut column, &z, 0.05, 2, &mut marks)
-                <= expected_samples
+            noise.mark_column_3d_descending(&mut column, &z, 0.05, 2, &mut marks) <= z.len() as u64
         );
         assert_eq!(marks, expected);
         assert!(marks.contains(&2) && marks.contains(&0));
