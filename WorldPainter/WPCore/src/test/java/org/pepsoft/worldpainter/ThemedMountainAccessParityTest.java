@@ -4,12 +4,15 @@ import java.util.Arrays;
 import org.junit.Test;
 import org.pepsoft.util.undo.UndoManager;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Mountain shaping and theme preserve complete planes, random draws and grouped undo. */
 public class ThemedMountainAccessParityTest {
     private static void restore(String old){if(old==null)System.clearProperty(Native.GEN_KEY);else System.setProperty(Native.GEN_KEY,old);}
     @Test public void bothDirectionsMatchJavaIncludingSpecialForcesAndNegativeCoordinates() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try {System.setProperty(Native.GEN_KEY,"true");
             for(boolean tall:new boolean[]{false,true})for(boolean inverse:new boolean[]{false,true})for(float factor:new float[]{1,1.25f}){
@@ -32,6 +35,7 @@ public class ThemedMountainAccessParityTest {
         } finally {restore(old);}
     }
     @Test public void missingTilesAndUndoRedoRetainPackedThemePlanes() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try {System.setProperty(Native.GEN_KEY,"true");
             Dimension a=ThemedMountainBrushBenchmark.fixture(),b=ThemedMountainBrushBenchmark.fixture(),before=ThemedMountainBrushBenchmark.fixture();

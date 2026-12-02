@@ -12,10 +12,13 @@ import org.pepsoft.worldpainter.HeightMap;
 import org.pepsoft.worldpainter.HeightMapTileFactory;
 import org.pepsoft.worldpainter.heightMaps.*;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class HeightMapPreviewParityTest {
     @Test public void stockProgramsMatchAtNormalAndZoomedCoordinates() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         HeightMap[] maps = {new ConstantHeightMap(0), new ConstantHeightMap(Double.NaN), new ConstantHeightMap(64),
                 new NoiseHeightMap(128, 1.7, 4, 17), new FastNoiseLiteHeightMap(128, 1.7, 4, 17),
                 new SumHeightMap(new ConstantHeightMap(32), new NoiseHeightMap(100, .7, 3, -123)),
@@ -35,6 +38,7 @@ public class HeightMapPreviewParityTest {
         compare(new NoiseHeightMap(128, 1, 3, 3), 0, 131073, -1, 0);
     }
     @Test public void reusedProviderObservesSeedChanges() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         NoiseHeightMap map = new NoiseHeightMap(128, 1, 3, 3);
         HeightMapTileProvider java = new HeightMapTileProvider(map), rust = new HeightMapTileProvider(map);
         withFlags(() -> {
@@ -59,6 +63,7 @@ public class HeightMapPreviewParityTest {
         });
     }
     @Test public void parallelWorkersKeepIndependentPreviewBuffers() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         HeightMap base = new SumHeightMap(new ConstantHeightMap(32), new NoiseHeightMap(100, .7, 3, -123));
         for (HeightMap map : new HeightMap[] {base, new SlopeHeightMap(base, 3.7f),
                 new TransformingHeightMap("Affine", base, 1.7f, .65f, 31, -47, .37f),
@@ -91,6 +96,7 @@ public class HeightMapPreviewParityTest {
         });
     }
     @Test public void slopeChainsMatchAtNormalAndZoomedCoordinates() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         HeightMap[] bases = {new NoiseHeightMap(128, 1.7, 3, -123),
                 new SumHeightMap(new ConstantHeightMap(32), new FastNoiseLiteHeightMap(100, .7, 3, 17))};
         for (HeightMap base : bases) for (float scaling : new float[] {1, 3.7f, 0, -2, Float.NaN})
@@ -108,6 +114,7 @@ public class HeightMapPreviewParityTest {
         });
     }
     @Test public void affineChainsPreserveTranslationScaleRotationAndZoom() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         HeightMap base = new SumHeightMap(new ConstantHeightMap(32), new NoiseHeightMap(100, .7, 3, -123));
         float[][] transforms = {{1, 1, 0}, {2, 3, 0}, {-2, .65f, .37f},
                 {1, 1, (float) (Math.PI / 2)}, {1.7f, .65f, -.37f}};
@@ -122,6 +129,7 @@ public class HeightMapPreviewParityTest {
         compare(new TransformingHeightMap("Invalid", base, 0, 1, 0, 0, 0), 0, -1, 0, 0);
     }
     @Test public void affineProviderObservesReplacementAndSeedChanges() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         TransformingHeightMap map = new TransformingHeightMap("Affine", new NoiseHeightMap(128, 1, 3, 3), 1.7f, .65f, 31, -47, .37f);
         HeightMapTileProvider java = new HeightMapTileProvider(map), rust = new HeightMapTileProvider(map);
         withFlags(() -> {
@@ -132,6 +140,7 @@ public class HeightMapPreviewParityTest {
         });
     }
     @Test public void affineHeightValuesMatchBeforeRasterQuantisation() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         withFlags(() -> {
             System.setProperty(Native.GEN_KEY, "true"); System.setProperty("welt.native.heightMapPreview", "true");
             HeightMap[] bases = {new NoiseHeightMap(128, 1.7, 3, -123),
@@ -154,6 +163,7 @@ public class HeightMapPreviewParityTest {
         });
     }
     @Test public void displacementChainsPreservePixelsAcrossProgramsAndZoom() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         HeightMap[] bases = {new NoiseHeightMap(128, 1.7, 3, -123),
                 new FastNoiseLiteHeightMap(128, .7, 3, 17), new BandedHeightMap(37, .1, 29, 1, true)};
         for (HeightMap base : bases) for (HeightMap angle : new HeightMap[] {new ConstantHeightMap(0),
@@ -164,6 +174,7 @@ public class HeightMapPreviewParityTest {
         compare(new DisplacementHeightMap(bases[0], new ConstantHeightMap(.37), new ConstantHeightMap(Double.POSITIVE_INFINITY)), 0, -1, 0, 0);
     }
     @Test public void displacementReusedProviderObservesAllChildChanges() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         DisplacementHeightMap map = new DisplacementHeightMap(new NoiseHeightMap(128, 1.7, 3, -123),
                 new NoiseHeightMap(Math.PI * 2, .9, 3, 177), new NoiseHeightMap(64, .5, 3, -321));
         HeightMapTileProvider java = new HeightMapTileProvider(map), rust = new HeightMapTileProvider(map);
@@ -177,6 +188,7 @@ public class HeightMapPreviewParityTest {
         });
     }
     @Test public void displacementHeightValuesMatchBeforeRasterQuantisation() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         withFlags(() -> {
             System.setProperty(Native.GEN_KEY, "true"); System.setProperty("welt.native.heightMapPreview", "true");
             for (HeightMap base : new HeightMap[] {new NoiseHeightMap(128, 1.7, 3, -123), new FastNoiseLiteHeightMap(128, .7, 3, 17)}) {
@@ -192,6 +204,7 @@ public class HeightMapPreviewParityTest {
         });
     }
     @Test public void transformedBitmapPreviewsPreserveClippingZoomAndLivePixels() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         BufferedImage source = new BufferedImage(64, 48, BufferedImage.TYPE_USHORT_GRAY);
         for (int y = 0; y < 48; y++) for (int x = 0; x < 64; x++) source.getRaster().setSample(x, y, 0, (x * 193 + y * 79 + x * y * 13) & 65535);
         for (boolean repeat : new boolean[] {true, false}) {

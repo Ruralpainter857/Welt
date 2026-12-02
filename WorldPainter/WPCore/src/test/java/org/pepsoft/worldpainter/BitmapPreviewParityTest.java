@@ -7,10 +7,13 @@ import java.util.List;
 import org.junit.Test;
 import org.pepsoft.worldpainter.heightMaps.*;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class BitmapPreviewParityTest {
     @Test public void exactHeightsMatchLiveRepeatedAndExtendedImages() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String previous = System.getProperty(Native.GEN_KEY);
         System.setProperty(Native.GEN_KEY, "true");
         try {
@@ -31,6 +34,7 @@ public class BitmapPreviewParityTest {
         } finally { restore(previous); }
     }
     @Test public void floatDoubleAndUnsignedIntegerSamplesKeepExactHeights() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String previous = System.getProperty(Native.GEN_KEY);
         System.setProperty(Native.GEN_KEY, "true");
         try {
@@ -71,6 +75,7 @@ public class BitmapPreviewParityTest {
         } finally { restore(previous); }
     }
     @Test public void independentWorkersPreserveExactResults() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String previous = System.getProperty(Native.GEN_KEY);
         System.setProperty(Native.GEN_KEY, "true");
         var pool = Executors.newFixedThreadPool(3);

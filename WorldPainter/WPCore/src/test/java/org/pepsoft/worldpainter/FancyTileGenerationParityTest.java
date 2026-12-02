@@ -6,10 +6,13 @@ import org.pepsoft.worldpainter.heightMaps.*;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.themes.impl.fancy.FancyTheme;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class FancyTileGenerationParityTest {
     @Test public void climateBoundariesSteepSlopesAndSnowPreserveCompleteTiles() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.fancyGeneration");
         try {
             System.setProperty("welt.native.fancyGeneration","true");
@@ -31,6 +34,7 @@ public class FancyTileGenerationParityTest {
         } finally {restore(Native.GEN_KEY,gen);restore("welt.native.fancyGeneration",flag);}
     }
     @Test public void allSupportedSourceModesAndStockFancyFactoryMatchJava() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.fancyGeneration"),nine=System.getProperty(Native.NINE_PATCH_GEN_KEY);
         try {
             System.setProperty("welt.native.fancyGeneration","true");Native.setNinePatchGenEnabled(true);
@@ -66,6 +70,7 @@ public class FancyTileGenerationParityTest {
         } finally {restore(Native.GEN_KEY,gen);restore("welt.native.fancyGeneration",flag);}
     }
     @Test public void concurrentWorkersPreserveIndependentSourceAndOutputBuffers() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.fancyGeneration");
         var executor=java.util.concurrent.Executors.newFixedThreadPool(2);
         try {

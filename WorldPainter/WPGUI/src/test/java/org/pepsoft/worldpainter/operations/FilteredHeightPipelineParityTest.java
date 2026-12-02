@@ -6,7 +6,9 @@ import org.pepsoft.worldpainter.brushes.SymmetricBrush;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.panels.DefaultFilter;
 import java.lang.reflect.*;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 /** Actual GUI height methods and filtered flattening share the grouped backend. */
 public class FilteredHeightPipelineParityTest {
     private static Object call(String type,String name,Class<?>[] signature,Object... args) throws Exception {
@@ -16,6 +18,7 @@ public class FilteredHeightPipelineParityTest {
     private static DefaultFilter filter(Dimension d) throws Exception{return (DefaultFilter)call("org.pepsoft.worldpainter.FilteredHeightBrushBenchmark","filter",new Class<?>[]{Dimension.class},d);}
     private static void same(Dimension a,Dimension b) throws Exception{call("org.pepsoft.worldpainter.ThemedFlattenBrushBenchmark","same",new Class<?>[]{Dimension.class,Dimension.class},a,b);}
     @Test public void actualFilteredHeightPipelineKeepsJavaResultsInBothDirections() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);try{System.setProperty(Native.GEN_KEY,"true");
             for(boolean inverse:new boolean[]{false,true}){
                 Dimension a=fixture(),b=fixture();Height brush=new Height(new BrushPipelineTestView());brush.setBrush(SymmetricBrush.LINEAR_CIRCLE.clone());brush.setRadius(64);brush.setLevel(.63f);
@@ -28,6 +31,7 @@ public class FilteredHeightPipelineParityTest {
         }finally{if(old==null)System.clearProperty(Native.GEN_KEY);else System.setProperty(Native.GEN_KEY,old);}
     }
     @Test public void actualFilteredFlattenPipelinePreservesStrengthOrderForEveryMode() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);try{System.setProperty(Native.GEN_KEY,"true");
             for(Flatten.Mode mode:Flatten.Mode.values()){
                 Dimension a=fixture(),b=fixture();Flatten brush=new Flatten(new BrushPipelineTestView());brush.setBrush(SymmetricBrush.LINEAR_CIRCLE.clone());brush.setRadius(64);brush.setLevel(.63f);

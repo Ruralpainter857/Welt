@@ -12,21 +12,26 @@ import org.pepsoft.worldpainter.biomeschemes.CustomBiomeManager;
 import org.pepsoft.worldpainter.biomeschemes.CustomBiome;
 import org.pepsoft.worldpainter.layers.*;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class ViewportRenderParityTest {
     @Test public void allLightingDirectionsMatchWithMissingAndPresentNeighbors() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         for (TileRenderer.LightOrigin light : TileRenderer.LightOrigin.values()) compare(light, false, false, false, false);
     }
-    @Test public void hiddenFluidsPreserveFrostAndFluidShadingRules() { compare(TileRenderer.LightOrigin.NORTHEAST, true, false, false, false); }
-    @Test public void voidMissingChunksAndBlocksPreserveAlphaAndPriority() { compare(TileRenderer.LightOrigin.SOUTHWEST, false, true, false, false); }
-    @Test public void hiddenLayersStillPreserveVoidAndMissingMasks() { compare(TileRenderer.LightOrigin.ABOVE, false, true, true, false); }
+    @Test public void hiddenFluidsPreserveFrostAndFluidShadingRules() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(TileRenderer.LightOrigin.NORTHEAST, true, false, false, false); }
+    @Test public void voidMissingChunksAndBlocksPreserveAlphaAndPriority() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(TileRenderer.LightOrigin.SOUTHWEST, false, true, false, false); }
+    @Test public void hiddenLayersStillPreserveVoidAndMissingMasks() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(TileRenderer.LightOrigin.ABOVE, false, true, true, false); }
     @Test public void unsupportedMixedTerrainKeepsJavaFallback() { compare(TileRenderer.LightOrigin.NORTHWEST, false, false, false, true); }
     @Test public void unzoomedAndClippedDestinationPixelsMatch() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         compare(TileRenderer.LightOrigin.SOUTHEAST, false, true, false, false, true);
     }
-    @Test public void indexedBiomesAnnotationsAndLiveCustomPatternsMatch() { indexedPair(0); }
+    @Test public void indexedBiomesAnnotationsAndLiveCustomPatternsMatch() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); indexedPair(0); }
     @Test public void zoomedIndexedBiomesAnnotationsAndLiveCustomPatternsMatch() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         for (int zoom : new int[] {-1, -2, -3, -7}) indexedPair(zoom);
     }
     private static void indexedPair(int zoom) {
@@ -84,6 +89,7 @@ public class ViewportRenderParityTest {
         } finally { restore(Native.GEN_KEY, gen); restore(Native.RENDER_KEY, render); restore("welt.native.viewport", flag); }
     }
     @Test public void customPaintPreservesOpacityPatternsAndGlobalCoordinates() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         BufferedImage alpha = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB_PRE);
         BufferedImage tall = new BufferedImage(5, 9, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++)
@@ -97,6 +103,7 @@ public class ViewportRenderParityTest {
         customPaintPair(paint, opacity, supported, 0);
     }
     @Test public void zoomedCustomPaintUsesPhysicalAndGlobalCoordinates() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         BufferedImage image = new BufferedImage(5, 9, BufferedImage.TYPE_INT_ARGB_PRE);
         for (int y = 0; y < 9; y++) for (int x = 0; x < 5; x++) image.setRGB(x, y, ((x + y) % 4 * 85 << 24) | (x * 51 << 16) | (y * 28 << 8) | 0x39);
         for (int zoom : new int[] {-1, -2, -3, -7}) customPaintPair(image, .37f, true, zoom);
@@ -137,6 +144,7 @@ public class ViewportRenderParityTest {
     }
 
     @Test public void rendererSnapshotsAndWideTextureFailureStayJavaCompatible() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen = System.getProperty(Native.GEN_KEY), render = System.getProperty(Native.RENDER_KEY), flag = System.getProperty("welt.native.viewport");
         try {
             System.setProperty(Native.GEN_KEY, "false"); Dimension d = fixture(false, false);
@@ -208,6 +216,7 @@ public class ViewportRenderParityTest {
         compare(light, hideFluid, masks, hideLayers, unsupported, clipped, 0);
     }
     @Test public void zoomedCompositionPreservesMasksLightingAndFallback() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         for (int zoom : new int[] {-1, -2, -3, -7}) for (TileRenderer.LightOrigin light : TileRenderer.LightOrigin.values())
             compare(light, false, true, false, false, true, zoom);
         compare(TileRenderer.LightOrigin.NORTHWEST, true, true, true, false, false, -2);

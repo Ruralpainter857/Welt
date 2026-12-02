@@ -7,7 +7,9 @@ import org.pepsoft.worldpainter.brushes.SymmetricBrush;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import java.lang.reflect.*;
 import java.util.Random;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Exercise the actual GUI brush pipeline without opening a window. */
 public class FlattenThemePipelineParityTest {
@@ -17,6 +19,7 @@ public class FlattenThemePipelineParityTest {
     private static Dimension fixture() throws Exception {return (Dimension)call("org.pepsoft.worldpainter.ThemedHeightBrushBenchmark","fixture",new Class<?>[0]);}
     private static Random random() throws Exception {return (Random)call("org.pepsoft.worldpainter.ThemeResetParityTest","random",new Class<?>[0]);}
     @Test public void actualFlattenPipelineGroupsHeightAndThemeForAllModes() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try{System.setProperty(Native.GEN_KEY,"true");
             for(Flatten.Mode mode:Flatten.Mode.values())for(int radius:new int[]{64,127}){

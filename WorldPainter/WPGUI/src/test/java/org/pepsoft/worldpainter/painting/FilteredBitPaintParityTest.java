@@ -10,13 +10,15 @@ import org.pepsoft.worldpainter.selection.SelectionChunk;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.panels.*;
 import org.pepsoft.util.undo.UndoManager;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class FilteredBitPaintParityTest {
-    @Test public void blockBitsMatchCompleteApplicationAndRemovalLines() { compare(Frost.INSTANCE, false); }
-    @Test public void chunkBitsMatchCompleteApplicationAndRemovalLines() { compare(SelectionChunk.INSTANCE, false); }
-    @Test public void blockPredicatesReadTheMutatingOutput() { compare(Frost.INSTANCE, true); }
-    @Test public void chunkPredicatesReadTheMutatingOutput() { compare(SelectionChunk.INSTANCE, true); }
+    @Test public void blockBitsMatchCompleteApplicationAndRemovalLines() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(Frost.INSTANCE, false); }
+    @Test public void chunkBitsMatchCompleteApplicationAndRemovalLines() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(SelectionChunk.INSTANCE, false); }
+    @Test public void blockPredicatesReadTheMutatingOutput() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(Frost.INSTANCE, true); }
+    @Test public void chunkPredicatesReadTheMutatingOutput() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(SelectionChunk.INSTANCE, true); }
     @Test public void absentStorageRemovalAndUndoMatchJava() {
         String gen = System.getProperty(Native.GEN_KEY), flag = System.getProperty("welt.native.filteredLayers");
         try {

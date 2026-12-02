@@ -1,12 +1,15 @@
 package org.pepsoft.minecraft;
 
 import org.junit.Test;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
 import static org.pepsoft.minecraft.Material.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Exercises both section formats and compares the complete column projection to the Java scan. */
 public class ChunkSurfaceAccessTest {
     @Test public void surfacesPreserveFluidSnowCustomBlocksAndInputArrays() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String nativeSaved=System.getProperty("welt.native.mapSurface");
         String storageSaved=System.getProperty("welt.packedArrayCube.compactPaletteStorage");
         try {

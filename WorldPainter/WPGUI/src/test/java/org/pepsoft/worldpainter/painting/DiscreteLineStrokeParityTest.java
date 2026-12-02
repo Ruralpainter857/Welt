@@ -8,7 +8,9 @@ import org.pepsoft.worldpainter.Dimension;
 import org.pepsoft.worldpainter.brushes.SymmetricBrush;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class DiscreteLineStrokeParityTest {
     private static final class Defaults extends Layer {
@@ -30,6 +32,7 @@ public class DiscreteLineStrokeParityTest {
         return LineStrokeAccess.completedCalls()-before;
     }
     @Test public void customDefaultsCapturedRemovalAndUndoRemainExact() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.lineSetStroke");
         Random random=LineSetStrokeBenchmark.mathRandom();
         try{

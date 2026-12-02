@@ -6,11 +6,14 @@ import java.nio.file.*;
 import java.util.Arrays;
 import org.junit.Test;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class RegionHeaderParityTest {
     private static void restore(String key,String value){if(value==null)System.clearProperty(key);else System.setProperty(key,value);}
     @Test public void bothTableSizesDecodeEveryWordAndRejectedEntryKeepsJava() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String flag=System.getProperty("welt.native.regionHeader"),kernel=System.getProperty("welt.native.regionHeaderKernel");
         try{
             System.setProperty("welt.native.regionHeader","true");System.setProperty("welt.native.regionHeaderKernel","true");

@@ -4,7 +4,9 @@ import org.junit.Test;
 import org.pepsoft.util.undo.UndoManager;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import java.util.*;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Compare the original streaming scatter sums with immutable grouped smoothing and theme edits. */
 public class ThemedSmoothBrushParityTest {
@@ -15,6 +17,7 @@ public class ThemedSmoothBrushParityTest {
     }
     private static void restore(String old){if(old==null)System.clearProperty(Native.GEN_KEY);else System.setProperty(Native.GEN_KEY,old);}
     @Test public void crossTileStrokesKeepAllPlanesEventsAndRandomDraws() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try{System.setProperty(Native.GEN_KEY,"true");
             Dimension a=ThemedHeightBrushBenchmark.fixture(),b=ThemedHeightBrushBenchmark.fixture();
@@ -33,6 +36,7 @@ public class ThemedSmoothBrushParityTest {
         }finally{restore(old);}
     }
     @Test public void holesShortStorageSpecialForcesAndUndoRemainExact() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try{System.setProperty(Native.GEN_KEY,"true");
             for(boolean shortStorage:new boolean[]{false,true}){
@@ -52,6 +56,7 @@ public class ThemedSmoothBrushParityTest {
         }finally{restore(old);}
     }
     @Test public void rectangularBordersMatchTheSameSquareStrokeWithAnInactiveLastRow() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try{System.setProperty(Native.GEN_KEY,"true");Dimension a=ThemedHeightBrushBenchmark.fixture(),b=ThemedHeightBrushBenchmark.fixture();
             int width=129,height=128;float[] square=new float[width*width],rectangle=new float[width*height];

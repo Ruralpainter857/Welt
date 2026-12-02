@@ -10,7 +10,9 @@ import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.Executors;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class SchemPackedLoadingParityTest {
     private String oldGen,oldFlag;
@@ -94,6 +96,7 @@ public class SchemPackedLoadingParityTest {
         }
     }
     @Test public void preservesVersionsPaletteWidthsHolesEntitiesAndProperties(){
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         for(int version=1;version<=3;version++)for(int size:new int[]{1,256,257})for(boolean explicit:new boolean[]{false,true}){
             mode(false);Schem expected=new Schem(fixture(version,size,size>17,true,explicit,false),"Fallback");
             mode(true);long before=SchemPackedAccess.completedObjects();Schem actual=new Schem(fixture(version,size,size>17,true,explicit,false),"Fallback");
@@ -102,6 +105,7 @@ public class SchemPackedLoadingParityTest {
         }
     }
     @Test public void preservesAirPropertiesTrailingBytesAndOverflowingFifthGroup(){
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         Schem reference=null;
         for(boolean nativeMode:new boolean[]{false,true}){
             mode(nativeMode);CompoundTag tag=fixture(1,4,false,false,false,false);
@@ -138,6 +142,7 @@ public class SchemPackedLoadingParityTest {
         var bytes=new ByteArrayOutputStream();try(var out=new ObjectOutputStream(bytes)){out.writeObject(value);}return bytes.toByteArray();
     }
     @Test public void preservesProjectRoundTripsAndHistoricalReader()throws Exception{
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         mode(true);Schem compact=new Schem(fixture(3,257,true,true,false,false),"Fallback");
         byte[] encoded=serialize(compact);
         try(var in=new ObjectInputStream(new ByteArrayInputStream(encoded))){Schem restored=(Schem)in.readObject();same(compact,restored);assertEquals(120,restored.getBlockIndexStorageBytes());}

@@ -9,15 +9,18 @@ import org.pepsoft.worldpainter.layers.*;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.panels.*;
 import org.pepsoft.util.undo.UndoManager;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class FilteredDiscretePaintParityTest {
-    @Test public void biomesMatchWholeLinesAndOneTileStamps() { compare(Biome.INSTANCE, 200, false); }
-    @Test public void annotationsMatchWholeLinesAndOneTileStamps() { compare(Annotations.INSTANCE, 5, false); }
-    @Test public void biomePredicatesReadOutputPlane() { compare(Biome.INSTANCE, 200, true); }
-    @Test public void annotationPredicatesReadOutputPlane() { compare(Annotations.INSTANCE, 5, true); }
+    @Test public void biomesMatchWholeLinesAndOneTileStamps() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(Biome.INSTANCE, 200, false); }
+    @Test public void annotationsMatchWholeLinesAndOneTileStamps() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(Annotations.INSTANCE, 5, false); }
+    @Test public void biomePredicatesReadOutputPlane() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(Biome.INSTANCE, 200, true); }
+    @Test public void annotationPredicatesReadOutputPlane() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(Annotations.INSTANCE, 5, true); }
     @Test public void invalidTargetsFallBackToJava() { compare(Biome.INSTANCE, 300, false); compare(Annotations.INSTANCE, 16, false); }
     @Test public void removalUsesTheCapturedDefaultForCustomLayers() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen = System.getProperty(Native.GEN_KEY), flag = System.getProperty("welt.native.filteredLayers");
         try {
             System.setProperty(Native.GEN_KEY, "false"); MutableDefaultLayer layer = new MutableDefaultLayer();

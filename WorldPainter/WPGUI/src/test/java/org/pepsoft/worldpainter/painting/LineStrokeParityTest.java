@@ -6,7 +6,9 @@ import org.pepsoft.worldpainter.*;
 import org.pepsoft.worldpainter.brushes.*;
 import org.pepsoft.worldpainter.layers.*;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class LineStrokeParityTest {
     private static final Layer DEFAULT_ZERO=new Layer("welt.test.stroke.zero", "Default zero", "", Layer.DataSize.NIBBLE, false, 30) { };
@@ -33,6 +35,7 @@ public class LineStrokeParityTest {
     }
     private static void restore(String key,String value){if(value==null)System.clearProperty(key);else System.setProperty(key,value);}
     @Test public void completeLinesMatchJavaAcrossTilesDirectionsAndMissingTiles(){
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.lineStroke");
         try{
             int[][] lines={{-190,-130,190,130},{190,130,-190,-130},{-64,-190,64,190},{0,0,0,0},{120,64,130,64},{64,64,70,65}};
@@ -46,6 +49,7 @@ public class LineStrokeParityTest {
         }finally{restore(Native.GEN_KEY,gen);restore("welt.native.lineStroke",flag);}
     }
     @Test public void absentCustomLayersAndUndoRedoPreserveStorage(){
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.lineStroke");
         try{
             for(int radius:new int[]{0,17})for(boolean remove:new boolean[]{false,true}){
@@ -63,6 +67,7 @@ public class LineStrokeParityTest {
         }finally{restore(Native.GEN_KEY,gen);restore("welt.native.lineStroke",flag);}
     }
     @Test public void rotatedCachedBrushesMatchJava(){
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.lineStroke");
         try{
             for(boolean undo:new boolean[]{false,true}){
@@ -73,6 +78,7 @@ public class LineStrokeParityTest {
         }finally{restore(Native.GEN_KEY,gen);restore("welt.native.lineStroke",flag);}
     }
     @Test public void bitmapBrushesPreserveIntensityAndShape() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.lineStroke");
         try{
             var image=new java.awt.image.BufferedImage(19,19,java.awt.image.BufferedImage.TYPE_BYTE_GRAY);
@@ -87,6 +93,7 @@ public class LineStrokeParityTest {
         }finally{restore(Native.GEN_KEY,gen);restore("welt.native.lineStroke",flag);}
     }
     @Test public void concurrentWorkersKeepStrokeBuffersIndependent() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.lineStroke");
         var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
         try{
@@ -116,6 +123,7 @@ public class LineStrokeParityTest {
         }finally{restore(Native.GEN_KEY,gen);restore("welt.native.lineStroke",flag);}
     }
     @Test public void validatedNativeStrokesAreDefaultAndCanBeDisabled(){
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),flag=System.getProperty("welt.native.lineStroke");
         try{
             System.setProperty(Native.GEN_KEY,"true");

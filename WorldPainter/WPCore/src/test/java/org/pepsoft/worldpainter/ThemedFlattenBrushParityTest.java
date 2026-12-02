@@ -4,7 +4,9 @@ import org.junit.Test;
 import org.pepsoft.util.undo.UndoManager;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import java.util.*;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Whole-plane and RNG parity for all three themed flatten modes. */
 public class ThemedFlattenBrushParityTest {
@@ -15,6 +17,7 @@ public class ThemedFlattenBrushParityTest {
     }
     private static void restore(String old){if(old==null)System.clearProperty(Native.GEN_KEY);else System.setProperty(Native.GEN_KEY,old);}
     @Test public void crossTileFlattenRaiseAndLowerKeepPlanesEventsAndGlobalRandomOrder() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try{System.setProperty(Native.GEN_KEY,"true");
             Dimension a=ThemedHeightBrushBenchmark.fixture(),b=ThemedHeightBrushBenchmark.fixture();
@@ -30,6 +33,7 @@ public class ThemedFlattenBrushParityTest {
         }finally{restore(old);}
     }
     @Test public void shortAndTallStorageSpecialValuesAndUndoRemainExact() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try{System.setProperty(Native.GEN_KEY,"true");
             for(boolean shortStorage:new boolean[]{false,true}){
@@ -48,6 +52,7 @@ public class ThemedFlattenBrushParityTest {
         }finally{restore(old);}
     }
     @Test public void unchangedFlattenStillAppliesThemeAndRejectedModesStayAtomic() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try{System.setProperty(Native.GEN_KEY,"true");Dimension a=ThemedHeightBrushBenchmark.fixture(),b=ThemedHeightBrushBenchmark.fixture();
             int side=129;float[] forces=new float[side*side];forces[0]=1f;float target=a.getHeightAt(0,0);

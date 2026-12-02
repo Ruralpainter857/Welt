@@ -7,7 +7,9 @@ import org.pepsoft.worldpainter.Dimension;
 import org.pepsoft.worldpainter.HeightBrushAccess;
 import org.pepsoft.worldpainter.brushes.SymmetricBrush;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** The actual mountain GUI target and grouped dispatch preserve complete theme planes. */
 public class MountainThemePipelineParityTest {
@@ -22,6 +24,7 @@ public class MountainThemePipelineParityTest {
     }
     private static void restore(String key,String old){if(old==null)System.clearProperty(key);else System.setProperty(key,old);}
     @Test public void actualMountainTargetsAndDispatchKeepBothDirectionsExact() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String key="welt.native.themedMountain",old=System.getProperty(key),gen=System.getProperty(Native.GEN_KEY);
         try {System.setProperty(key,"true");System.setProperty(Native.GEN_KEY,"true");
             for(boolean inverse:new boolean[]{false,true}) {

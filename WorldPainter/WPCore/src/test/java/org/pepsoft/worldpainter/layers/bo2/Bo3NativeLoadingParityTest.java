@@ -11,7 +11,9 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.zip.GZIPOutputStream;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class Bo3NativeLoadingParityTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
@@ -47,6 +49,7 @@ public class Bo3NativeLoadingParityTest {
         mode(false);Bo3Object expected=Bo3Object.load("Parity",file);long before=Bo3NativeParser.completedObjects();mode(true);Bo3Object actual=Bo3Object.load("Parity",file);assertEquals(before+1,Bo3NativeParser.completedObjects());same(expected,actual);return actual;
     }
     @Test public void completeDenseMixedObjectsKeepAllAlternativesAndSave() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         for(String scenario:List.of("flat","mixed")) {
             Bo3Object actual=compare(file(Bo3LoadBenchmark.fixture(8,scenario)));same(actual,actual.clone());
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();try(ObjectOutputStream out=new ObjectOutputStream(bytes)){out.writeObject(actual);}
@@ -54,10 +57,12 @@ public class Bo3NativeLoadingParityTest {
         }
     }
     @Test public void sourceOrderMetadataAxesDuplicatesAndExtremesArePreserved() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         compare(file(" # ignored\r\nRotateRandomly: true\rkey: first\nkey: last: value\nunknown warning\nBranch(ignored)\nBlock(-2,7,3,STONE)\nRandomBlock(+1,5,-4,1,-3,35: 4,101)\nBlock(-2,7,3,20,,,)\n"));
         compare(file("Block(-2147483648,0,0,1)\nBlock(2147483647,0,0,1)\n"));
     }
     @Test public void repeatedExternalNbtKeepsIndependentPayloadAndCoordinates() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         File nbt=temporary.newFile("entity.nbt");
         Map<String,Tag> values=new HashMap<>(Map.of("id",new StringTag("id","welt:container"),"x",new IntTag("x",0),"y",new IntTag("y",0),"z",new IntTag("z",0),"custom",new ByteArrayTag("custom",new byte[]{1,2,3})));
         try(NBTOutputStream out=new NBTOutputStream(new GZIPOutputStream(new FileOutputStream(nbt)))){out.writeTag(new CompoundTag("",new HashMap<>(Map.of("wrapper",new CompoundTag("wrapper",values)))));}

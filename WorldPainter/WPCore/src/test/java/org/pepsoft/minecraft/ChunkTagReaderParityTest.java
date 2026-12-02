@@ -6,7 +6,9 @@ import org.pepsoft.worldpainter.nativeapi.NativeSlices;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Lossless values and original-reader fallback across the whole NBT type system. */
 public class ChunkTagReaderParityTest {
@@ -55,6 +57,7 @@ public class ChunkTagReaderParityTest {
         };
     }
     @Test public void allTypesNestedTreesArraysAndWorkerReuseMatch() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         Random random=new Random(7331);long calls=ChunkTagReader.completedCalls();
         for(int i=0;i<300;i++){byte[] input=bytes(random(random,"root-é雪🙂",4));same(java(input),nativeTag(input));}
         assertEquals(300,ChunkTagReader.completedCalls()-calls);
@@ -64,6 +67,7 @@ public class ChunkTagReaderParityTest {
         byte[] nan={5,0,0,127,(byte)192,0,3};same(java(nan),nativeTag(nan));
     }
     @Test public void duplicateNamesAndIgnoredTrailingBytesMatch() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         byte[] duplicate={10,0,0,1,0,1,97,1,1,0,1,97,2,0,99,98};
         long calls=ChunkTagReader.completedCalls();same(java(duplicate),nativeTag(duplicate));assertEquals(calls+1,ChunkTagReader.completedCalls());
         byte[] input=bytes(new IntTag("root",42));
@@ -83,6 +87,7 @@ public class ChunkTagReaderParityTest {
         byte[] large=bytes(new ByteArrayTag("large",new byte[4*1024*1024]));same(java(large),nativeTag(large));assertEquals(calls,ChunkTagReader.completedCalls());
     }
     @Test public void compressedRegionTagsAreOwnedAndReencodeExactly() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         java.nio.file.Path root=java.nio.file.Files.createTempDirectory("welt-nbt-region-");
         File file=root.resolve("r.-1.0.mca").toFile();
         Tag original=new CompoundTag("root",Map.of(

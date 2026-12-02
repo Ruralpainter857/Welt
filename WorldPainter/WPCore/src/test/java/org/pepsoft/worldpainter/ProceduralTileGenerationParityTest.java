@@ -7,11 +7,14 @@ import org.pepsoft.worldpainter.layers.*;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.themes.SimpleTheme;
 import org.pepsoft.worldpainter.themes.Filter;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class ProceduralTileGenerationParityTest {
     private static final Layer CHUNK = new Layer("welt.test.generation.chunk", "Chunk", "", Layer.DataSize.BIT_PER_CHUNK, false, 30) { };
     @Test public void completeProceduralTilesPreserveStorageAndRandomStream() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY), flag=System.getProperty("welt.native.proceduralGeneration");
         try {
             System.setProperty("welt.native.proceduralGeneration","true");
@@ -31,6 +34,7 @@ public class ProceduralTileGenerationParityTest {
         } finally {restore(Native.GEN_KEY,gen);restore("welt.native.proceduralGeneration",flag);}
     }
     @Test public void composedDisplacementPreservesCompleteTilesAndOperandOrder() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY), flag=System.getProperty("welt.native.proceduralGeneration");
         try {
             System.setProperty("welt.native.proceduralGeneration","true");
@@ -51,6 +55,7 @@ public class ProceduralTileGenerationParityTest {
         } finally {restore(Native.GEN_KEY,gen);restore("welt.native.proceduralGeneration",flag);}
     }
     @Test public void transformedDisplacementPreservesLiveSettingsAndFallbacks() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY), flag=System.getProperty("welt.native.proceduralGeneration");
         try {
             System.setProperty("welt.native.proceduralGeneration","true");
@@ -71,6 +76,7 @@ public class ProceduralTileGenerationParityTest {
     }
 
     @Test public void arithmeticAndShapeProgramsPreserveCompleteTiles() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY), flag=System.getProperty("welt.native.proceduralGeneration");
         try {
             System.setProperty("welt.native.proceduralGeneration","true");
@@ -87,6 +93,7 @@ public class ProceduralTileGenerationParityTest {
         } finally {restore(Native.GEN_KEY,gen);restore("welt.native.proceduralGeneration",flag);}
     }
     @Test public void generationWorkersKeepIndependentBuffers() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY), flag=System.getProperty("welt.native.proceduralGeneration");
         var executor=java.util.concurrent.Executors.newFixedThreadPool(2);
         try {

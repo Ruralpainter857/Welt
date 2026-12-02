@@ -5,7 +5,9 @@ import org.junit.Test;
 import org.pepsoft.worldpainter.Dimension;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Compare complete blended copies and the next RNG draw, including colliding layer IDs. */
 public class SelectionBlendParityTest {
@@ -67,6 +69,7 @@ public class SelectionBlendParityTest {
         } finally { if (old == null) System.clearProperty(Native.GEN_KEY); else System.setProperty(Native.GEN_KEY, old); }
     }
     @Test public void sparseLargeLayerMapsKeepTheOrderAfterUndoCopyOnWrite() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old = System.getProperty(Native.GEN_KEY);
         try {
             Dimension a = fixture(), b = fixture();

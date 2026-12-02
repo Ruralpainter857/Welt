@@ -9,17 +9,21 @@ import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.operations.Filter;
 import org.pepsoft.worldpainter.panels.*;
 import org.pepsoft.util.undo.UndoManager;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class FilteredNibblePaintParityTest {
     @Test public void applyingAndBothRemovalModesMatchOriginalJava() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         compare(true, 0); compare(false, 0);
     }
     @Test public void predicatesReadingThePaintedLayerStayCoherent() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         compare(true, 1); compare(false, 1);
     }
     @Test public void invalidUnclampedTargetsReplayJavaPartialWrites() { compare(false, 2); }
-    @Test public void completeApplyAndRemovalLinesMatchJava() { compare(false, 4); }
+    @Test public void completeApplyAndRemovalLinesMatchJava() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(false, 4); }
     @Test public void absentLayerAndUndoKeepOriginalStorageBehavior() {
         String gen = System.getProperty(Native.GEN_KEY), flag = System.getProperty("welt.native.filteredLayers");
         try {

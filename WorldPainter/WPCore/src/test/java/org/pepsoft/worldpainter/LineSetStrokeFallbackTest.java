@@ -9,7 +9,9 @@ import org.pepsoft.worldpainter.layers.Frost;
 import org.pepsoft.worldpainter.layers.Layer;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.nativeapi.NativeSlices;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** A rejected older ABI must reuse the prepared mask instead of replaying random draws. */
 public class LineSetStrokeFallbackTest {
@@ -42,6 +44,7 @@ public class LineSetStrokeFallbackTest {
         }
     }
     @Test public void rejectedEntryAndPartialSuccessKeepThePreparedSelectionAndRandomStream() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY),set=System.getProperty("welt.native.lineSetStroke"),line=System.getProperty("welt.native.lineStroke");
         try{
             System.setProperty(Native.GEN_KEY,"true");System.setProperty("welt.native.lineSetStroke","true");System.setProperty("welt.native.lineStroke","true");

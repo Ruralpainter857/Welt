@@ -8,11 +8,14 @@ import org.pepsoft.worldpainter.layers.*;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.themes.SimpleTheme;
 import org.pepsoft.worldpainter.themes.Filter;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class BitmapTileGenerationParityTest {
     private static final Layer CHUNK = new Layer("welt.test.generation.chunk", "Chunk", "", Layer.DataSize.BIT_PER_CHUNK, false, 30) { };
     @Test public void freshTilesPreserveStorageMaterialsLayersAndRandomStream() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen=System.getProperty(Native.GEN_KEY), flag=System.getProperty("welt.native.bitmapGeneration");
         try {
             System.setProperty("welt.native.bitmapGeneration","true");

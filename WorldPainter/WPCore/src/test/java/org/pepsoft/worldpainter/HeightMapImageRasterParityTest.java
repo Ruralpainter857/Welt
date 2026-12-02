@@ -11,7 +11,9 @@ import java.awt.image.WritableRaster;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.Executors;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class HeightMapImageRasterParityTest {
     private String previousRender, previousImage;
@@ -57,10 +59,12 @@ public class HeightMapImageRasterParityTest {
         }
     }
     @Test public void preservesShortTallAndNegativeHeightPlanes() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         enable(); try { compare(0,256); compare(-64,320); compare(-2032,2032); }
         finally { System.clearProperty("welt.native.heightmapImage"); System.clearProperty("wp.native.render"); }
     }
     @Test public void keepsScratchIndependentAcrossWorkers() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         enable(); var workers=Executors.newFixedThreadPool(4);
         try {
             var jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
@@ -69,6 +73,7 @@ public class HeightMapImageRasterParityTest {
         } finally { workers.shutdownNow(); System.clearProperty("welt.native.heightmapImage"); System.clearProperty("wp.native.render"); }
     }
     @Test public void preservesZeroScaleAndDisabledFallback() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         enable(); try {
             Tile tile = new Tile(0,0,64,320);
             tile.setRawHeight(1,0,256);

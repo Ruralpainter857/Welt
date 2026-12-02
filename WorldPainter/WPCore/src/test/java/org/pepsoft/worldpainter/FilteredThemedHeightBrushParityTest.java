@@ -6,7 +6,9 @@ import org.pepsoft.util.undo.UndoManager;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.operations.Filter;
 import org.pepsoft.worldpainter.panels.EditorFilterPlan;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Full live-filter, height and theme parity, including stream state and grouped undo. */
 public class FilteredThemedHeightBrushParityTest {
@@ -25,6 +27,7 @@ public class FilteredThemedHeightBrushParityTest {
     }
     private static void restore(String old){if(old==null)System.clearProperty(Native.GEN_KEY);else System.setProperty(Native.GEN_KEY,old);}
     @Test public void allFiveModesKeepEvolvingSlopesBiomesLayersSelectionAndThemeDraws() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try{System.setProperty(Native.GEN_KEY,"true");int side=129;float[] forces=new float[side*side];Arrays.fill(forces,.7f);
             for(int mode=0;mode<5;mode++)for(int f=0;f<6;f++){
@@ -44,6 +47,7 @@ public class FilteredThemedHeightBrushParityTest {
         }finally{restore(old);}
     }
     @Test public void groupedFilteredThemeKeepsUndoRedoAndMissingTiles() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);
         try{System.setProperty(Native.GEN_KEY,"true");
             Dimension a=FilteredHeightBrushBenchmark.fixture(),b=FilteredHeightBrushBenchmark.fixture(),before=FilteredHeightBrushBenchmark.fixture();

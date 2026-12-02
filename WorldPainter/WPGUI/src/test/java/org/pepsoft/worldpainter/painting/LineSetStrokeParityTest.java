@@ -8,7 +8,9 @@ import org.pepsoft.worldpainter.LineStrokeAccess;
 import org.pepsoft.worldpainter.Tile;
 import org.pepsoft.worldpainter.brushes.SymmetricBrush;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class LineSetStrokeParityTest {
     private static void restore(String key,String value){if(value==null)System.clearProperty(key);else System.setProperty(key,value);}
@@ -54,6 +56,7 @@ public class LineSetStrokeParityTest {
         }finally{for(int i=0;i<keys.length;i++)restore(keys[i],saved[i]);}
     }
     @Test public void filtersKeepFallbackAndUndoRestoresGroupedChanges() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String[] keys={Native.GEN_KEY,"welt.native.lineSetStroke","welt.benchmark.strokePaint","welt.benchmark.strokeDither"};
         String[] saved=new String[keys.length];for(int i=0;i<keys.length;i++)saved[i]=System.getProperty(keys[i]);
         Random random=LineSetStrokeBenchmark.mathRandom();

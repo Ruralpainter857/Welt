@@ -7,7 +7,9 @@ import org.pepsoft.worldpainter.Dimension;
 import org.pepsoft.worldpainter.HeightBrushAccess;
 import org.pepsoft.worldpainter.brushes.SymmetricBrush;
 import org.pepsoft.worldpainter.nativeapi.Native;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Actual GUI dispatch preserves live filters, theme draws and one-call transactions. */
 public class FilteredThemedPipelineParityTest {
@@ -28,6 +30,7 @@ public class FilteredThemedPipelineParityTest {
     }
     private static void restore(String key,String old){if(old==null)System.clearProperty(key);else System.setProperty(key,old);}
     @Test public void heightAndSmoothUseLiveFilteredThemeTransactions() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String key="welt.native.filteredThemedHeight",old=System.getProperty(key),gen=System.getProperty(Native.GEN_KEY);
         try {System.setProperty(key,"true");System.setProperty(Native.GEN_KEY,"true");
             for(boolean smooth:new boolean[]{false,true})for(int f:new int[]{0,3,5}){
@@ -48,6 +51,7 @@ public class FilteredThemedPipelineParityTest {
         } finally {restore(key,old);restore(Native.GEN_KEY,gen);}
     }
     @Test public void flattenModesPreserveFilteredThemeOrdering() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String key="welt.native.filteredThemedHeight",old=System.getProperty(key),gen=System.getProperty(Native.GEN_KEY);
         try {System.setProperty(key,"true");System.setProperty(Native.GEN_KEY,"true");
             for(Flatten.Mode mode:Flatten.Mode.values()){

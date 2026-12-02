@@ -10,7 +10,9 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.zip.*;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class StructureCompactLoadingParityTest {
     private String previousGen, previousFlag;
@@ -76,6 +78,7 @@ public class StructureCompactLoadingParityTest {
         }
     }
     @Test public void preservesDenseAndSparseCompleteObjectsAndClones() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         for (boolean sparse : new boolean[]{false, true}) {
             byte[] bytes = StructureLoadBenchmark.fixture(8, sparse);
             Structure expected = load(bytes, false); long calls = StructureCompactBlocks.completedObjects();
@@ -111,6 +114,7 @@ public class StructureCompactLoadingParityTest {
         return root;
     }
     @Test public void preservesDuplicatesOutsidePositionsExplicitAirAndEntities() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         byte[] bytes = encode(unusual()); Structure expected = load(bytes, false), actual = load(bytes, true);
         same(expected, actual); assertEquals(96, actual.getBlockIndexStorageBytes());
         assertNotNull(actual.getMaterial(-1, 0, 0)); assertNotNull(actual.getMaterial(3, 0, 0));
@@ -159,6 +163,7 @@ public class StructureCompactLoadingParityTest {
         }
     }
     @Test @SuppressWarnings("unchecked") public void preservesWidePalettesAndNonCubicDimensions() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         CompoundTag root = root(StructureLoadBenchmark.fixture(3, false));
         var palette = new ArrayList<>(((ListTag<CompoundTag>) root.getTag("palette")).getValue());
         for (int i = palette.size(); i <= 256; i++) palette.add(new CompoundTag("", new LinkedHashMap<>(Map.of("Name", new StringTag("Name", "welt:wide_" + i)))));
@@ -170,6 +175,7 @@ public class StructureCompactLoadingParityTest {
         same(expected, actual); assertEquals(120, actual.getBlockIndexStorageBytes());
     }
     @Test public void preservesSparseHashCollisionsAndRepeatedSignedPositions() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         CompoundTag root = root(StructureLoadBenchmark.fixture(2, false));
         Random random = new Random(12345); List<CompoundTag> blocks = new ArrayList<>();
         int[][] positions = new int[1000][3];
@@ -191,6 +197,7 @@ public class StructureCompactLoadingParityTest {
         }
     }
     @Test public void preservesSparseLowestPlaneOffsetAndIntegerRounding() throws Exception {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         CompoundTag root = root(StructureLoadBenchmark.fixture(2, false));
         root.setTag("size", new ListTag<>("size", IntTag.class, List.of(new IntTag("", 20), new IntTag("", 20), new IntTag("", 20))));
         List<CompoundTag> blocks = new ArrayList<>();

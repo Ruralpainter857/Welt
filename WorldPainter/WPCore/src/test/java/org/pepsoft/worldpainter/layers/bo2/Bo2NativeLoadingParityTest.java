@@ -7,7 +7,9 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class Bo2NativeLoadingParityTest {
     private String previousGen,previousFlag,previousCompact;
@@ -37,6 +39,7 @@ public class Bo2NativeLoadingParityTest {
         actual.visitBlocks((o,x,y,z,m)->{a.add(x+","+y+","+z+":"+m);return true;});if(!compareVisitOrder){Collections.sort(e);Collections.sort(a);}assertEquals(e,a);
     }
     @Test public void preservesDenseSparseCloneAndHistoricalRepresentation()throws Exception{
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         for(boolean sparse:new boolean[]{false,true}){
             byte[] bytes=Bo2LoadBenchmark.fixture(8,sparse);Bo2Object expected=load(bytes,false);long before=Bo2NativeParser.completedObjects();Bo2Object actual=load(bytes,true);
             assertEquals(before+1,Bo2NativeParser.completedObjects());same(expected,actual);same(expected,actual.clone());

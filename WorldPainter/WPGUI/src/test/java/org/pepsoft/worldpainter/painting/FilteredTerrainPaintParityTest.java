@@ -12,18 +12,21 @@ import org.pepsoft.worldpainter.operations.Filter;
 import org.pepsoft.worldpainter.panels.*;
 import org.pepsoft.worldpainter.selection.SelectionBlock;
 import org.pepsoft.worldpainter.selection.SelectionChunk;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 public class FilteredTerrainPaintParityTest {
-    @Test public void heightFeatherAndSlopeCrossTileHalosMatchJava() { compare(0, false, true); }
-    @Test public void mixedSelectionAndNumericPredicatesMatchJava() { compare(1, false, true); }
-    @Test public void automaticBiomesObserveEachStrokesTerrainAndLayerState() { compare(2, false, true); }
-    @Test public void missingTilesKeepJavaBorders() { compare(0, true, true); }
+    @Test public void heightFeatherAndSlopeCrossTileHalosMatchJava() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(0, false, true); }
+    @Test public void mixedSelectionAndNumericPredicatesMatchJava() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(1, false, true); }
+    @Test public void automaticBiomesObserveEachStrokesTerrainAndLayerState() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(2, false, true); }
+    @Test public void missingTilesKeepJavaBorders() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(0, true, true); }
     @Test public void customFilterKeepsFallback() { compare(3, false, false); }
-    @Test public void byteAndAnnotationPredicatesMatchJava() { compare(4, false, true); }
-    @Test public void unsignedShortHeightAndByteWaterMatchJava() { compare(0, false, true, true); }
-    @Test public void completeFilteredLinesMatchOriginalPaintingPath() { compare(5, false, true); }
+    @Test public void byteAndAnnotationPredicatesMatchJava() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(4, false, true); }
+    @Test public void unsignedShortHeightAndByteWaterMatchJava() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(0, false, true, true); }
+    @Test public void completeFilteredLinesMatchOriginalPaintingPath() { assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable()); compare(5, false, true); }
     @Test public void customTerrainBiomePaletteMatchesJavaAcrossRepeatedStrokes() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         MixedMaterial old = Terrain.getCustomMaterial(0);
         try {
             Terrain.setCustomMaterial(0, new MixedMaterial("Filter parity", new MixedMaterial.Row(
@@ -33,6 +36,7 @@ public class FilteredTerrainPaintParityTest {
     }
 
     @Test public void rejectedOneTileStrokeRetainsOriginalEditingInhibition() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen = System.getProperty(Native.GEN_KEY), enabled = System.getProperty("welt.native.filteredTerrain");
         try {
             System.setProperty(Native.GEN_KEY, "false"); Dimension d = fixture(false);
@@ -51,6 +55,7 @@ public class FilteredTerrainPaintParityTest {
     }
 
     @Test public void automaticGateUsesLargeSlopeStrokesAndHonoursDisableFlag() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen = System.getProperty(Native.GEN_KEY), enabled = System.getProperty("welt.native.filteredTerrain");
         try {
             System.setProperty(Native.GEN_KEY, "false");
@@ -73,6 +78,7 @@ public class FilteredTerrainPaintParityTest {
     }
 
     @Test public void completePlanesKeepUndoAndCoalescedTerrainEvents() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String gen = System.getProperty(Native.GEN_KEY), enabled = System.getProperty("welt.native.filteredTerrain");
         try {
             System.setProperty(Native.GEN_KEY, "false");

@@ -6,7 +6,9 @@ import org.pepsoft.worldpainter.layers.*;
 import org.pepsoft.worldpainter.nativeapi.Native;
 import org.pepsoft.worldpainter.panels.*;
 import org.pepsoft.worldpainter.operations.Filter;
+import org.pepsoft.worldpainter.nativeapi.NativeLoader;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 /** Exercise evolving filters, quantisation and ordered cross-tile writes for all height modes. */
 public class FilteredHeightBrushParityTest {
     static Filter filter(Dimension d,int i){return switch(i){
@@ -26,6 +28,7 @@ public class FilteredHeightBrushParityTest {
     }
     private static void restore(String old){if(old==null)System.clearProperty(Native.GEN_KEY);else System.setProperty(Native.GEN_KEY,old);}
     @Test public void allModesKeepEvolvingSlopesWaterBiomesSelectionAndLayerPredicates() {
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);try{System.setProperty(Native.GEN_KEY,"true");int side=129;float[] forces=new float[side*side];Arrays.fill(forces,.7f);
             for(int mode=0;mode<5;mode++)for(int f=0;f<6;f++){
                 Dimension a=FilteredHeightBrushBenchmark.fixture(),b=FilteredHeightBrushBenchmark.fixture();Filter ja=filter(a,f),rb=filter(b,f);
@@ -36,6 +39,7 @@ public class FilteredHeightBrushParityTest {
         }finally{restore(old);}
     }
     @Test public void specialStrengthsShortStorageMissingTilesAndUndoKeepExactRawPlanes(){
+        assumeTrue("welt_slices is only built by the native Maven profile", NativeLoader.areSlicesAvailable());
         String old=System.getProperty(Native.GEN_KEY);try{System.setProperty(Native.GEN_KEY,"true");
             for(boolean tall:new boolean[]{false,true}){
                 Dimension a=FilteredHeightBrushBenchmark.fixture(),b=FilteredHeightBrushBenchmark.fixture(),before=FilteredHeightBrushBenchmark.fixture();
